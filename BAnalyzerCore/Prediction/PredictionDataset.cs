@@ -248,6 +248,23 @@ public sealed class PredictionDataset
 }
 
 /// <summary>
+/// Sample counts of a dataset (actual or would-be).
+/// </summary>
+/// <param name="Samples">Number of valid samples (windows).</param>
+/// <param name="Skipped">Number of windows skipped because of invalid candles.</param>
+/// <param name="Train">Number of training samples.</param>
+/// <param name="Validation">Number of validation samples.</param>
+/// <param name="Test">Number of test samples.</param>
+public sealed record DatasetCounts(int Samples, int Skipped, int Train, int Validation, int Test)
+{
+    /// <summary>Number of samples dropped by the embargo between the segments.</summary>
+    public int Embargoed => Samples - Train - Validation - Test;
+
+    /// <summary>"True" if all the three segments are non-empty.</summary>
+    public bool IsSplittable => Train > 0 && Validation > 0 && Test > 0;
+}
+
+/// <summary>
 /// Builds prediction datasets (see the design document, §4.4-4.6).
 /// </summary>
 public static class DatasetBuilder
@@ -263,56 +280,15 @@ public static class DatasetBuilder
     /// </summary>
     public static PredictionDataset Build(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options)
     {
-        ArgumentNullException.ThrowIfNull(candles);
-        ArgumentNullException.ThrowIfNull(extractor);
-        ArgumentNullException.ThrowIfNull(options);
-        options.Validate();
+        ValidateArguments(candles, extractor, options);
 
         var featureCount = extractor.FeatureCount;
         var features = extractor.Extract(candles, out var valid);
-        var count = candles.Count;
-
-        var returns = new double[count];
-        returns[0] = double.NaN;
-
-        for (var i = 1; i < count; i++)
-            returns[i] = FeatureExtractor.IsUsable(candles[i]) && FeatureExtractor.IsUsable(candles[i - 1])
-                ? Math.Log(candles[i].ClosePrice / candles[i - 1].ClosePrice) : double.NaN;
-
-        var labels = new double[count];
-
-        for (var i = 0; i < count; i++)
-            labels[i] = i + 1 < count && double.IsFinite(returns[i + 1])
-                ? ToLabel(returns[i + 1], options.TieThreshold) : double.NaN;
-
+        var returns = ComputeReturns(candles);
+        var labels = ComputeLabels(returns, options.TieThreshold);
         var depth = options.Depth;
-        var samples = new List<int>();
-        var skipped = 0;
-        // Number of consecutive candles (ending at the current one) having valid features and labels.
-        var run = 0;
-
-        for (var t = 0; t < count; t++)
-        {
-            run = valid[t] && !double.IsNaN(labels[t]) ? run + 1 : 0;
-
-            if (t < depth - 1 || t + 1 >= count)
-                continue;
-
-            if (run >= depth)
-                samples.Add(t);
-            else
-                skipped++;
-        }
-
-        var trainCount = (int)(samples.Count * options.TrainFraction);
-        var validationCount = (int)(samples.Count * options.ValidationFraction);
-
-        // A sample ending at "t" uses candles "t - depth + 1 - warmUp .. t + 1".
-        var embargo = depth + extractor.WarmUp + 1;
-        var train = samples.GetRange(0, trainCount).ToArray();
-        var validation = ApplyEmbargo(samples.GetRange(trainCount, validationCount), train, embargo);
-        var test = ApplyEmbargo(samples.GetRange(trainCount + validationCount,
-            samples.Count - trainCount - validationCount), validation.Length > 0 ? validation : train, embargo);
+        var samples = FindSamples(valid, labels, depth, out var skipped);
+        var (train, validation, test) = Split(samples, options, extractor);
         var embargoed = samples.Count - train.Length - validation.Length - test.Length;
 
         if (train.Length == 0 || validation.Length == 0 || test.Length == 0)
@@ -331,6 +307,137 @@ public static class DatasetBuilder
 
         return new PredictionDataset(features, labels, returns, candles.Select(x => x.OpenTime).ToArray(),
             featureCount, options, normalizer, skipped, embargoed, train, validation, test);
+    }
+
+    /// <summary>
+    /// Returns the sample counts of the dataset that <see cref="Build"/> would produce from the given
+    /// candles (without building it); unlike <see cref="Build"/>, does not throw if the data is insufficient.
+    /// </summary>
+    public static DatasetCounts Survey(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options)
+    {
+        ValidateArguments(candles, extractor, options);
+        extractor.Extract(candles, out var valid);
+        var labels = ComputeLabels(ComputeReturns(candles), options.TieThreshold);
+        return Count(valid, labels, options, extractor);
+    }
+
+    /// <summary>
+    /// Returns the sample counts of a dataset built from <paramref name="candleCount"/> consecutive candles,
+    /// assuming that all the candles are valid (an upper estimate for real data).
+    /// </summary>
+    public static DatasetCounts Estimate(int candleCount, FeatureExtractor extractor, DatasetOptions options)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(candleCount);
+        ArgumentNullException.ThrowIfNull(extractor);
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+
+        var valid = new bool[candleCount];
+        var labels = new double[candleCount];
+
+        for (var i = 0; i < candleCount; i++)
+        {
+            valid[i] = i >= extractor.WarmUp;
+            labels[i] = i + 1 < candleCount ? 1.0 : double.NaN;
+        }
+
+        return Count(valid, labels, options, extractor);
+    }
+
+    private static void ValidateArguments(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(candles);
+        ArgumentNullException.ThrowIfNull(extractor);
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+    }
+
+    private static DatasetCounts Count(bool[] valid, double[] labels, DatasetOptions options, FeatureExtractor extractor)
+    {
+        var samples = FindSamples(valid, labels, options.Depth, out var skipped);
+        var (train, validation, test) = Split(samples, options, extractor);
+        return new DatasetCounts(samples.Count, skipped, train.Length, validation.Length, test.Length);
+    }
+
+    /// <summary>
+    /// Returns close-to-close log-returns (NaN where undefined).
+    /// </summary>
+    private static double[] ComputeReturns(IReadOnlyList<KLine> candles)
+    {
+        var count = candles.Count;
+        var returns = new double[count];
+
+        if (count == 0)
+            return returns;
+
+        returns[0] = double.NaN;
+
+        for (var i = 1; i < count; i++)
+            returns[i] = FeatureExtractor.IsUsable(candles[i]) && FeatureExtractor.IsUsable(candles[i - 1])
+                ? Math.Log(candles[i].ClosePrice / candles[i - 1].ClosePrice) : double.NaN;
+
+        return returns;
+    }
+
+    /// <summary>
+    /// Returns labels: label[t] is the direction of candle "t + 1" (NaN where undefined).
+    /// </summary>
+    private static double[] ComputeLabels(double[] returns, double tieThreshold)
+    {
+        var count = returns.Length;
+        var labels = new double[count];
+
+        for (var i = 0; i < count; i++)
+            labels[i] = i + 1 < count && double.IsFinite(returns[i + 1])
+                ? ToLabel(returns[i + 1], tieThreshold) : double.NaN;
+
+        return labels;
+    }
+
+    /// <summary>
+    /// Returns end indices of the valid windows of the given depth.
+    /// </summary>
+    private static List<int> FindSamples(bool[] valid, double[] labels, int depth, out int skipped)
+    {
+        var count = valid.Length;
+        var samples = new List<int>();
+        skipped = 0;
+        // Number of consecutive candles (ending at the current one) having valid features and labels.
+        var run = 0;
+
+        for (var t = 0; t < count; t++)
+        {
+            run = valid[t] && !double.IsNaN(labels[t]) ? run + 1 : 0;
+
+            if (t < depth - 1 || t + 1 >= count)
+                continue;
+
+            if (run >= depth)
+                samples.Add(t);
+            else
+                skipped++;
+        }
+
+        return samples;
+    }
+
+    /// <summary>
+    /// Splits the samples chronologically into train, validation and test segments with embargo.
+    /// </summary>
+    private static (int[] Train, int[] Validation, int[] Test) Split(List<int> samples, DatasetOptions options,
+        FeatureExtractor extractor)
+    {
+        var trainCount = (int)(samples.Count * options.TrainFraction);
+        var validationCount = (int)(samples.Count * options.ValidationFraction);
+
+        // A sample ending at "t" uses candles "t - depth + 1 - warmUp .. t + 1".
+        var embargo = options.Depth + extractor.WarmUp + 1;
+        var train = samples.GetRange(0, trainCount).ToArray();
+        var validation = ApplyEmbargo(samples.GetRange(trainCount, validationCount), train, embargo);
+        var test = ApplyEmbargo(samples.GetRange(trainCount + validationCount,
+            samples.Count - trainCount - validationCount), validation.Length > 0 ? validation : train, embargo);
+
+        return (train, validation, test);
     }
 
     /// <summary>

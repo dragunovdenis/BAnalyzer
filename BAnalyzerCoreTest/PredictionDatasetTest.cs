@@ -303,4 +303,40 @@ public class PredictionDatasetTest
         Assert.Throws<InvalidOperationException>(() => DatasetBuilder.Build(candles, extractor, new DatasetOptions(10)));
         Assert.Throws<ArgumentOutOfRangeException>(() => DatasetBuilder.Build(candles, extractor, new DatasetOptions(2, TrainFraction: 0.9, ValidationFraction: 0.1)));
     }
+
+    [TestMethod]
+    public void SurveyMatchesBuiltDatasetAndEstimateMatchesCleanData()
+    {
+        // Arrange
+        var extractor = new FeatureExtractor(FeatureSet.Core, 5);
+        var options = new DatasetOptions(8, TrainFraction: 0.6, ValidationFraction: 0.2);
+        var clean = RandomCandles(500);
+        var gappy = RandomCandles(500);
+        gappy[100] = KLine.Invalid(gappy[100].OpenTime, gappy[100].CloseTime);
+        gappy[350] = KLine.Invalid(gappy[350].OpenTime, gappy[350].CloseTime);
+
+        foreach (var candles in new[] { clean, gappy })
+        {
+            // Act
+            var dataset = DatasetBuilder.Build(candles, extractor, options);
+            var survey = DatasetBuilder.Survey(candles, extractor, options);
+
+            // Assert
+            Assert.AreEqual(new DatasetCounts(dataset.Train.Count + dataset.Validation.Count + dataset.Test.Count +
+                dataset.EmbargoedSamples, dataset.SkippedWindows, dataset.Train.Count, dataset.Validation.Count,
+                dataset.Test.Count), survey);
+        }
+
+        Assert.AreEqual(DatasetBuilder.Survey(clean, extractor, options), DatasetBuilder.Estimate(clean.Count, extractor, options));
+        Assert.IsGreaterThan(DatasetBuilder.Survey(gappy, extractor, options).Samples, DatasetBuilder.Estimate(gappy.Count, extractor, options).Samples);
+    }
+
+    [TestMethod]
+    public void SurveyReportsInsufficientDataWithoutThrowing()
+    {
+        var extractor = new FeatureExtractor(FeatureSet.Core, 5);
+        var counts = DatasetBuilder.Survey(RandomCandles(40), extractor, new DatasetOptions(10));
+        Assert.IsFalse(counts.IsSplittable);
+        Assert.IsFalse(DatasetBuilder.Estimate(0, extractor, new DatasetOptions(10)).IsSplittable);
+    }
 }

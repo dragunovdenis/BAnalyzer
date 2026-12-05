@@ -357,6 +357,15 @@ public sealed class PredictionDataset
     public int SkippedWindows;
     public void FillBatch(SegmentView seg, ReadOnlySpan<int> sampleIds, Span<double> input, Span<double> reference);
 }
+
+public static class DatasetBuilder
+{
+    public static PredictionDataset Build(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options);
+    // Sample counts Build would produce (no normalisation, never throws for insufficient data): Data tab.
+    public static DatasetCounts Survey(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options);
+    // The same for N consecutive valid candles (estimate before downloading).
+    public static DatasetCounts Estimate(int candleCount, FeatureExtractor extractor, DatasetOptions options);
+}
 ```
 
 Memory: 300 k candles × 5 features × 8 bytes ≈ 12 MB of features; windows are views (start indices),
@@ -426,7 +435,8 @@ optional user `Note`.
 Write is atomic (`.tmp` + `File.Move(overwrite: true)`, `FileSystemUtils.WriteAtomically`, shared with `TradeSimFileStore`).
 `PredictorModel.PredictNext(candles)` computes `P(up)` from the last `Depth + VolumeLookback`
 (`PredictorModelInfo.RequiredCandles`) raw candles
-(the live path; tested to match the dataset path exactly).
+(the live path; tested to match the dataset path exactly). `PredictorModel.SetNote(note)` sets the
+user's note before saving.
 `List()` reads only `model.xml` entries, so the model list is cheap to populate.
 
 ### 5.6 `DirectionEvaluator` → `DirectionReport`
@@ -568,26 +578,34 @@ flowchart TB
 ## 7. User experience
 
 Single main window (custom dark/light chrome as in BAnalyzer). A top bar with **Exchange / Symbol /
-Granularity** selectors and the **active model** indicator; below, four tabs that follow the
-workflow of §1.
+Granularity** selectors and the **active model** indicator; below, tabs that follow the workflow of
+§1 (Data, Training, Validation, Live) plus a **Models** tab. The selectors are populated after
+connecting to the exchanges (symbols are fetched per exchange); if that fails, the status bar shows
+the error with a **Retry** button, while saved models can still be browsed and loaded. All settings
+(selection, history range, hyper-parameters, theme, window size) are persisted on exit.
 
 ### 7.1 Data tab
 
-* History length: "last N candles" (default 200 000, capped by availability) or "since date",
-  with an estimated sample count, download size and the resulting train/val/test sizes.
+* History length: "last N candles" (default 200 000; 1 000 – 1 000 000, and never before 2017) or
+  "since date", with an estimated sample count, download size and the resulting train/val/test sizes
+  (`DatasetBuilder.Estimate`). The start is aligned to the candle grid.
 * **Download / Update** (incremental) with progress (range covered, candles, MB) and **Cancel**.
-* Cached range summary: begin, end, candle count, invalid (gap) candles, % usable windows.
-* Candle chart (`ExchangeChartControl`) of the cached range.
+* Cached range summary: begin, end, candle count, invalid (gap) candles, % usable windows and the
+  actual split of the selected range (`DatasetBuilder.Survey`).
+* Candle chart (`ExchangeChartControl`) of the last 2 000 valid candles of the selected range.
 
 ### 7.2 Training tab
 
 * Hyper-parameters: depth `D` (default 48), hidden layers (e.g. `32` or `32,16`), learning rate,
   batch size, max epochs, early-stop patience, L2, tie threshold δ, split fractions, seed, optional
-  features.
+  features (taker imbalance only for Binance, calendar only below 1 day). Inputs are validated as
+  typed and stored in the settings.
 * **Train** / **Stop (keep best)**; epoch/batch progress, elapsed time, ETA.
 * Live plots (ScottPlot): train vs. validation log-loss and accuracy per epoch, best epoch marked,
-  base-rate log-loss as a horizontal reference line.
-* On completion: test report summary + **Save model** (with an optional note).
+  base-rate log-loss and majority accuracy of the validation segment as horizontal reference lines.
+  (Train metrics use the monitoring subset, `TrainingOptions.MonitorSampleLimit`.)
+* On completion: train / validation / test summaries with verdicts; the model becomes the active
+  one; **Save model** (with an optional note).
 
 ### 7.3 Validation tab
 
@@ -608,11 +626,12 @@ For the active model (just trained or loaded):
   and the drift flag.
 * Chart of recent candles with live prediction markers.
 
-### 7.5 Models panel
+### 7.5 Models tab
 
-List of saved models (symbol, granularity, exchange, depth, created, test accuracy ± CI,
-log-loss skill, note) with **Load**, **Delete**, **Show folder**. Loading a model switches the top-bar
-selectors to its exchange, symbol and granularity.
+List of saved models (symbol, granularity, exchange, depth, hidden layers, features, created, test
+accuracy ± CI, p-value, log-loss skill, note) with **Load** (or double-click), **Delete**,
+**Show folder**. Loading a model makes it active and switches the top-bar selectors to its exchange,
+symbol and granularity.
 
 ---
 
@@ -621,7 +640,7 @@ selectors to its exchange, symbol and granularity.
 | Work | Thread | Notes |
 |---|---|---|
 | Download / top-up | thread pool (`async`) | `BlockGrid` is already lock-protected |
-| Dataset build | `Task.Run` | pure CPU, cancellable |
+| Dataset build | `Task.Run` | pure CPU; not interruptible, a Stop takes effect right after it |
 | Training | one `LongRunning` thread | all native calls for the training `Rnn` on it |
 | Live inference | timer → thread pool | separate cloned `Rnn` |
 | UI updates | Dispatcher via `IProgress<T>` / events | |

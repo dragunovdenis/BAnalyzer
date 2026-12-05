@@ -1,0 +1,74 @@
+﻿<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="RnnPredictor.Controls.ModelsTabControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d" d:DesignHeight="500" d:DesignWidth="1000" Name="Ui">
+    <Grid Margin="3">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Orientation="Horizontal">
+            <Button Content="Load" Style="{StaticResource ActionButtonStyle}" Click="Load_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=HasSelection}"
+                    ToolTip="Make the selected model active and switch to its exchange, symbol and granularity"/>
+            <Button Content="Delete" Style="{StaticResource ActionButtonStyle}" Click="Delete_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=HasSelection}" ToolTip="Delete the selected model file"/>
+            <Button Content="Show folder" Style="{StaticResource ActionButtonStyle}" Click="ShowFolder_OnClick"
+                    ToolTip="Open the models folder in the file explorer"/>
+            <Button Content="Refresh" Style="{StaticResource ActionButtonStyle}" Click="Refresh_OnClick"/>
+        </StackPanel>
+        <DataGrid Grid.Row="1" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
+                  AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column"
+                  ItemsSource="{Binding ElementName=Ui, Path=Rows}"
+                  SelectedItem="{Binding ElementName=Ui, Path=SelectedRow}"
+                  MouseDoubleClick="Grid_OnMouseDoubleClick">
+            <DataGrid.Resources>
+                <Style x:Key="CellTextStyle" TargetType="{x:Type TextBlock}">
+                    <Setter Property="Margin" Value="6,2"/>
+                </Style>
+            </DataGrid.Resources>
+            <DataGrid.ColumnHeaderStyle>
+                <Style TargetType="DataGridColumnHeader">
+                    <Setter Property="Background" Value="{DynamicResource BackgroundAltColor}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+                    <Setter Property="Padding" Value="6,3"/>
+                </Style>
+            </DataGrid.ColumnHeaderStyle>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="" Binding="{Binding ActiveMark}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Granularity" Binding="{Binding Granularity}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Exchange" Binding="{Binding Exchange}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Depth" Binding="{Binding Depth}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Hidden" Binding="{Binding Hidden}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Features" Binding="{Binding Features}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Created" Binding="{Binding Created}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Test accuracy" Binding="{Binding TestAccuracy}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="p-value" Binding="{Binding PValue}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Log-loss skill" Binding="{Binding LogLossSkill}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Note" Binding="{Binding Note}" ElementStyle="{StaticResource CellTextStyle}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Grid.Row="2" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=StatusText}"/>
+    </Grid>
+</UserControl>

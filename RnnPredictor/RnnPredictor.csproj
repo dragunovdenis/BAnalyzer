@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Nullable>disable</Nullable>
+    <TargetFramework>net10.0-windows10.0.19041</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <Copyright>Copyright © 2026 Denys Dragunov, dragunovdenis@gmail.com</Copyright>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <ApplicationIcon>..\BAnalyzer\Icon.ico</ApplicationIcon>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(SolutionDir)\$(Platform)\$(Configuration)\</OutputPath>
+    <Platforms>x64</Platforms>
+    <Configurations>Debug;Release;DebugSingle;ReleaseSingle;IntelCompiler;IntelCompilerSingle</Configurations>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ScottPlot.WPF" Version="5.1.59" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BAnalyzerCore\BAnalyzerCore.csproj" />
+    <ProjectReference Include="..\BAnalyzerUi\BAnalyzerUi.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="..\BAnalyzer\Icon.ico" Link="Icon.ico" />
+  </ItemGroup>
+</Project>

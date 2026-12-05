@@ -63,4 +63,6 @@ BAnalyzerCoreTest/bin/
 BAnalyzerCoreTest/obj/
 BAnalyzerUi/bin/
 BAnalyzerUi/obj/
+RnnPredictor/bin/
+RnnPredictor/obj/
 BAnalyzerCoreTest/Properties/launchSettings.json

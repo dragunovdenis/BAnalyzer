@@ -141,7 +141,12 @@ public sealed record PredictorModelInfo
 public sealed class PredictorModel : IDisposable
 {
     /// <summary>Description of the model.</summary>
-    public PredictorModelInfo Info { get; }
+    public PredictorModelInfo Info { get; private set; }
+
+    /// <summary>
+    /// Sets the user's note in the description of the model.
+    /// </summary>
+    public void SetNote(string note) => Info = Info with { Note = note };
 
     /// <summary>The net.</summary>
     public Rnn Net { get; }

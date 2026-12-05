@@ -1,0 +1,179 @@
+﻿<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="RnnPredictor.Controls.TrainingTabControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1000" Name="Ui">
+    <UserControl.Resources>
+        <Style x:Key="ParameterBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource InputBoxStyle}">
+            <Setter Property="Width" Value="110"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="IsEnabled" Value="{Binding ElementName=Ui, Path=IsTraining,
+                                                 Converter={StaticResource InverseBooleanConverter}}"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="3">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Hyper-parameters -->
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,10,0">
+            <Grid Width="290">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/> <!-- 0: header -->
+                    <RowDefinition Height="Auto"/> <!-- 1: depth -->
+                    <RowDefinition Height="Auto"/> <!-- 2: hidden -->
+                    <RowDefinition Height="Auto"/> <!-- 3: learning rate -->
+                    <RowDefinition Height="Auto"/> <!-- 4: batch -->
+                    <RowDefinition Height="Auto"/> <!-- 5: epochs -->
+                    <RowDefinition Height="Auto"/> <!-- 6: early stop -->
+                    <RowDefinition Height="Auto"/> <!-- 7: L2 -->
+                    <RowDefinition Height="Auto"/> <!-- 8: tie threshold -->
+                    <RowDefinition Height="Auto"/> <!-- 9: train fraction -->
+                    <RowDefinition Height="Auto"/> <!-- 10: validation fraction -->
+                    <RowDefinition Height="Auto"/> <!-- 11: seed -->
+                    <RowDefinition Height="Auto"/> <!-- 12: features header -->
+                    <RowDefinition Height="Auto"/> <!-- 13: taker imbalance -->
+                    <RowDefinition Height="Auto"/> <!-- 14: calendar -->
+                    <RowDefinition Height="Auto"/> <!-- 15: error -->
+                    <RowDefinition Height="Auto"/> <!-- 16: buttons -->
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="Hyper-parameters" Style="{StaticResource SectionHeaderStyle}"/>
+
+                <TextBlock Grid.Row="1" Text="Depth (candles)" Style="{StaticResource LabelStyle}"
+                           ToolTip="Number of past candles the net sees to predict the next one"/>
+                <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=DepthText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="2" Text="Hidden layers" Style="{StaticResource LabelStyle}"
+                           ToolTip="Sizes of the recurrent hidden layers, e.g. &quot;32&quot; or &quot;32,16&quot;"/>
+                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=HiddenLayersText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="3" Text="Learning rate" Style="{StaticResource LabelStyle}"
+                           ToolTip="Initial learning rate; halved when the validation loss stops improving"/>
+                <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=LearningRateText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="4" Text="Batch size" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Row="4" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=BatchSizeText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="5" Text="Max epochs" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Row="5" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=MaxEpochsText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="6" Text="Early-stop patience" Style="{StaticResource LabelStyle}"
+                           ToolTip="Number of epochs without improvement on validation after which training stops"/>
+                <TextBox Grid.Row="6" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=EarlyStopText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="7" Text="L2 regularization" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Row="7" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=L2Text, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="8" Text="Tie threshold δ" Style="{StaticResource LabelStyle}"
+                           ToolTip="Next-candle log-returns within [-δ, δ] are labeled as ties (0.5)"/>
+                <TextBox Grid.Row="8" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=TieThresholdText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="9" Text="Train fraction" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Row="9" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=TrainFractionText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="10" Text="Validation fraction" Style="{StaticResource LabelStyle}"
+                           ToolTip="The rest (minus the embargo) is used for testing"/>
+                <TextBox Grid.Row="10" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=ValidationFractionText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="11" Text="Seed" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Row="11" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=SeedText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="12" Grid.ColumnSpan="2" Text="Optional features" Style="{StaticResource SectionHeaderStyle}"/>
+                <CheckBox Grid.Row="13" Grid.ColumnSpan="2" Margin="3" Style="{StaticResource CheckBoxStyle}"
+                          Content="Taker buy imbalance (Binance only)"
+                          IsChecked="{Binding ElementName=Ui, Path=UseTakerImbalance}"
+                          IsEnabled="{Binding ElementName=Ui, Path=IsTakerImbalanceEnabled}"/>
+                <CheckBox Grid.Row="14" Grid.ColumnSpan="2" Margin="3" Style="{StaticResource CheckBoxStyle}"
+                          Content="Hour / day of week (intraday only)"
+                          IsChecked="{Binding ElementName=Ui, Path=UseCalendar}"
+                          IsEnabled="{Binding ElementName=Ui, Path=IsCalendarEnabled}"/>
+
+                <TextBlock Grid.Row="15" Grid.ColumnSpan="2" Style="{StaticResource InfoTextStyle}" FontWeight="Bold"
+                           Text="{Binding ElementName=Ui, Path=InputError}"/>
+                <StackPanel Grid.Row="16" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
+                    <Button Content="Train" Style="{StaticResource ActionButtonStyle}" Click="Train_OnClick"
+                            IsEnabled="{Binding ElementName=Ui, Path=CanTrain}"
+                            ToolTip="Train a new net on the cached history of the selected symbol and granularity"/>
+                    <Button Content="Stop" Style="{StaticResource ActionButtonStyle}" Click="Stop_OnClick"
+                            IsEnabled="{Binding ElementName=Ui, Path=IsTraining}"
+                            ToolTip="Stop training and keep the best net found so far"/>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- Progress and results -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/> <!-- 0: status -->
+                <RowDefinition Height="Auto"/> <!-- 1: progress -->
+                <RowDefinition Height="*"/>    <!-- 2: plots -->
+                <RowDefinition Height="Auto"/> <!-- 3: results -->
+                <RowDefinition Height="Auto"/> <!-- 4: save -->
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=StatusText}"/>
+            <ProgressBar Grid.Row="1" Style="{StaticResource ProgressStyle}" Value="{Binding ElementName=Ui, Path=ProgressValue, Mode=OneWay}"/>
+            <Grid Grid.Row="2" MinHeight="200">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <wpf:WpfPlot Grid.Column="0" x:Name="LossPlot" Margin="0,0,3,0"/>
+                <wpf:WpfPlot Grid.Column="1" x:Name="AccuracyPlot" Margin="3,0,0,0"/>
+            </Grid>
+            <TextBox Grid.Row="3" Style="{StaticResource InputBoxStyle}" IsReadOnly="True" FontFamily="Consolas"
+                     TextWrapping="Wrap" MinHeight="60" MaxHeight="230" VerticalScrollBarVisibility="Auto"
+                     Text="{Binding ElementName=Ui, Path=ResultText, Mode=OneWay}"/>
+            <Grid Grid.Row="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Note" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Column="1" Style="{StaticResource InputBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=NoteText, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding ElementName=Ui, Path=CanSave}"/>
+                <Button Grid.Column="2" Content="Save model" Style="{StaticResource ActionButtonStyle}" Click="Save_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanSave}"
+                        ToolTip="Save the trained model (with its metrics) to the models folder"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

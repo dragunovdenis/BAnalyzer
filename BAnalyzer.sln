@@ -18,6 +18,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BAnalyzerCoreTest", "BAnaly
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BAnalyzerUi", "BAnalyzerUi\BAnalyzerUi.csproj", "{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RnnPredictor", "RnnPredictor\RnnPredictor.csproj", "{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -100,6 +102,18 @@ Global
 		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.Release|x64.Build.0 = Release|x64
 		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.ReleaseSingle|x64.ActiveCfg = ReleaseSingle|x64
 		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.ReleaseSingle|x64.Build.0 = ReleaseSingle|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.Debug|x64.ActiveCfg = Debug|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.Debug|x64.Build.0 = Debug|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.DebugSingle|x64.ActiveCfg = DebugSingle|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.DebugSingle|x64.Build.0 = DebugSingle|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.IntelCompiler|x64.ActiveCfg = IntelCompiler|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.IntelCompiler|x64.Build.0 = IntelCompiler|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.IntelCompilerSingle|x64.ActiveCfg = IntelCompilerSingle|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.IntelCompilerSingle|x64.Build.0 = IntelCompilerSingle|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.Release|x64.ActiveCfg = Release|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.Release|x64.Build.0 = Release|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.ReleaseSingle|x64.ActiveCfg = ReleaseSingle|x64
+		{B4C2E7A1-5D93-4F06-8A2B-7E1F3C9D0A54}.ReleaseSingle|x64.Build.0 = ReleaseSingle|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
