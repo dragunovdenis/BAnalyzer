@@ -27,6 +27,23 @@ The **Thinking** drop-down (low / medium / high) controls how much the model rea
 * Use **Deposit** / **Withdraw** to change your USDT balance. The account panel shows all your holdings and their current value in USDT; click a holding to switch to its market. The history panel lists the trades of the selected coin.
 * The account (balances, fee and trade history) is saved to `trade-sim.xml` next to `settings.xml` after every change, so you continue where you left off. **Reset…** clears the account after confirmation.
 
+**RnnPredictor**
+`RnnPredictor.exe` (built next to `BAnalyzer.exe`) is a separate application that trains a recurrent neural network to predict the **direction of the next candle** (up or down) of a USDT-quoted coin on Binance or Bybit, measures honestly how good the prediction is, and applies the network to the live market. Choose the exchange, the coin and the candle size (granularity) at the top of the window, then follow the tabs from left to right:
+* **Data**: choose how much history to use (the last N candles or since a date), see how many training samples it gives, and press **Download / Update**. Only the missing candles are downloaded, and the history is kept in `RnnPredictorData\Cache` next to the executable (a regular cache folder that the Cache Manager of BAnalyzer can open).
+* **Training**: set the depth (how many past candles the network sees), the hidden layers and the other hyper-parameters, and press **Train**. The history is split chronologically into training, validation and test periods; the learning curves are updated after each epoch, and **Stop** keeps the best network found so far. Save the model with an optional note.
+* **Validation**: the model's accuracy, log-loss and AUC on the three periods side by side with naive baselines (always predicting the more frequent direction, or repeating the last candle's direction) and a p-value that tells whether the model is better than them. Also a calibration diagram, a ROC curve, accuracy by confidence, an informational backtest and a chart of the test predictions (blue = correct, orange = wrong).
+* **Live**: **Predict now** predicts the direction of the current candle from the closed candles before it; **Start live** does it automatically for every new candle and scores each prediction when its candle closes. The prediction card shows P(up), the predicted direction, the typical move observed in the test period at the same confidence, and the time left until the candle closes. The journal (`RnnPredictorData\Journals`) keeps all predictions of a model, and a warning appears when the live accuracy becomes significantly lower than on the test period.
+* **Models**: saved models (`RnnPredictorData\Models`) with their test metrics; **Load** makes a model active and switches to its exchange, coin and granularity.
+
+![RnnPredictor Data](Image/RnnPredictor_data.png)
+![RnnPredictor Training](Image/RnnPredictor_training.png)
+![RnnPredictor Validation](Image/RnnPredictor_validation.png)
+![RnnPredictor Live](Image/RnnPredictor_live.png)
+
+Note that the next-candle direction of liquid coins is close to a coin flip: a model that is right 51–53 % of the time is typical, and the Validation tab often says that a model is *not distinguishable from the naive baselines*. See `docs/rnn-predictor-design.md` for the details of the features, the training and the evaluation.
+
+**Disclaimer**: RnnPredictor is a statistical experiment, not investment advice.
+
 
 
 
