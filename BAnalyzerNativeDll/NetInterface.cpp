@@ -17,40 +17,81 @@
 
 #include "NetInterface.h"
 #include <RNN.h>
+#include <string>
+
+namespace
+{
+	/// <summary>
+	/// Message of the last error that occurred in the current thread.
+	/// </summary>
+	thread_local std::string last_error{};
+
+	/// <summary>
+	/// Executes the given action, stores the message of the exception (if any) and
+	/// returns "true" if the action succeeded.
+	/// </summary>
+	template <class A>
+	bool execute_safe(A&& action)
+	{
+		try
+		{
+			action();
+			last_error.clear();
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			last_error = e.what();
+		}
+		catch (...)
+		{
+			last_error = "Unknown error.";
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// Returns "true" if the given pointer is not null; otherwise sets the error message and returns "false".
+	/// </summary>
+	bool check_net(const RNN* net_ptr)
+	{
+		if (net_ptr)
+			return true;
+
+		last_error = "Null pointer to a net.";
+		return false;
+	}
+}
 
 __declspec(dllexport) RNN* RnnConstruct(const int time_depth,
 	const int layer_item_sizes_count, const int* layer_item_sizes)
 {
 	RNN* result{};
 
-	try
-	{
-		result = new RNN(time_depth, layer_item_sizes_count, layer_item_sizes);
+	execute_safe([&]() { result = new RNN(time_depth, layer_item_sizes_count, layer_item_sizes); });
 
-	} catch (...)
+	return result;
+}
+
+__declspec(dllexport) RNN* RnnConstructEx(const int time_depth,
+	const int layer_item_sizes_count, const int* layer_item_sizes, const int* activation_ids,
+	const double gradient_clip, const double rec_weight_scale, const unsigned int seed, const bool use_seed)
+{
+	RNN* result{};
+
+	execute_safe([&]()
 	{
-		if (result)
-			delete result;
-		result = nullptr;
-	}
+		result = new RNN(time_depth, layer_item_sizes_count, layer_item_sizes,
+			activation_ids, gradient_clip, rec_weight_scale, seed, use_seed);
+	});
 
 	return result;
 }
 
 __declspec(dllexport) bool RnnFree(const RNN* net_ptr)
 {
-	if (!net_ptr)
-		return false;
-
-	try
-	{
-		delete net_ptr;
-	} catch(...)
-	{
-		return false;
-	}
-
-	return true;
+	return check_net(net_ptr) && execute_safe([&]() { delete net_ptr; });
 }
 
 int RnnGetInputItemSize(const RNN* net_ptr)
@@ -88,40 +129,68 @@ int RnnGetDepth(const RNN* net_ptr)
 bool RnnEvaluate(const RNN* net_ptr, const int size, const double* input,
 	const GetArrayCallBack get_result_callback)
 {
-	if (!net_ptr)
-		return false;
-
-	thread_local DeepLearning::LazyVector<double> output{};
-
-	try
+	return check_net(net_ptr) && execute_safe([&]()
 	{
+		thread_local DeepLearning::LazyVector<double> output{};
 		net_ptr->evaluate(size, input, output);
 		get_result_callback(static_cast<int>(output.size()), output.begin());
-	} catch (...)
-	{
-		return false;
-	}
+	});
+}
 
-	return true;
+bool RnnEvaluateBatch(const RNN* net_ptr, const int sample_count,
+	const int in_size, const double* input, const int out_size, double* output)
+{
+	return check_net(net_ptr) && execute_safe([&]()
+	{
+		net_ptr->evaluate_batch(sample_count, in_size, input, out_size, output);
+	});
 }
 
 bool RnnBatchTrain(RNN* net_ptr, const int in_aggregate_size,
 	const double* input_aggregate, const int ref_aggregate_size,
 	const double* reference_aggregate, const double learning_rate)
 {
-	if (!net_ptr)
-		return false;
-
-	try
+	return check_net(net_ptr) && execute_safe([&]()
 	{
 		net_ptr->train(in_aggregate_size, input_aggregate, ref_aggregate_size,
 			reference_aggregate, learning_rate);
-	} catch(...)
-	{
-		return false;
-	}
+	});
+}
 
-	return true;
+bool RnnBatchTrainEx(RNN* net_ptr, const int in_aggregate_size,
+	const double* input_aggregate, const int ref_aggregate_size,
+	const double* reference_aggregate, const double learning_rate, const double reg_factor,
+	const int cost_function_id)
+{
+	return check_net(net_ptr) && execute_safe([&]()
+	{
+		net_ptr->train(in_aggregate_size, input_aggregate, ref_aggregate_size,
+			reference_aggregate, learning_rate, reg_factor, cost_function_id);
+	});
+}
+
+bool RnnSerialize(const RNN* net_ptr, const GetByteArrayCallBack get_result_callback)
+{
+	return check_net(net_ptr) && execute_safe([&]()
+	{
+		const auto data = net_ptr->serialize();
+		get_result_callback(static_cast<int>(data.size()), reinterpret_cast<const unsigned char*>(data.data()));
+	});
+}
+
+RNN* RnnDeserialize(const int size, const unsigned char* data)
+{
+	RNN* result{};
+
+	execute_safe([&]() { result = RNN::deserialize(size, reinterpret_cast<const char*>(data)); });
+
+	return result;
+}
+
+void RnnGetLastError(const GetStringCallBack get_result_callback)
+{
+	if (get_result_callback)
+		get_result_callback(last_error.c_str());
 }
 
 bool IsSinglePrecision()

@@ -124,4 +124,82 @@ internal static class NativeDllWrapper
     [DllImport("BAnalyzerNativeDll.dll")]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool IsSinglePrecision();
+
+    /// <summary>
+    /// Returns pointer to an instance of RNN created according to the given set of parameters.
+    /// Returns null pointer if something went wrong.
+    /// </summary>
+    /// <param name="timeDepth">Recursion depth of RNN.</param>
+    /// <param name="layerItemSizesCount">Number of items in <param name="layerItemSizes"/> array.</param>
+    /// <param name="layerItemSizes">Contains item sizes for all the layers of the neural
+    /// net including the input one (which,technically is not actually present in the neural net).</param>
+    /// <param name="activationIds">Activation function identifiers, one per actual layer.</param>
+    /// <param name="gradientClip">Gradient clipping threshold (non-positive value disables clipping).</param>
+    /// <param name="recWeightScale">Scaling factor of the initial recurrent weights.</param>
+    /// <param name="seed">Seed of the random generator used to initialize the weights.</param>
+    /// <param name="useSeed">If "false", <paramref name="seed"/> is ignored.</param>
+    [DllImport("BAnalyzerNativeDll.dll")]
+    public static extern IntPtr RnnConstructEx(int timeDepth,
+        int layerItemSizesCount,
+        [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)]
+        int[] layerItemSizes,
+        int[] activationIds,
+        double gradientClip,
+        double recWeightScale,
+        uint seed,
+        [MarshalAs(UnmanagedType.U1)] bool useSeed);
+
+    /// <summary>
+    /// Runs a single batch-training iteration on the given input and reference (labels) data
+    /// using the given cost function and L2 regularization factor. Returns "true" if succeeded.
+    /// </summary>
+    [DllImport("BAnalyzerNativeDll.dll")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool RnnBatchTrainEx(IntPtr rnnPtr,
+        int inAggregateSize, ref double inputAggregate,
+        int refAggregateSize, ref double referenceAggregate,
+        double learningRate, double regFactor, int costFunctionId);
+
+    /// <summary>
+    /// Evaluates the RNN at <paramref name="sampleCount"/> inputs and writes the results to
+    /// the caller-allocated <paramref name="output"/> buffer. Returns "true" if succeeded.
+    /// </summary>
+    [DllImport("BAnalyzerNativeDll.dll")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool RnnEvaluateBatch(IntPtr rnnPtr, int sampleCount,
+        int inSize, ref double input, int outSize, ref double output);
+
+    /// <summary>
+    /// Delegate to retrieve byte arrays from the native code.
+    /// </summary>
+    public delegate void GetByteArrayCallBack(int size,
+        [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)]
+        byte[] array);
+
+    /// <summary>
+    /// Serializes the RNN and passes the result to the given callback. Returns "true" if succeeded.
+    /// </summary>
+    [DllImport("BAnalyzerNativeDll.dll")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool RnnSerialize(IntPtr rnnPtr, GetByteArrayCallBack getResultCallback);
+
+    /// <summary>
+    /// Returns pointer to an instance of RNN deserialized from the given data.
+    /// Returns null pointer if something went wrong.
+    /// </summary>
+    [DllImport("BAnalyzerNativeDll.dll")]
+    public static extern IntPtr RnnDeserialize(int size,
+        [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)]
+        byte[] data);
+
+    /// <summary>
+    /// Delegate to retrieve strings from the native code.
+    /// </summary>
+    public delegate void GetStringCallBack([MarshalAs(UnmanagedType.LPStr)] string str);
+
+    /// <summary>
+    /// Passes the message of the last error that occurred in the native code (in the current thread) to the given callback.
+    /// </summary>
+    [DllImport("BAnalyzerNativeDll.dll")]
+    public static extern void RnnGetLastError(GetStringCallBack getResultCallback);
 }

@@ -141,7 +141,153 @@ public class RnnTest
         var (_, finalDeviationMax) = CalcAverageAndMaxAbsDeviation(net, inputControl, outputControl);
 
         Console.WriteLine($"Final deviation max: {finalDeviationMax}");
-        Assert.IsTrue(finalDeviationMax < (net.SinglePrecision ? 1e-7 : 2e-10),
+        Assert.IsTrue(finalDeviationMax < (Rnn.IsNativeSinglePrecision ? 1e-7 : 2e-10),
             "Too high final deviation from reference.");
+    }
+
+    private static readonly RnnOptions _standardOptions =
+        new([RnnActivation.Tanh, RnnActivation.Relu, RnnActivation.Sigmoid], Seed: 42);
+
+    private static Rnn ConstructStandardRnnEx(RnnOptions options = null) =>
+        new(Depth, _itemSizes.ToArray(), options ?? _standardOptions);
+
+    [TestMethod]
+    public void ConstructionWithOptionsTest()
+    {
+        // Act
+        using var rnn = ConstructStandardRnnEx();
+
+        // Assert
+        Assert.AreEqual(expected: Depth, actual: rnn.Depth);
+        Assert.AreEqual(expected: _itemSizes.Length - 1, actual: rnn.LayerCount);
+        Assert.AreEqual(expected: _itemSizes.First(), actual: rnn.InputItemSize);
+        Assert.AreEqual(expected: _itemSizes.Last(), actual: rnn.OutputItemSize);
+    }
+
+    [TestMethod]
+    public void ConstructionWithInconsistentActivationsThrowsTest()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            ConstructStandardRnnEx(new RnnOptions([RnnActivation.Tanh, RnnActivation.Sigmoid])));
+    }
+
+    [TestMethod]
+    public void NativeConstructionErrorIsReportedTest()
+    {
+        // Act
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
+            new Rnn(0, [3, 1], new RnnOptions([RnnActivation.Sigmoid])));
+
+        // Assert
+        Assert.Contains("time depth", exception.Message, "Native error message is expected to be propagated.");
+    }
+
+    [TestMethod]
+    public void SeededConstructionIsReproducibleTest()
+    {
+        // Act
+        using var rnn0 = ConstructStandardRnnEx();
+        using var rnn1 = ConstructStandardRnnEx();
+        using var rnn2 = ConstructStandardRnnEx(_standardOptions with { Seed = 43 });
+        using var rnn3 = ConstructStandardRnnEx(_standardOptions with { Seed = null });
+
+        // Assert
+        CollectionAssert.AreEqual(rnn0.Serialize(), rnn1.Serialize(), "Nets with the same seed must coincide.");
+        CollectionAssert.AreNotEqual(rnn0.Serialize(), rnn2.Serialize(), "Nets with different seeds must differ.");
+        CollectionAssert.AreNotEqual(rnn0.Serialize(), rnn3.Serialize(), "Non-seeded net must differ.");
+    }
+
+    [TestMethod]
+    public void SerializationRoundTripTest()
+    {
+        // Arrange
+        using var rnn = ConstructStandardRnnEx();
+        var input = GenerateRandomCollection(_itemSizes.First());
+
+        // Act
+        using var restored = Rnn.Deserialize(rnn.Serialize());
+
+        // Assert
+        Assert.AreEqual(rnn.Depth, restored.Depth);
+        Assert.AreEqual(rnn.LayerCount, restored.LayerCount);
+        CollectionAssert.AreEqual(rnn.Evaluate(input), restored.Evaluate(input), "Unexpected evaluation result.");
+        CollectionAssert.AreEqual(rnn.Serialize(), restored.Serialize(), "Unexpected serialization result.");
+    }
+
+    [TestMethod]
+    public void DeserializationOfInvalidDataThrowsTest()
+    {
+        Assert.ThrowsExactly<InvalidOperationException>(() => Rnn.Deserialize([1, 2, 3, 4, 5]));
+    }
+
+    [TestMethod]
+    public void BatchEvaluationTest()
+    {
+        // Arrange
+        const int sampleCount = 7;
+        using var rnn = ConstructStandardRnnEx();
+        var input = GenerateRandomMultiCollection(_itemSizes.First(), sampleCount);
+        var output = new double[sampleCount * rnn.PlainOutputSize];
+
+        // Act
+        rnn.EvaluateBatch(input, sampleCount, output);
+
+        // Assert
+        var expected = input.Chunk(rnn.PlainInputSize).SelectMany(rnn.Evaluate).ToArray();
+        CollectionAssert.AreEqual(expected, output, "Batch evaluation must coincide with per-sample evaluation.");
+    }
+
+    [TestMethod]
+    public void CloneIsIndependentTest()
+    {
+        // Arrange
+        using var rnn = ConstructStandardRnnEx();
+        var original = rnn.Serialize();
+        var input = GenerateRandomCollection(_itemSizes.First());
+        var reference = GenerateRandomCollection(_itemSizes.Last());
+
+        // Act
+        using var clone = rnn.Clone();
+        clone.Train(input, reference, learningRate: 0.1, regFactor: 0.0, RnnCost.CrossEntropy);
+
+        // Assert
+        CollectionAssert.AreEqual(original, rnn.Serialize(), "Original net must not be affected.");
+        CollectionAssert.AreNotEqual(original, clone.Serialize(), "Clone is expected to be trained.");
+    }
+
+    [TestMethod]
+    public void TrainingWithOptionsReducesErrorTest()
+    {
+        // Arrange
+        const int itemSize = 5;
+        using var net = new Rnn(Depth, [itemSize, 8, itemSize],
+            new RnnOptions([RnnActivation.Tanh, RnnActivation.Sigmoid], Seed: 1));
+        var inputControl = GenerateRandomMultiCollection(itemSize, 10);
+        var outputControl = inputControl.Select(Sigmoid).ToArray();
+        var (initialDeviation, _) = CalcAverageAndMaxAbsDeviation(net, inputControl, outputControl);
+
+        // Act
+        for (var iterId = 0; iterId < 2000; iterId++)
+        {
+            var input = GenerateRandomMultiCollection(itemSize, 10);
+            net.Train(input, input.Select(Sigmoid).ToArray(), learningRate: 0.5, regFactor: 0.0, RnnCost.SquaredError);
+        }
+
+        // Assert
+        var (finalDeviation, _) = CalcAverageAndMaxAbsDeviation(net, inputControl, outputControl);
+        Console.WriteLine($"Initial deviation: {initialDeviation}, final deviation: {finalDeviation}");
+        Assert.IsLessThan(initialDeviation / 4, finalDeviation, "Training is expected to reduce the deviation.");
+    }
+
+    [TestMethod]
+    public void TrainingWithInvalidDataThrowsTest()
+    {
+        // Arrange
+        using var rnn = ConstructStandardRnnEx();
+
+        // Act/Assert
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
+            rnn.Train(new double[3], new double[2], 0.1, 0.0, RnnCost.CrossEntropy));
+        Assert.IsFalse(string.IsNullOrEmpty(exception.Message));
     }
 }
