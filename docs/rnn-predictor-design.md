@@ -1,0 +1,676 @@
+# RnnPredictor — Design
+
+Status: proposal, not implemented.
+
+## 1. Purpose
+
+RnnPredictor is a standalone desktop application in the BAnalyzer solution that:
+
+1. lets the user pick an **exchange, a symbol and a time granularity**;
+2. **caches enough k-line history** for that triple to train and validate a model;
+3. **trains a recurrent neural net** (the native `Rnn`) whose *depth* is the number of past
+   candles it sees;
+4. **validates** the trained net on held-out historic data against naive baselines;
+5. **applies** the net to the latest closed candles to predict the **direction of the next candle**,
+   and keeps doing so live while scoring every past prediction.
+
+### 1.1 Decisions confirmed by the user
+
+| Topic | Decision |
+|---|---|
+| Prediction target | **Direction** of the next candle: `P(up)` in (0, 1) |
+| Input per time step | **OHLCV-derived**, stationary features (§4.2) |
+| Horizon | **One candle ahead** |
+| Native changes | **Allowed** — extend `BAnalyzerNativeDll` (§3) |
+| Application form | **New WPF app** + a **shared UI library** extracted from `BAnalyzer` (§6) |
+| Exchanges | **Binance and Bybit** |
+| Cache | **Own folder, same on-disk format** as Cache Manager |
+| Model persistence | **Yes** — models saved to disk with full metadata (§5.5) |
+| Live mode | **Yes** — predict on each new candle and score past predictions (§5.7) |
+
+### 1.2 Non-goals (v1)
+
+* Predicting price *level* or multi-step trajectories. (A price *estimate* is still derived from
+  the direction probability via empirical bucket statistics, §5.6.3.)
+* Multi-symbol inputs (e.g. BTC as context for SOL). Kept open in §11.
+* Automatic trading or integration with the Trade Simulator.
+* Hyper-parameter search. The user tunes manually; every run is saved with its metrics.
+* Investment advice. The UI states this plainly next to every prediction.
+
+### 1.3 A note on expectations
+
+Next-candle direction of liquid crypto pairs is close to a coin flip. A well-built model typically
+lands within a few percentage points of 50 % accuracy. The value of this tool is therefore as much in
+**honest measurement** (baselines, confidence intervals, calibration, live scoring) as in the net
+itself. The design treats evaluation as a first-class feature, not an afterthought.
+
+---
+
+## 2. Current state (what we build on)
+
+### 2.1 Native RNN
+
+`BAnalyzerNative/RNN.{h,cpp}` wraps `DeepLearning::MNet<CpuDC>` from the **DeepLearningOpenCpp 2.6.0**
+NuGet package; `BAnalyzerNativeDll/NetInterface.cpp` exports C functions; `BAnalyzerCore/Rnn.cs` +
+`NativeDllWrapper.cs` P/Invoke them.
+
+* Every layer is an `RMLayer` (Elman-style recurrent layer with input + recurrent weights + bias,
+  gradient clipping at 5.0). Layer sizes are `[input, hidden..., output]`; all layers share the same
+  `time_depth`.
+* Input: `depth × inputItemSize` doubles (time-major). Output: `depth × outputItemSize` doubles —
+  i.e. the net is **sequence-to-sequence**; the output at step *t* sees steps 0..*t*.
+* Training: `learn()` = gradient **averaged over the batch**, plain SGD step, `reg_factor` (L2).
+  Gradient sum is single-threaded. No momentum/Adam.
+
+**Limitations of the current DLL surface** (all supported by DeepLearningOpenCpp, just not exposed):
+
+| Limitation | Library support |
+|---|---|
+| All layers hard-wired to `SIGMOID` | `TANH`, `RELU`, `LINEAR`, `SIGMOID` per layer |
+| Cost hard-wired to `CROSS_ENTROPY`, `reg_factor = 0` | `SQUARED_ERROR`, `CROSS_ENTROPY`, `LINEAR`; L2 factor |
+| No save / load | `msgpack_pack/unpack`, `save_to_file/load_from_file` |
+| No seed control | `MNet::reset_random_generator(seed)` (thread-local generator) |
+| One P/Invoke + managed callback per evaluated sample | — (batch evaluation is a thin loop) |
+| Errors swallowed (`catch (...) { return false; }`) | — |
+
+Good news for the chosen target: **sigmoid output + cross-entropy is exactly a binary classifier**,
+so the output layer needs no change; only hidden layers should switch to `TANH`.
+
+### 2.2 Data / cache
+
+* `IClient` (Binance, Bybit) returns raw k-lines; `ExchangeClient<C>` adds the cache.
+* `Cache` → `AssetTimeView` (per symbol) → `BlockGrid` (per granularity) → `KLineBlock`s.
+  Folder format: `<root>\<SYMBOL>\<granularity.Encode()>\<blocks>`.
+* Gaps are filled with `KLine.Invalid(...)` (all-zero prices); `KLine.IsInvalid()` detects them.
+* `BlockGrid.Append` uses `MergePreserve` with **the new block preserved** → re-fetching a range
+  overwrites stale data. We rely on this (§5.1).
+* `ExchangeClient.ReadOutData(symbol, storage, progress)` downloads **all history for all
+  granularities** into a caller-provided `Cache`. Too coarse for us (a 1-minute history alone is
+  millions of candles), and not incremental.
+* **`Cache.Save` clears the target folder** first. Two apps must not share one cache folder.
+* `Cache` is keyed by symbol only, not by exchange → one `Cache` instance per exchange.
+* The last candle returned by an exchange is usually **still forming**. If a cache is saved while it
+  is forming, the partial candle persists. Training and live inference must only use **closed**
+  candles, and top-ups must re-fetch the last cached candle (§5.1).
+
+### 2.3 The `Use_of_RNN` branch
+
+One backup commit (`34cb4dc`) on top of an old `main` (21 commits behind). It adds
+`BAnalyzerCore/Oracle/DataAggregator.cs` and an empty `PricePredictor` stub that holds a list of
+symbols, a granularity, a chunk size and an `Rnn`.
+
+* `DataAggregator.AggregatePrices` averages chunks of candles (a down-sampling idea). It has two bugs:
+  the guard is inverted (`<=` should be `>`, so valid input throws) and the inner loop starts at
+  `startIndex` instead of `startKlineIdx`.
+* Ideas worth keeping: multi-symbol context and multi-scale (aggregated) inputs — both deferred (§11).
+* **Recommendation:** do not merge the branch; this design supersedes it.
+
+---
+
+## 3. Native layer changes
+
+All existing exports stay unchanged (existing `RnnTest` keeps passing). New exports are added.
+
+### 3.1 `BAnalyzerNative::RNN`
+
+```cpp
+struct RnnOptions {               // passed by value from the DLL boundary
+    const int* activation_ids;    // one per actual layer (layer_item_sizes_count - 1)
+    double gradient_clip;         // <= 0 disables; default 5.0
+    double rec_weight_scale;      // RMLayer weight_scaling_factor; default 1.0
+    unsigned seed;                // used only if use_seed != 0
+    int use_seed;
+};
+
+RNN(int time_depth, int layer_item_sizes_count, const int* layer_item_sizes, const RnnOptions& opts);
+
+void train(int in_size, const double* in, int ref_size, const double* ref,
+           double learning_rate, double reg_factor, CostFunctionId cost);   // new overload
+
+void evaluate_batch(int sample_count, const double* in, double* out) const; // out: sample_count * plain_out
+
+std::vector<unsigned char> serialize() const;          // msgpack::sbuffer of _net
+static RNN deserialize(const unsigned char* data, int size); // + re-allocate _context, plain sizes
+```
+
+* The seed must be applied with `MNet::reset_random_generator(seed)` **inside the constructor**,
+  because the generator is `thread_local`; seeding in a separate P/Invoke call could land on a
+  different thread.
+* Activation ids are serialized by the layers themselves, so `deserialize` restores them.
+* `evaluate_batch` is a plain loop over `act()` (already uses `thread_local` caches). Parallelising it
+  is a later optimisation.
+
+### 3.2 New DLL exports (`NetInterface.h/.cpp`)
+
+```cpp
+RNN*  RnnConstructEx(int time_depth, int layer_item_sizes_count, const int* layer_item_sizes,
+                     const int* activation_ids, double gradient_clip, double rec_weight_scale,
+                     unsigned seed, bool use_seed);
+bool  RnnBatchTrainEx(RNN*, int in_size, const double* in, int ref_size, const double* ref,
+                      double learning_rate, double reg_factor, int cost_function_id);
+bool  RnnEvaluateBatch(const RNN*, int sample_count, int in_size, const double* in,
+                       int out_size, double* out);       // caller-allocated output buffer
+bool  RnnSerialize(const RNN*, GetByteArrayCallBack callback);
+RNN*  RnnDeserialize(int size, const unsigned char* data);
+void  RnnGetLastError(GetStringCallBack callback);       // thread_local message set by every catch
+```
+
+Every existing `catch (...)` is split into `catch (const std::exception& e)` (store `e.what()`) and
+`catch (...)` (store a generic message), so managed code can surface *why* a call failed.
+
+### 3.3 `BAnalyzerCore/Rnn.cs`
+
+```csharp
+public enum RnnActivation { Sigmoid = 1, Tanh = 2, Relu = 3, Linear = 5 }   // mirrors ActivationFunctionId
+public enum RnnCost { SquaredError = 1, CrossEntropy = 2 }                   // mirrors CostFunctionId
+
+public sealed record RnnOptions(IReadOnlyList<RnnActivation> Activations,
+    double GradientClip = 5.0, double RecurrentWeightScale = 1.0, int? Seed = null);
+
+public class Rnn : IDisposable
+{
+    public Rnn(int timeDepth, int[] layerItemSizes);                      // existing
+    public Rnn(int timeDepth, int[] layerItemSizes, RnnOptions options);  // new
+    public bool Train(double[] input, double[] reference, double learningRate,
+                      double regFactor, RnnCost cost);                     // new overload
+    public void EvaluateBatch(ReadOnlySpan<double> input, int sampleCount, Span<double> output); // new
+    public byte[] Serialize();                                             // new
+    public static Rnn Deserialize(byte[] blob);                            // new
+    public Rnn Clone() => Deserialize(Serialize());                        // new
+    public static string LastError { get; }                                // new
+}
+```
+
+Fix while touching the file: the finalizer calls `Dispose()`, which can **throw** from the finalizer
+thread (process crash). Split into `Dispose(bool disposing)`; never throw when `disposing == false`.
+
+**Threading contract (documented on the class):** an `Rnn` instance is not thread-safe for
+training; `Evaluate`/`EvaluateBatch` may run concurrently with each other but not with `Train`.
+RnnPredictor uses one instance on the training thread and a separate `Clone()` for live inference.
+
+### 3.4 Precision
+
+`*Single` configurations build the native code with `float`. Whether a msgpack blob written by a
+`double` build can be read by a `float` build is unverified (§11). Model metadata records
+`NativeSinglePrecision`; loading a model with a mismatching precision is refused with a clear message.
+
+---
+
+## 4. Data and features
+
+### 4.1 Granularities offered
+
+All granularities common to the selected exchange **except `1M`** (variable span, ~100 samples since
+2017 — too few to train). The UI shows the estimated sample count for the chosen history before
+downloading.
+
+### 4.2 Features (per time step *t*, computed from closed candles)
+
+Let `O, H, L, C, V` be the candle's open, high, low, close and base volume.
+
+| # | Name | Formula | Meaning |
+|---|---|---|---|
+| 1 | `ret` | `ln(C_t / C_{t-1})` | close-to-close log return |
+| 2 | `body` | `ln(C_t / O_t)` | candle body, signed |
+| 3 | `upWick` | `ln(H_t / max(O_t, C_t))` | upper shadow |
+| 4 | `loWick` | `ln(min(O_t, C_t) / L_t)` | lower shadow |
+| 5 | `relVol` | `ln((V_t + ε) / (mean(V_{t-N..t-1}) + ε))`, N = 20 | volume vs. recent average |
+
+All five are **stationary and scale-free**, so a model trained on 2019 prices still makes sense at
+2026 prices, and the same feature definitions work for any symbol.
+
+Optional features (off by default, recorded in the model's `FeatureSet`):
+
+* `takerImb = 2·TakerBuyBaseVolume / V − 1` — **Binance only** (Bybit reports `NaN`); the option is
+  disabled when the selected exchange is Bybit.
+* `sin/cos(hour-of-day)`, `sin/cos(day-of-week)` — only for intraday granularities.
+
+`FeatureSet` is a versioned flags enum; a model can only be applied with the exact feature set it
+was trained with.
+
+### 4.3 Normalisation
+
+Per-feature z-score with **mean and standard deviation computed on the training segment only**
+(no leakage), then clipped to `[-5, 5]` (flash crashes and listing-day candles would otherwise
+saturate `tanh`). The statistics are stored in the model (§5.5).
+
+### 4.4 Labels
+
+`r_{t+1} = ln(C_{t+1} / C_t)`; label `y = 1` if `r > δ`, `0` if `r < −δ`, **`0.5` otherwise**.
+Default `δ = 0` (exact ties get 0.5). Cross-entropy with a soft 0.5 target pushes the net towards
+"no opinion" for flat candles instead of forcing an arbitrary class. Ties are excluded from accuracy
+metrics but included in log-loss.
+
+### 4.5 Samples (windows)
+
+A sample ending at candle *t* consists of:
+
+* input: features of candles `t−D+1 .. t` (`D` = depth), flattened time-major → `D × F` doubles;
+* reference: labels for candles `t−D+2 .. t+1` (the next-candle label **at every step**) → `D` doubles;
+* the **prediction** used for evaluation/live is the **last** output element (step `t` → candle `t+1`).
+
+Training on all steps (many-to-many) gives `D` times more gradient signal per window than training
+on the last step alone, and the native API has no masking anyway. Early steps see less context, but
+the weights are shared, so this does not hurt the last step.
+
+A window is valid only if every candle in `t−D−N .. t+1` is valid: not `IsInvalid()`, all prices
+`> 0`, and **closed** (`CloseTime < now`). Invalid windows are skipped and counted; the count is
+shown to the user.
+
+### 4.6 Chronological split with embargo
+
+Samples are ordered by label time and split **chronologically**: train 70 % / validation 15 % /
+test 15 % (configurable). Between segments, an **embargo** of `D + N + 1` candles is dropped, so no
+candle feeds both a training window and a validation/test window. Random splitting would leak future
+information and is not offered.
+
+```
+|<--------- train --------->|emb|<-- validation -->|emb|<--- test --->|  → now
+```
+
+---
+
+## 5. Core components (`BAnalyzerCore/Prediction`)
+
+Namespace `BAnalyzerCore.Prediction`. Everything here is UI-free and unit-testable; the core does
+not know about `ExchangeId` (that enum lives in the UI layer) and takes an `IClientCached` plus an
+exchange *label* string.
+
+```mermaid
+flowchart LR
+  subgraph Core[BAnalyzerCore]
+    EC[ExchangeClient<br/>CacheHistoryAsync] --> HS[HistoryStore<br/>per exchange Cache]
+    HS --> FE[FeatureExtractor]
+    FE --> DB[DatasetBuilder<br/>windows, labels, split, normaliser]
+    DB --> TR[RnnTrainer]
+    TR --> RNN[(Rnn native)]
+    TR --> EV[DirectionEvaluator<br/>metrics, baselines]
+    TR --> MS[PredictorModelStore]
+    MS --> LP[LivePredictor]
+    HS --> LP
+    LP --> PJ[PredictionJournal]
+  end
+  App[RnnPredictor WPF] --> HS & TR & EV & MS & LP
+```
+
+### 5.1 Incremental history download — `IClientCached.CacheHistoryAsync`
+
+```csharp
+/// Ensures that <paramref name="storage"/> holds the k-lines of the given symbol/granularity from
+/// max(from, listing time) up to the latest closed candle. Downloads only what is missing:
+/// backwards from the earliest cached candle and forwards from the LAST cached candle (re-fetched,
+/// to replace a candle that may have been cached while still forming).
+Task<bool> CacheHistoryAsync(string symbol, TimeGranularity granularity, DateTime from,
+    Cache.Cache storage, CachingProgressReport progress, CancellationToken ct);
+```
+
+* Implemented in `ExchangeClient<C>` (paging by `MaxKLinesPerTime`, `FillGapsGeneral`, `AppendThreadSafe`,
+  and `SetZeroTimePoint` when the listing start is reached). The full download of BAnalyzer's Cache
+  Manager (`ReadOutData`) delegates to it as well.
+* Writes into a caller-provided `Cache` (same pattern as `ReadOutData`) — not into the client's own
+  internal cache, which stays dedicated to chart browsing.
+* Internal gaps (holes between blocks) are filled too, by walking `BlockGrid.Blocks`.
+* Cancellation is checked between pages; partial results remain in `storage` (valid, just shorter).
+* `StubToolClient` in the tests implements `IClientCached` and must get the new member.
+
+### 5.2 `HistoryStore`
+
+Owns one `Cache` per exchange and its folder `RnnPredictorData\Cache\<Exchange>\` (a regular
+`Cache` folder → can be opened by BAnalyzer's Cache Manager).
+
+* Lazy, per-symbol load: needs a small additive API on `Cache`:
+  `LoadSymbol(string folderPath, string symbol)` and `SaveSymbol(string folderPath, string symbol)`
+  which (de)serialise one `AssetTimeView` and clear **only that symbol's** sub-folder. `Cache.Save`
+  (clears everything) is not used.
+* `UpdateAsync(client, exchange, symbol, granularity, from, progress, ct)` → `CacheHistoryAsync` into the
+  exchange's `Cache`, then persists the symbol (also if the download failed or was cancelled, so that the
+  data downloaded so far is kept). Downloads and live top-ups both go through it.
+* `GetClosedKLines(exchange, symbol, granularity, from, to, now)` → `IReadOnlyList<KLine>` from the grid
+  (`RetrieveRobustThreadSafe`), trimmed to closed candles.
+* `Describe(exchange, symbol, granularity)` → begin, end, candle count, invalid count, bytes (for the Data tab).
+
+### 5.3 `FeatureExtractor`, `FeatureNormalizer`, `DatasetBuilder`
+
+```csharp
+[Flags] public enum FeatureSet { Core = 1, TakerImbalance = 2, Calendar = 4 }
+
+public sealed class FeatureExtractor  // stateless
+{
+    public FeatureExtractor(FeatureSet set, int volumeLookback = 20);
+    public int FeatureCount { get; }
+    public int WarmUp { get; }                         // candles needed before the first feature row
+    public float[,] Extract(IReadOnlyList<KLine> candles, out bool[] valid); // row per candle
+}
+
+[DataContract] public sealed class FeatureNormalizer { double[] Mean; double[] Std; double Clip; ... }
+
+public sealed record DatasetOptions(int Depth, double TieThreshold, double TrainFraction,
+    double ValidationFraction /* test = rest */);
+
+public sealed class PredictionDataset
+{
+    // Contiguous, already-normalised buffers → batches are copied with Span slicing, no LINQ.
+    public int FeatureCount, Depth;
+    public SegmentView Train, Validation, Test;  // sample start indices + label times + next returns
+    public FeatureNormalizer Normalizer;
+    public int SkippedWindows;
+    public void FillBatch(SegmentView seg, ReadOnlySpan<int> sampleIds, Span<double> input, Span<double> reference);
+}
+```
+
+Memory: 300 k candles × 5 features × 4 bytes ≈ 6 MB of features; windows are views (start indices),
+not copies.
+
+### 5.4 `RnnTrainer`
+
+```csharp
+public sealed record TrainingOptions(
+    int[] HiddenLayers,          // default [32]
+    double LearningRate = 0.05,  // gradient is batch-averaged natively
+    double LearningRateDecay = 0.5, int DecayPatience = 2,
+    int BatchSize = 32, int MaxEpochs = 50, int EarlyStopPatience = 6,
+    double L2 = 0.0, double GradientClip = 5.0, int Seed = 12345,
+    int MonitorSampleLimit = 20_000);
+
+public sealed record EpochReport(int Epoch, double LearningRate, double TrainLoss, double TrainAccuracy,
+    double ValidationLoss, double ValidationAccuracy, bool IsBest, TimeSpan Elapsed);
+
+public sealed class RnnTrainer
+{
+    public Task<TrainingResult> TrainAsync(PredictionDataset data, TrainingOptions options,
+        IProgress<TrainingProgress> progress, CancellationToken ct);
+}
+```
+
+Algorithm:
+
+1. `new Rnn(D, [F, ...hidden, 1], new RnnOptions([Tanh...Tanh, Sigmoid], clip, Seed: seed))`.
+2. Per epoch: shuffle train sample ids with `new Random(seed + epoch)`; for each mini-batch
+   `FillBatch` → `Train(input, reference, lr, L2, CrossEntropy)`; report batch progress every ~250 ms.
+3. After each epoch: `EvaluateBatch` on validation (full) and on a fixed random subset of train
+   (≤ `MonitorSampleLimit`); compute **last-step** log-loss and accuracy.
+4. Keep the **best validation log-loss snapshot** (`Serialize()`); halve the learning rate after
+   `DecayPatience` epochs without improvement; stop after `EarlyStopPatience`.
+5. Cancellation between batches → "stop and keep best". The result always holds the best snapshot,
+   never the last weights.
+6. Run on a dedicated long-running thread (`TaskCreationOptions.LongRunning`); all native calls for
+   this `Rnn` stay on that thread.
+
+Rough cost: `D = 48`, `F = 5`, `H = 32` ≈ 0.4 MFLOP per sample forward + backward → 100 k samples ≈
+tens of seconds per epoch single-threaded. Acceptable for v1; native parallel gradients are listed in §11.
+
+Determinism: same data + options + seed + build ⇒ identical loss curve (tested).
+
+### 5.5 `PredictorModel` and `PredictorModelStore`
+
+A model file `RnnPredictorData\Models\<SYMBOL>_<gran>_<Exchange>_<yyyyMMdd-HHmmss>.rnnmodel` is a
+ZIP (`System.IO.Compression`) containing:
+
+* `model.xml` — `PredictorModelInfo` (`DataContract`, `Namespace = "BAnalyzer.RnnPredictor"`,
+  `Version = 1`);
+* `net.bin` — `Rnn.Serialize()` blob.
+
+`PredictorModelInfo` fields: `Id` (Guid), `CreatedUtc`, `Exchange`, `Symbol`, `Granularity`
+(encoded), `Depth`, `HiddenLayers`, `FeatureSet`, `FeatureVersion`, `VolumeLookback`,
+`TieThreshold`, `Normalizer`, segment boundaries and sample counts, `TrainingOptions`,
+`EpochsRun`, `BestEpoch`, `NativeSinglePrecision`, the **test `DirectionReport`** (§5.6) and an
+optional user `Note`.
+
+Write is atomic (`.tmp` + `File.Move(overwrite: true)`), the same pattern `TradeSimFileStore` uses.
+`List()` reads only `model.xml` entries, so the model list is cheap to populate.
+
+### 5.6 `DirectionEvaluator` → `DirectionReport`
+
+Computed on any segment from `(pUp[], label[], nextReturn[], lastReturn[])`; last-step outputs only.
+
+#### 5.6.1 Classification quality
+
+* `N`, ties, **base rate** (share of up among non-ties).
+* **Accuracy** at threshold 0.5 with a **95 % Wilson interval**; balanced accuracy.
+* Baselines: **majority class**, **persistence** (repeat the last candle's direction),
+  **base-rate probability** (for log-loss and Brier).
+* **One-sided binomial p-value** of accuracy vs. the best baseline accuracy.
+* **Log-loss** and **log-loss skill** `1 − LL / LL_base`; **Brier** and Brier skill; **ROC AUC**.
+
+#### 5.6.2 Calibration
+
+10-bin reliability table (mean predicted `P(up)` vs. observed frequency, count per bin).
+
+#### 5.6.3 Confidence buckets → implied move
+
+For confidence thresholds `|p − 0.5| ≥ {0, 0.05, 0.10, 0.15, 0.20}`: coverage, accuracy (+ Wilson CI),
+mean and median next-candle return **conditional on the predicted side**. In live mode this table
+converts `P(up)` into an *empirical* expected move and a price band, e.g. "historically, when the
+model said ≥ 0.60, the next close was +0.11 % on average (median +0.07 %)". This is how the direction
+model answers "what will the price be" without pretending to regress it.
+
+#### 5.6.4 Informational backtest
+
+Long-only (`p > θ`, default 0.55) and long/short equity curves of summed log returns minus fees
+(0.1 % per side, the Trade Simulator default) vs. buy-and-hold. Labelled *informational, not advice*;
+no position sizing.
+
+#### 5.6.5 Overfitting view
+
+Train / validation / test accuracy and log-loss side by side.
+
+### 5.7 `LivePredictor` and `PredictionJournal`
+
+```csharp
+public sealed class LivePredictor : IDisposable
+{
+    public LivePredictor(PredictorModel model, HistoryStore store, IClientCached client,
+                         PredictionJournal journal, TimeProvider time);
+    public Task<LivePrediction> PredictNowAsync(CancellationToken ct); // one-shot (step 5 of §1)
+    public void Start(); public void Stop();                          // live loop
+    public event EventHandler<LivePrediction> Predicted;
+    public event EventHandler<ResolvedPrediction> Resolved;
+}
+
+public sealed record LivePrediction(Guid ModelId, DateTime ForCandleOpenUtc, DateTime MadeUtc,
+    double PUp, double CloseAtPrediction, ImpliedMove Implied);
+public sealed record ResolvedPrediction(LivePrediction Prediction, double ActualReturn,
+    double Label, bool? Correct);
+```
+
+* Uses its own `Rnn` instance (`Clone` of the model net) → never contends with training.
+* Timer every 5 s; when `now ≥ lastClosedCandle.CloseTime + granularity + 2 s`:
+  `CacheHistoryAsync` forward top-up → extract the last `D + N + 1` closed candles → normalise with the
+  model's normaliser → `Evaluate` → `Predicted`. Then resolve every journal entry whose target candle
+  is now closed → `Resolved`.
+* If the live window contains an invalid candle, no prediction is made and the reason is reported.
+* `TimeProvider` is injected so the resolve logic is testable without waiting for real candles.
+* `PredictionJournal`: per-model `RnnPredictorData\Journals\<modelId>.xml` (DataContract, atomic
+  write), plus **running live metrics**: count, accuracy + Wilson CI, log-loss vs. base rate, Brier,
+  and a **drift flag** when the live accuracy CI lies entirely below the test-set accuracy.
+
+---
+
+## 6. Solution structure
+
+### 6.1 Shared UI library — `BAnalyzerUi` (phase 0, no behaviour change)
+
+New WPF class library (`net10.0-windows10.0.19041`, x64, same `OutputPath` pattern and the six
+solution configurations as `BAnalyzer.csproj`). **Types keep their `BAnalyzer.*` namespaces** so that
+C# churn is minimal; only XAML `clr-namespace` mappings gain `;assembly=BAnalyzerUi` and resource
+URIs become `pack://application:,,,/BAnalyzerUi;component/...`.
+
+Moved from `BAnalyzer`:
+
+| Area | Files |
+|---|---|
+| Themes / styles | `Themes\Dark.xaml`, `Themes\Light.xaml`, `Controls\Styles\*.xaml`, `AppThemeController` |
+| Converters | `Controls\Converters\*` |
+| Utilities | `DataFormatter`, `DateTimeUtils`, `NumericTextBoxBehavior`, `ScottPlotPalette`, `ExtensionConverters` |
+| Exchange access | `MultiExchange` (+ `IMultiExchange`, `ExchangeId`; `MultiExchange` becomes `public`) |
+| Chart | `ExchangeChartControl`, `ChartData`, `OhlcExtensions`, `TimeFrame`, `ISynchronizableChart` |
+
+`ExchangeId` stays an enum in the same namespace; it is serialised in `settings.xml` only as an
+element value, so moving the assembly does not change the contract. A settings round-trip test guards
+this.
+
+`ExchangeChartControl` gets one additive API for prediction overlays:
+`SetAnnotations(IReadOnlyList<ChartAnnotation>)` where `ChartAnnotation(DateTime Time, double Price,
+AnnotationKind Kind, string ToolTip)` renders up/down markers and hit/miss colouring.
+
+This extraction overlaps with `CodeImprovements_21_11_26.md` §1–2 (shared window chrome base class,
+property-change helpers); if those land first, they go into `BAnalyzerUi` as well.
+
+### 6.2 New application — `RnnPredictor`
+
+WPF `WinExe`, references `BAnalyzerCore` and `BAnalyzerUi`. Builds into the shared
+`x64\<Config>\` folder (so `BAnalyzerNativeDll.dll` is next to it). To avoid collisions with
+BAnalyzer's relative `settings.xml` / `trade-sim.xml`, everything lives under one folder:
+
+```
+x64\<Config>\RnnPredictorData\
+    rnn-predictor-settings.xml          last selections, hyper-parameters, theme, window layout
+    Cache\Binance\<SYMBOL>\<gran>\...   standard Cache format (Cache Manager compatible)
+    Cache\ByBit\<SYMBOL>\<gran>\...
+    Models\*.rnnmodel
+    Journals\<modelId>.xml
+```
+
+Solution: add both projects to `BAnalyzer.sln` with mappings for all six configurations. CI needs no
+change: the artifact glob `x64/Release/*.exe` picks up `RnnPredictor.exe` automatically.
+
+### 6.3 Project dependencies
+
+```mermaid
+flowchart TB
+  BAnalyzer[BAnalyzer exe] --> BAnalyzerUi
+  RnnPredictor[RnnPredictor exe] --> BAnalyzerUi
+  BAnalyzerUi --> BAnalyzerCore
+  RnnPredictor --> BAnalyzerCore
+  BAnalyzerCore -. P/Invoke .-> BAnalyzerNativeDll
+  BAnalyzerNativeDll --> BAnalyzerNative
+  BAnalyzerNative --> DL[DeepLearningOpenCpp NuGet]
+  Tests[BAnalyzerCoreTest] --> BAnalyzerCore
+```
+
+---
+
+## 7. User experience
+
+Single main window (custom dark/light chrome as in BAnalyzer). A top bar with **Exchange / Symbol /
+Granularity** selectors and the **active model** indicator; below, four tabs that follow the
+workflow of §1.
+
+### 7.1 Data tab
+
+* History length: "last N candles" (default 200 000, capped by availability) or "since date",
+  with an estimated sample count, download size and the resulting train/val/test sizes.
+* **Download / Update** (incremental) with progress (range covered, candles, MB) and **Cancel**.
+* Cached range summary: begin, end, candle count, invalid (gap) candles, % usable windows.
+* Candle chart (`ExchangeChartControl`) of the cached range.
+
+### 7.2 Training tab
+
+* Hyper-parameters: depth `D` (default 48), hidden layers (e.g. `32` or `32,16`), learning rate,
+  batch size, max epochs, early-stop patience, L2, tie threshold δ, split fractions, seed, optional
+  features.
+* **Train** / **Stop (keep best)**; epoch/batch progress, elapsed time, ETA.
+* Live plots (ScottPlot): train vs. validation log-loss and accuracy per epoch, best epoch marked,
+  base-rate log-loss as a horizontal reference line.
+* On completion: test report summary + **Save model** (with an optional note).
+
+### 7.3 Validation tab
+
+For the active model (just trained or loaded):
+
+* Metrics table for train / validation / test, side by side with baselines (§5.6.1), Wilson CIs and
+  p-value; a one-line verdict, e.g. "Not distinguishable from the majority baseline (p = 0.31)".
+* Reliability diagram, confidence-bucket table, ROC curve.
+* Test-period chart with prediction markers (hit/miss) and the informational backtest equity curves.
+
+### 7.4 Live tab
+
+* **Prediction card:** next candle's open/close time and countdown, `P(up)` as a gauge, predicted
+  side, implied move and price band from §5.6.3, and the model's test accuracy for context. Always
+  shows "Not financial advice".
+* **Predict now** (one-shot) and **Start/Stop live**.
+* Journal grid: time, `P(up)`, predicted side, actual return, hit/miss; running live metrics with CI
+  and the drift flag.
+* Chart of recent candles with live prediction markers.
+
+### 7.5 Models panel
+
+List of saved models (symbol, granularity, exchange, depth, created, test accuracy ± CI,
+log-loss skill, note) with **Load**, **Delete**, **Show folder**. Loading a model switches the top-bar
+selectors to its exchange, symbol and granularity.
+
+---
+
+## 8. Threading and robustness
+
+| Work | Thread | Notes |
+|---|---|---|
+| Download / top-up | thread pool (`async`) | `BlockGrid` is already lock-protected |
+| Dataset build | `Task.Run` | pure CPU, cancellable |
+| Training | one `LongRunning` thread | all native calls for the training `Rnn` on it |
+| Live inference | timer → thread pool | separate cloned `Rnn` |
+| UI updates | Dispatcher via `IProgress<T>` / events | |
+
+* Starting training while live mode runs is allowed (separate nets, separate data snapshots).
+* Changing exchange, symbol or granularity cancels downloads and dataset builds for the previous
+  selection. A running training continues and its result stays tied to its original selection.
+* Native failures surface `Rnn.LastError` in the status bar; no silent `false`.
+* Exchange rate limits: paging is sequential per download; Binance's weight budget is ample. Bybit
+  (1 000 per page) pacing is monitored; a small delay between pages is added if 429s appear.
+
+---
+
+## 9. Testing (`BAnalyzerCoreTest`)
+
+| Area | Tests |
+|---|---|
+| Native | `RnnConstructEx` honours activations; `Serialize → Deserialize` gives identical outputs; `EvaluateBatch` equals per-sample `Evaluate`; seeded construction is reproducible; `LastError` is populated on bad input |
+| History | `CacheHistoryAsync` with a stub `IClient` (`KLineGenerator`): empty → full, incremental forward/backward, internal-gap fill, last candle replaced, cancellation leaves a consistent grid; `Cache.SaveSymbol/LoadSymbol` round trip |
+| Features | hand-computed values for each feature; invalid / zero-price / unclosed candles invalidate the right windows |
+| Dataset | **window ↔ label alignment** (the most likely bug), tie labelling, embargo sizes, normaliser fitted on train only, chronological order |
+| Metrics | accuracy / Wilson CI / binomial p / log-loss / Brier / AUC / buckets on small hand-made inputs |
+| Trainer | learns a synthetic predictable series (e.g. strictly alternating up/down) to > 95 % accuracy; identical loss curves for the same seed; cancellation returns the best snapshot |
+| Model store | save → list → load round trip; precision mismatch refused; corrupted file handled |
+| Live | with a fake `TimeProvider` and stub client: predicts once per new closed candle, never on a forming candle, resolves correctly, journal round trip |
+| Settings | `settings.xml` round trip after moving `ExchangeId` to `BAnalyzerUi` |
+
+The UI is verified manually; the test plan lists the manual checks per tab.
+
+---
+
+## 10. Implementation plan
+
+Each step builds green and is independently shippable.
+
+| Step | Change | Risk |
+|---|---|---|
+| 0 | Extract `BAnalyzerUi` (no behaviour change) | medium (mechanical, XAML URIs) |
+| 1 | Native: `RnnConstructEx`, `RnnBatchTrainEx`, `RnnEvaluateBatch`, `RnnSerialize/Deserialize`, `RnnGetLastError`; `Rnn.cs`; tests | medium (C++ toolchain, 6 configs) |
+| 2 | `CacheHistoryAsync` + `Cache.SaveSymbol/LoadSymbol` + tests | low–medium |
+| 3 | Features, normaliser, labels, `DatasetBuilder` + tests | low (but alignment-critical) |
+| 4 | `RnnTrainer`, `DirectionEvaluator`, `PredictorModelStore` + tests | medium |
+| 5 | `RnnPredictor` app shell: top bar, Data tab, Training tab, Models panel | medium |
+| 6 | Validation tab (plots, tables, annotations API on the chart) | low–medium |
+| 7 | `LivePredictor`, `PredictionJournal`, Live tab + tests | medium |
+| 8 | README section and screenshots | low |
+
+Steps 1–4 can be developed and validated entirely through unit tests before any UI exists.
+
+---
+
+## 11. Open questions and future work
+
+1. **Precision interop** of msgpack blobs between `double` and `float` builds (§3.4). Can
+   DeepLearningOpenCpp convert on load? If so, the refusal can be dropped.
+2. **Training speed:** parallel gradient accumulation in `MNet::calc_gradient_sum` and/or an Adam
+   optimiser in DeepLearningOpenCpp would make larger nets and 1-minute data practical. Should these
+   go into the library (new package version) or be emulated here?
+3. **Refit on train + validation** after model selection, before the final test? (v1: no.)
+4. **Multi-symbol context** (BTC as an input for altcoins), as the `Use_of_RNN` branch intended.
+   Needs time-aligned windows across symbols and joint invalid-window handling.
+5. **Multi-scale input** (the branch's chunk averaging): append features of a coarser granularity.
+6. **Walk-forward validation** (rolling retrain) as a more realistic test than one fixed split.
+7. **Minimum granularity:** 1-minute history since 2017 is ~5 M candles (~0.5 GB cached). Keep the
+   default history cap, or forbid `1m`/`3m`?
+8. Should the Live tab be able to push a prediction to BAnalyzer (e.g. a marker on its charts or a
+   tool for the AI Helper)? Out of scope for v1.
