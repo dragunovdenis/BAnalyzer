@@ -107,6 +107,4 @@ Global
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {1282B125-E57C-47BF-8599-7C71F6EFCF0C}
 	EndGlobalSection
-EndProject("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BAnalyzerUi", "BAnalyzerUi\BAnalyzerUi.csproj", "{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}"
-EndProject
-Global
+EndGlobal
