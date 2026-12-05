@@ -252,12 +252,168 @@ public class ExchangeClient<C> : IClientCached
     /// <summary>
     /// Reads out all the "k-line" data that corresponds to the given <paramref name="symbol"/>
     /// starting from "now" back to the "first placement" moment and puts the data into the
-    /// given <paramref name="storage"/> provided by the caller.
+    /// given <paramref name="storage"/> provided by the caller (only the data missing in the
+    /// <paramref name="storage"/> gets downloaded).
     /// </summary>
     public async Task ReadOutData(string symbol, Cache.Cache storage, CachingProgressReport progressReportCallback)
     {
         foreach (var granularity in _client.Granularities)
             await ReadOutData(symbol, granularity, storage, _client, progressReportCallback);
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> CacheHistoryAsync(string symbol, TimeGranularity granularity, DateTime from,
+        Cache.Cache storage, CachingProgressReport progressReportCallback, CancellationToken cancellationToken) =>
+        CacheHistoryAsync(_client, symbol, granularity, from, DateTime.UtcNow, storage,
+            progressReportCallback, cancellationToken);
+
+    /// <summary>
+    /// Ensures that the given <paramref name="storage"/> contains k-lines of the given <paramref name="symbol"/>
+    /// and <paramref name="granularity"/> covering the time interval from <paramref name="from"/> (or the
+    /// "listing" time, if it is later) up to <paramref name="now"/>. Only missing data is downloaded:
+    /// forward from the last cached k-line (which is re-downloaded since it might have been cached while
+    /// still being "formed"), gaps in-between the cached blocks and backward from the first cached k-line.
+    /// Returns "false" if some of the requests to the exchange have failed.
+    /// </summary>
+    internal static async Task<bool> CacheHistoryAsync(IClient client, string symbol, TimeGranularity granularity,
+        DateTime from, DateTime now, Cache.Cache storage, CachingProgressReport progressReportCallback,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        from = from.Max(client.MinTime);
+
+        var grid = storage.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity);
+        var context = new HistoryCachingContext(client, symbol, granularity, grid, progressReportCallback,
+            cancellationToken);
+
+        if (grid.Blocks.Count == 0)
+            return await FillBackwardAsync(context, end: now, stopAt: from);
+
+        var lastCachedOpenTime = grid.Blocks[^1].Data[^1].OpenTime;
+
+        if (!await FillForwardAsync(context, lastCachedOpenTime, now))
+            return false;
+
+        var gaps = new List<(DateTime Begin, DateTime End)>();
+
+        for (var blockId = 1; blockId < grid.Blocks.Count; blockId++)
+            if (grid.Blocks[blockId - 1].End < grid.Blocks[blockId].Begin)
+                gaps.Add((grid.Blocks[blockId - 1].End, grid.Blocks[blockId].Begin));
+
+        foreach (var gap in gaps)
+            if (!await FillBackwardAsync(context, end: gap.End, stopAt: gap.Begin))
+                return false;
+
+        if (grid.Begin > from && grid.ZeroTime < grid.Begin)
+            return await FillBackwardAsync(context, end: grid.Begin, stopAt: from);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Data shared by the history caching routines.
+    /// </summary>
+    private sealed class HistoryCachingContext(IClient client, string symbol, TimeGranularity granularity,
+        BlockGrid grid, CachingProgressReport progressReportCallback, CancellationToken cancellationToken)
+    {
+        public IClient Client { get; } = client;
+        public string Symbol { get; } = symbol;
+        public TimeGranularity Granularity { get; } = granularity;
+        public BlockGrid Grid { get; } = grid;
+        public CancellationToken CancellationToken { get; } = cancellationToken;
+
+        private long _downloadedBytes;
+
+        /// <summary>
+        /// Requests k-lines in the given time interval, appends them to the grid
+        /// and returns the appended collection (empty if there was no data) or
+        /// null if the request has failed.
+        /// </summary>
+        public async Task<KLine[]> DownloadAsync(DateTime begin, DateTime end)
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+
+            var kLines = await Client.GetKLinesAsync(Symbol, Granularity,
+                startTime: begin, endTime: end, limit: Client.MaxKLinesPerTime);
+
+            if (!kLines.Success)
+                return null;
+
+            var result = FillGapsGeneral(kLines.KLines, Granularity, Client.MinTime);
+
+            if (result.Length == 0)
+                return result;
+
+            Grid.AppendThreadSafe(result);
+            _downloadedBytes += result.Length * KLine.SizeInBytes;
+            progressReportCallback?.Invoke(Granularity, Grid.Begin, Grid.End, _downloadedBytes);
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Downloads k-lines starting from the one with the given <paramref name="openTime"/> up to <paramref name="now"/>.
+    /// </summary>
+    private static async Task<bool> FillForwardAsync(HistoryCachingContext context, DateTime openTime, DateTime now)
+    {
+        var requestSpan = context.Granularity.Span * (context.Client.MaxKLinesPerTime - 1);
+        var begin = openTime;
+
+        while (begin <= now)
+        {
+            var end = begin.Add(requestSpan);
+            var kLines = await context.DownloadAsync(begin, end);
+
+            if (kLines == null)
+                return false;
+
+            var last = kLines.Length > 0 ? kLines[^1] : null;
+
+            if (last != null && last.CloseTime >= now)
+                break;
+
+            // If nothing new has been received, the exchange might have had a long "downtime";
+            // in this case we jump over the requested interval.
+            begin = last != null && last.OpenTime > begin ? last.OpenTime : end;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Downloads k-lines backward in time starting from <paramref name="end"/> until
+    /// <paramref name="stopAt"/> or the "listing" time of the asset is reached.
+    /// </summary>
+    private static async Task<bool> FillBackwardAsync(HistoryCachingContext context, DateTime end, DateTime stopAt)
+    {
+        var span = context.Granularity.Span;
+        var requestSpan = span * (context.Client.MaxKLinesPerTime - 1);
+        // One k-line before "stop-at" point is requested as well so that "downtime" gaps
+        // adjacent to an already cached block could be filled with "invalid" k-lines.
+        var lowerBound = stopAt.Subtract(span).Max(context.Client.MinTime);
+
+        while (end > stopAt)
+        {
+            var begin = end.Subtract(requestSpan).Max(lowerBound);
+            var kLines = await context.DownloadAsync(begin, end);
+
+            if (kLines == null)
+                return false;
+
+            // No data older than "end" means that the "listing" time of the asset has been reached.
+            if (kLines.Length == 0 || kLines[0].OpenTime >= end)
+            {
+                if (context.Grid.Begin == end)
+                    context.Grid.SetZeroTimePointThreadSafe(end);
+
+                break;
+            }
+
+            end = kLines[0].OpenTime;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -419,46 +575,17 @@ public class ExchangeClient<C> : IClientCached
     /// <summary>
     /// Reads out all the "k-line" data that corresponds to the given <paramref name="symbol"/>
     /// and given <paramref name="granularity"/> starting from "now" back to the "first placement"
-    /// moment and puts the data into the given <paramref name="storage"/> provided by the caller.
+    /// moment and puts the data into the given <paramref name="storage"/> provided by the caller
+    /// (only the data missing in the <paramref name="storage"/> gets downloaded).
     /// </summary>
     private static async Task ReadOutData(string symbol, TimeGranularity granularity, Cache.Cache storage,
         IClient client, CachingProgressReport progressReportCallback)
     {
-        var end = DateTime.UtcNow;
-        var granularitySpan = granularity.Span;
+        if (!await CacheHistoryAsync(client, symbol, granularity, DateTime.MinValue, DateTime.UtcNow, storage,
+                progressReportCallback, CancellationToken.None))
+            throw new Exception("Failed to get exchange info");
 
-        var container = storage.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity);
-
-        var totalCachedSize = 0L;
-
-        do
-        {
-            var begin = end.Subtract(client.MaxKLinesPerTime * granularitySpan).Max(client.MinTime);
-            var kLines = await client.GetKLinesAsync(symbol, granularity,
-                startTime: begin, endTime: end, limit: 1500);
-
-            if (!kLines.Success)
-                throw new Exception("Failed to get exchange info");
-
-            if (kLines.KLines.Count == 0)
-                break;
-
-            var kLinesArray = FillGapsGeneral(kLines.KLines, granularity, client.MinTime);
-
-            totalCachedSize += kLinesArray.Length * KLine.SizeInBytes;
-
-            container.AppendThreadSafe(kLinesArray);
-
-            progressReportCallback?.Invoke(granularity, container.Begin, container.End, totalCachedSize);
-
-            if (end == kLinesArray[0].OpenTime)
-                break;
-
-            end = kLinesArray[0].OpenTime;
-
-        } while (true);
-
-        if (!container.CheckChronologicalIntegrity())
+        if (!storage.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity).CheckChronologicalIntegrity())
             throw new InvalidOperationException("Block-grid has failed the chronological integrity test");
     }
 }

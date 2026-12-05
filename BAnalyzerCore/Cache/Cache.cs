@@ -109,4 +109,46 @@ public class Cache : ICacheReadOnly
 
         return result;
     }
+
+    /// <summary>
+    /// Saves data of the given <paramref name="symbol"/> into the corresponding subfolder of the
+    /// given <paramref name="folderPath"/> (only the subfolder gets cleared before saving).
+    /// Does nothing if the cache contains no data for the given <paramref name="symbol"/>.
+    /// </summary>
+    public void SaveSymbol(string folderPath, string symbol, BlockProgressReportingDelegate progressReporter = null)
+    {
+        AssetTimeView view;
+
+        lock (this)
+        {
+            if (!_data.TryGetValue(symbol, out view))
+                return;
+        }
+
+        var subDir = Directory.CreateDirectory(Path.Combine(folderPath, symbol));
+        subDir.ClearDirectory();
+
+        // The asset view uses itself as a lock object when adding new grids.
+        lock (view) { view.Save(subDir.FullName, progressReporter); }
+    }
+
+    /// <summary>
+    /// Loads data of the given <paramref name="symbol"/> saved previously by <see cref="SaveSymbol"/>
+    /// (or <see cref="Save"/>) into the given <paramref name="folderPath"/>, replacing the data of the
+    /// symbol currently present in the cache. Returns "false" if there is no data to load.
+    /// </summary>
+    public bool LoadSymbol(string folderPath, string symbol, BlockProgressReportingDelegate progressReporter = null)
+    {
+        var subDir = Path.Combine(folderPath, symbol);
+
+        if (!Directory.Exists(subDir))
+            return false;
+
+        var view = AssetTimeView.Load(subDir, progressReporter) ??
+                   throw new InvalidOperationException("Failed to load asset view data");
+
+        lock (this) { this[symbol] = view; }
+
+        return true;
+    }
 }

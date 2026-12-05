@@ -86,7 +86,18 @@ public interface IClientCached : IDisposable
     /// <summary>
     /// Reads out all the "k-line" data that corresponds to the given <paramref name="symbol"/>
     /// starting from "now" back to the "first placement" moment and puts the data into the
-    /// given <paramref name="storage"/> provided by the caller.
+    /// given <paramref name="storage"/> provided by the caller (only the data missing in the
+    /// <paramref name="storage"/> gets downloaded).
     /// </summary>
     Task ReadOutData(string symbol, Cache.Cache storage, CachingProgressReport progressReportCallback);
+
+    /// <summary>
+    /// Ensures that the given <paramref name="storage"/> contains "k-line" data of the given
+    /// <paramref name="symbol"/> and <paramref name="granularity"/> covering the time interval
+    /// from <paramref name="from"/> (or the "listing" time of the asset, if it is later) up to "now".
+    /// Only the data missing in the <paramref name="storage"/> gets downloaded.
+    /// Returns "false" if some of the requests to the exchange have failed.
+    /// </summary>
+    Task<bool> CacheHistoryAsync(string symbol, TimeGranularity granularity, DateTime from,
+        Cache.Cache storage, CachingProgressReport progressReportCallback, CancellationToken cancellationToken);
 }

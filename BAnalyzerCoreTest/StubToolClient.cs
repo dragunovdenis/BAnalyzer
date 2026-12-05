@@ -81,5 +81,15 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
     public Task SaveCacheAsync(string folderPath, GeneralProgressReportingDelegate p) => throw new NotSupportedException();
     public Task LoadCacheAsync(string folderPath, GeneralProgressReportingDelegate p) => throw new NotSupportedException();
     public Task ReadOutData(string symbol, Cache storage, CachingProgressReport c) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Handler of <see cref="CacheHistoryAsync"/> calls (the calls fail if the handler is not set).
+    /// </summary>
+    public Func<string, TimeGranularity, DateTime, Cache, CachingProgressReport, CancellationToken, Task<bool>>
+        CacheHistoryHandler { get; init; }
+
+    public Task<bool> CacheHistoryAsync(string symbol, TimeGranularity granularity, DateTime from, Cache storage,
+        CachingProgressReport c, CancellationToken ct) =>
+        CacheHistoryHandler?.Invoke(symbol, granularity, from, storage, c, ct) ?? throw new NotSupportedException();
     public void Dispose() { }
 }

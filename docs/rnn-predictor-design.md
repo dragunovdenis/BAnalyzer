@@ -326,7 +326,8 @@ Owns one `Cache` per exchange and its folder `RnnPredictorData\Cache\<Exchange>\
   exchange's `Cache`, then persists the symbol (also if the download failed or was cancelled, so that the
   data downloaded so far is kept). Downloads and live top-ups both go through it.
 * `GetClosedKLines(exchange, symbol, granularity, from, to, now)` → `IReadOnlyList<KLine>` from the grid
-  (`RetrieveRobustThreadSafe`), trimmed to closed candles.
+  (`BlockGrid.RetrieveContiguousThreadSafe`, which pads holes between blocks with `KLine.Invalid`),
+  trimmed to closed candles.
 * `Describe(exchange, symbol, granularity)` → begin, end, candle count, invalid count, bytes (for the Data tab).
 
 ### 5.3 `FeatureExtractor`, `FeatureNormalizer`, `DatasetBuilder`

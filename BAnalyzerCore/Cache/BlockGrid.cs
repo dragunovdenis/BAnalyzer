@@ -211,6 +211,19 @@ public class BlockGrid : IBlockGridReadOnly
     private DateTime _zeroTime = DateTime.MinValue;
 
     /// <summary>
+    /// The "history begin time" (see <see cref="SetZeroTimePointThreadSafe"/>).
+    /// </summary>
+    public DateTime ZeroTime
+    {
+        get
+        {
+            _lock.EnterReadLock();
+            try { return _zeroTime; }
+            finally { _lock.ExitReadLock(); }
+        }
+    }
+
+    /// <summary>
     /// Updates the "history begin time" with the new value in a thread-safe manner.
     /// </summary>
     public void SetZeroTimePointThreadSafe(DateTime newTime)
@@ -290,6 +303,49 @@ public class BlockGrid : IBlockGridReadOnly
     }
 
     private const int TargetBlockSize = 2000;
+
+    /// <summary>
+    /// Returns all the k-lines whose open time belongs to the interval [<paramref name="timeBegin"/>,
+    /// <paramref name="timeEnd"/>), in chronological order. Gaps in-between the blocks are filled
+    /// with "invalid" k-lines (see <see cref="KLine.Invalid"/>), so the result is contiguous.
+    /// Gaps before the first or after the last cached k-line are not filled.
+    /// </summary>
+    public IList<KLine> RetrieveContiguousThreadSafe(DateTime timeBegin, DateTime timeEnd)
+    {
+        _lock.EnterReadLock();
+
+        try
+        {
+            var result = new List<KLine>();
+            var gapSpan = TimeSpan.FromSeconds(BinanceConstants.KLineTimeGapSec);
+
+            foreach (var block in _blocks)
+            {
+                if (block.End <= timeBegin || block.Begin >= timeEnd)
+                    continue;
+
+                if (result.Count > 0)
+                {
+                    var openTime = result[^1].CloseTime.Add(gapSpan);
+
+                    while (openTime < block.Begin)
+                    {
+                        var closeTime = _granularity.IsMonth ? openTime.AddMonths(1) : openTime.Add(_granularity.Span);
+                        result.Add(KLine.Invalid(openTime, closeTime.Subtract(gapSpan)));
+                        openTime = closeTime;
+                    }
+                }
+
+                result.AddRange(block.Data.Where(x => x.OpenTime >= timeBegin && x.OpenTime < timeEnd));
+            }
+
+            return result;
+        }
+        finally
+        {
+            _lock.ExitReadLock();
+        }
+    }
 
     private const int MinBlockSizeToSplit = 2 * TargetBlockSize;
 
