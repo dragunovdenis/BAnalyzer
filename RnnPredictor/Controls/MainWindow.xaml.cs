@@ -56,6 +56,7 @@ public partial class MainWindow : INotifyPropertyChanged
         Workspace.PropertyChanged += Workspace_OnPropertyChanged;
         DataTab.Initialize(Workspace);
         TrainingTab.Initialize(Workspace);
+        ValidationTab.Initialize(Workspace);
         ModelsTab.Initialize(Workspace);
     }
 
@@ -74,6 +75,7 @@ public partial class MainWindow : INotifyPropertyChanged
             AppThemeController.ApplyTheme(value);
             DataTab.ApplyTheme(value);
             TrainingTab.ApplyTheme();
+            ValidationTab.ApplyTheme(value);
             OnPropertyChanged();
         }
     }

@@ -377,6 +377,51 @@ public static class DirectionEvaluator
     }
 
     /// <summary>
+    /// Returns the ROC curve: false and true positive rates for all the thresholds (from the highest score
+    /// to the lowest one; samples with equal scores form one step). Both rates start at 0 and end at 1.
+    /// Returns empty arrays if only one class is present.
+    /// </summary>
+    public static (double[] FalsePositiveRates, double[] TruePositiveRates) RocCurve(IReadOnlyList<double> scores,
+        IReadOnlyList<bool> positives)
+    {
+        ArgumentNullException.ThrowIfNull(scores);
+        ArgumentNullException.ThrowIfNull(positives);
+
+        var positiveCount = positives.Count(x => x);
+        var negativeCount = positives.Count - positiveCount;
+
+        if (positiveCount == 0 || negativeCount == 0)
+            return ([], []);
+
+        var order = Enumerable.Range(0, scores.Count).OrderByDescending(i => scores[i]).ToArray();
+        var fpr = new List<double> { 0 };
+        var tpr = new List<double> { 0 };
+        var truePositives = 0;
+        var falsePositives = 0;
+
+        for (var i = 0; i < order.Length;)
+        {
+            var j = i;
+
+            while (j < order.Length && scores[order[j]] == scores[order[i]])
+            {
+                if (positives[order[j]])
+                    truePositives++;
+                else
+                    falsePositives++;
+
+                j++;
+            }
+
+            fpr.Add((double)falsePositives / negativeCount);
+            tpr.Add((double)truePositives / positiveCount);
+            i = j;
+        }
+
+        return (fpr.ToArray(), tpr.ToArray());
+    }
+
+    /// <summary>
     /// Returns the median of the given values (NaN if there are none).
     /// </summary>
     private static double Median(List<double> values)

@@ -123,6 +123,82 @@ public class DirectionEvaluatorTest
         Assert.AreEqual(0.0284439668, DirectionEvaluator.BinomialUpperTail(60, 100, 0.5), 1e-9);
         Assert.IsLessThan(1e-100, DirectionEvaluator.BinomialUpperTail(9000, 10000, 0.5));
     }
+
+    [TestMethod]
+    public void RocCurveIsConsistentWithAuc()
+    {
+        // Arrange (rounded scores produce ties)
+        var random = new Random(3);
+        var scores = Enumerable.Range(0, 200).Select(_ => Math.Round(random.NextDouble(), 1)).ToArray();
+        var positives = scores.Select(s => random.NextDouble() < s).ToArray();
+
+        // Act
+        var (fpr, tpr) = DirectionEvaluator.RocCurve(scores, positives);
+
+        // Assert
+        Assert.AreEqual(0.0, fpr[0]);
+        Assert.AreEqual(0.0, tpr[0]);
+        Assert.AreEqual(1.0, fpr[^1]);
+        Assert.AreEqual(1.0, tpr[^1]);
+        var area = Enumerable.Range(1, fpr.Length - 1).Sum(i => (fpr[i] - fpr[i - 1]) * (tpr[i] + tpr[i - 1]) / 2);
+        Assert.AreEqual(DirectionEvaluator.Auc(scores, positives), area, 1e-12);
+        Assert.HasCount(0, DirectionEvaluator.RocCurve([0.3, 0.6], [true, true]).FalsePositiveRates);
+    }
+}
+
+[TestClass]
+public class ModelEvaluatorTest
+{
+    [TestMethod]
+    public void SeriesPredictionsMatchSingleStepPredictions()
+    {
+        // Arrange
+        var (model, _, candles) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        candles[150] = KLine.Invalid(candles[150].OpenTime, candles[150].CloseTime);
+
+        // Act
+        var series = model.PredictSeries(candles);
+
+        // Assert
+        for (var t = 0; t < candles.Count; t++)
+        {
+            var single = model.PredictNext(candles.Take(t + 1).ToList());
+
+            if (single.HasValue)
+                Assert.AreEqual(single.Value, series[t], 1e-12, $"t = {t}");
+            else
+                Assert.IsTrue(double.IsNaN(series[t]), $"t = {t}");
+        }
+
+        Assert.IsTrue(double.IsNaN(series[150 + model.Info.RequiredCandles - 1]));
+        Assert.IsFalse(double.IsNaN(series[150 + model.Info.RequiredCandles]));
+    }
+
+    [TestMethod]
+    public void RangeEvaluationReproducesSegmentEvaluation()
+    {
+        // Arrange
+        var (model, data, candles) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+
+        foreach (var segment in new[] { data.Train, data.Validation, data.Test })
+        {
+            // Act
+            var expected = RnnTrainer.Evaluate(model.Net, data, segment);
+            var actual = ModelEvaluator.Evaluate(model, candles, segment.Begin, segment.End);
+
+            // Assert
+            Assert.AreEqual(segment.Count, actual.Count);
+            Assert.AreEqual(expected.Accuracy, actual.Report.Accuracy);
+            Assert.AreEqual(expected.LogLoss, actual.Report.LogLoss, 1e-12);
+            Assert.AreEqual(expected.PValue, actual.Report.PValue, 1e-12);
+            Assert.AreEqual(expected.Auc, actual.Report.Auc, 1e-12);
+            CollectionAssert.AreEqual(segment.GetLabels(), actual.Labels);
+            CollectionAssert.AreEqual(segment.GetLastReturns(), actual.LastReturns);
+            Assert.AreEqual(segment.TargetOpenTime(0), candles[actual.TargetIndices[0]].OpenTime);
+        }
+    }
 }
 
 [TestClass]
@@ -261,7 +337,7 @@ public class PredictorModelStoreTest
             Directory.Delete(_folder, recursive: true);
     }
 
-    private static (PredictorModel Model, PredictionDataset Data, List<KLine> Candles) TrainModel()
+    internal static (PredictorModel Model, PredictionDataset Data, List<KLine> Candles) TrainModel()
     {
         var candles = PredictionDatasetTest.RandomCandles(300);
         var extractor = new FeatureExtractor(FeatureSet.Core | FeatureSet.Calendar, 4);

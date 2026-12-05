@@ -304,9 +304,70 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
             MainPlot.Plot.Add.HorizontalSpan(timeline[Math.Max(changePt - 1, 0)],
                 timeline[Math.Min(changePt + 1, timeline.Count - 1)], color: _indicatorColor);
 
+        BuildAnnotations();
         ProcessMarkersOnMainChart();
         
         return result;
+    }
+
+    private const float AnnotationMarkerSize = 9;
+
+    private IReadOnlyList<ChartAnnotation> _annotations = [];
+
+    /// <summary>
+    /// Sets the prediction markers displayed on the price chart (replaces the previous ones).
+    /// </summary>
+    public void SetAnnotations(IReadOnlyList<ChartAnnotation> annotations)
+    {
+        _annotations = annotations ?? [];
+        UpdatePlots(_chartData);
+    }
+
+    /// <summary>
+    /// Returns color of the markers of the given outcome.
+    /// </summary>
+    private static Color GetAnnotationColor(AnnotationOutcome outcome) => outcome switch
+    {
+        AnnotationOutcome.Hit => Colors.DeepSkyBlue,
+        AnnotationOutcome.Miss => Colors.Orange,
+        AnnotationOutcome.Tie => Colors.Gray,
+        _ => ScottPlotPalette.ForegroundColor,
+    };
+
+    /// <summary>
+    /// Adds the annotation markers to the main plot.
+    /// </summary>
+    private void BuildAnnotations()
+    {
+        if (_annotations.Count == 0)
+            return;
+
+        foreach (var group in _annotations.GroupBy(x => (x.PredictsUp, x.Outcome)))
+        {
+            var markers = MainPlot.Plot.Add.Markers(group.Select(x => x.Time.ToLocalTime().ToOADate()).ToArray(),
+                group.Select(x => x.Price).ToArray(),
+                group.Key.PredictsUp ? MarkerShape.FilledTriangleUp : MarkerShape.FilledTriangleDown,
+                AnnotationMarkerSize, GetAnnotationColor(group.Key.Outcome));
+            markers.Axes.YAxis = MainPlot.Plot.Axes.Right;
+        }
+
+        MainPlot.Plot.Axes.AutoScale();
+    }
+
+    /// <summary>
+    /// Returns tool-tips of the annotations that belong to the given candle-stick.
+    /// </summary>
+    private string GetAnnotationToolTip(OHLC stick)
+    {
+        if (_annotations.Count == 0)
+            return null;
+
+        var halfSpan = 0.5 * stick.TimeSpan.TotalDays;
+        var center = stick.DateTime.ToOADate();
+        var tips = _annotations.Where(x => Math.Abs(x.Time.ToLocalTime().ToOADate() - center) < halfSpan)
+            .Select(x => x.ToolTip).Where(x => !string.IsNullOrEmpty(x)).ToArray();
+
+        return tips.Length > 0 ? string.Join("\n", tips) : null;
     }
 
     /// <summary>
@@ -540,6 +601,11 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
                         $"L: {stick.Low:0.#####} USDT\n" +
                         $"H: {stick.High:0.#####} USDT\n" +
                         $"V: {volume} USDT";
+
+        var annotationTip = GetAnnotationToolTip(stick);
+
+        if (annotationTip != null)
+            InfoTipString += "\n" + annotationTip;
 
         var position = e.GetPosition(plot);
         popup.PlacementTarget = plot;

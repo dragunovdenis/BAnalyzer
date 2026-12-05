@@ -252,6 +252,48 @@ public sealed class PredictorModel : IDisposable
         return output[^1];
     }
 
+    /// <summary>
+    /// Returns, for each candle "t" of the given chronological series, the probability that candle "t + 1"
+    /// closes higher than candle "t" (NaN if the window ending at "t" is not valid). Each element equals the
+    /// result of <see cref="PredictNext"/> applied to the candles "0..t", but the whole series is processed in batches.
+    /// </summary>
+    public double[] PredictSeries(IReadOnlyList<KLine> candles)
+    {
+        ArgumentNullException.ThrowIfNull(candles);
+
+        var result = new double[candles.Count];
+        Array.Fill(result, double.NaN);
+
+        var depth = Info.Depth;
+        var featureCount = Info.Normalizer.FeatureCount;
+        var sampleSize = depth * featureCount;
+        var features = CreateExtractor().Extract(candles, out var valid);
+        Info.Normalizer.Apply(features);
+
+        var ends = new List<int>();
+        var run = 0;
+
+        for (var t = 0; t < candles.Count; t++)
+        {
+            run = valid[t] ? run + 1 : 0;
+
+            if (run >= depth)
+                ends.Add(t);
+        }
+
+        var predictions = RnnTrainer.PredictLastStep(Net, ends.Count, (start, count, input) =>
+        {
+            for (var i = 0; i < count; i++)
+                features.AsSpan((ends[start + i] - depth + 1) * featureCount, sampleSize)
+                    .CopyTo(input.Slice(i * sampleSize, sampleSize));
+        });
+
+        for (var i = 0; i < ends.Count; i++)
+            result[ends[i]] = predictions[i];
+
+        return result;
+    }
+
     /// <inheritdoc/>
     public void Dispose() => Net.Dispose();
 }

@@ -1,0 +1,124 @@
+﻿<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="RnnPredictor.Controls.ValidationTabControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1100" Name="Ui"
+             IsVisibleChanged="OnIsVisibleChanged">
+    <UserControl.Resources>
+        <Style x:Key="CellTextStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Margin" Value="6,2"/>
+        </Style>
+        <Style x:Key="HeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource BackgroundAltColor}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+            <Setter Property="Padding" Value="6,3"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="3">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- 0: model and actions -->
+            <RowDefinition Height="Auto"/> <!-- 1: status / verdict -->
+            <RowDefinition Height="*"/>    <!-- 2: content -->
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource SectionHeaderStyle}" TextWrapping="Wrap"
+                       Text="{Binding ElementName=Ui, Path=ModelText}"/>
+            <Button Grid.Column="1" Content="Re-evaluate" Style="{StaticResource ActionButtonStyle}" Click="Evaluate_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=CanEvaluate}"
+                    ToolTip="Evaluate the active model again on the cached history"/>
+        </Grid>
+        <TextBlock Grid.Row="1" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=StatusText}"/>
+
+        <Grid Grid.Row="2" Margin="0,5,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" MaxWidth="620"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Margin="0,0,8,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="Metrics of the best net" Style="{StaticResource SectionHeaderStyle}"/>
+                <DataGrid Grid.Row="1" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
+                          AutoGenerateColumns="False" HeadersVisibility="Column"
+                          ColumnHeaderStyle="{StaticResource HeaderStyle}"
+                          ItemsSource="{Binding ElementName=Ui, Path=MetricRows}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Metric" Binding="{Binding Metric}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Train" Binding="{Binding Train}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Validation" Binding="{Binding Validation}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Test" Binding="{Binding Test}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Grid.Row="2" Style="{StaticResource InfoTextStyle}" FontSize="11" MaxWidth="600" HorizontalAlignment="Left"
+                           Text="{Binding ElementName=Ui, Path=BacktestNote}"/>
+                <TextBlock Grid.Row="3" Text="Confidence buckets (test)" Style="{StaticResource SectionHeaderStyle}"
+                           ToolTip="Samples on which the model is at least as confident as the threshold: |P(up) - 0.5| ≥ threshold"/>
+                <DataGrid Grid.Row="4" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
+                          AutoGenerateColumns="False" HeadersVisibility="Column" VerticalAlignment="Top"
+                          ColumnHeaderStyle="{StaticResource HeaderStyle}"
+                          ItemsSource="{Binding ElementName=Ui, Path=BucketRows}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="|P - 0.5| ≥" Binding="{Binding Threshold}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Samples" Binding="{Binding Count}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Coverage" Binding="{Binding Coverage}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Accuracy [95 % CI]" Binding="{Binding Accuracy}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Up: n / mean move" Binding="{Binding Up}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Down: n / mean move" Binding="{Binding Down}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+
+            <TabControl Grid.Column="1" BorderThickness="0" Background="{DynamicResource BackgroundColor}">
+                <TabItem Header="Test predictions" Style="{StaticResource TabItemStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ChartCaption}"/>
+                        <ui:ExchangeChartControl Grid.Row="1" x:Name="Chart" ShowVolumePlot="False"/>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="Equity (test)" Style="{StaticResource TabItemStyle}">
+                    <wpf:WpfPlot x:Name="EquityPlot"/>
+                </TabItem>
+                <TabItem Header="Calibration (test)" Style="{StaticResource TabItemStyle}">
+                    <wpf:WpfPlot x:Name="CalibrationPlot"/>
+                </TabItem>
+                <TabItem Header="ROC (test)" Style="{StaticResource TabItemStyle}">
+                    <wpf:WpfPlot x:Name="RocPlot"/>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </Grid>
+</UserControl>

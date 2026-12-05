@@ -436,7 +436,13 @@ Write is atomic (`.tmp` + `File.Move(overwrite: true)`, `FileSystemUtils.WriteAt
 `PredictorModel.PredictNext(candles)` computes `P(up)` from the last `Depth + VolumeLookback`
 (`PredictorModelInfo.RequiredCandles`) raw candles
 (the live path; tested to match the dataset path exactly). `PredictorModel.SetNote(note)` sets the
-user's note before saving.
+user's note before saving. `PredictorModel.PredictSeries(candles)` returns `P(up)` for every window of
+a series in batches (equal to `PredictNext` on each prefix).
+
+`ModelEvaluator.Evaluate(model, candles, firstTarget, lastTarget)` → `RangeEvaluation` (predictions,
+labels, returns and a `DirectionReport`) evaluates a model on any range of raw candles, e.g. a
+loaded model on its train / validation / test periods re-read from the cache; on a dataset segment's
+time range it reproduces the segment's evaluation exactly (tested).
 `List()` reads only `model.xml` entries, so the model list is cheap to populate.
 
 ### 5.6 `DirectionEvaluator` → `DirectionReport`
@@ -536,7 +542,8 @@ plain `net10.0` and cannot reference a WPF library.)
 
 `ExchangeChartControl` gets one additive API for prediction overlays:
 `SetAnnotations(IReadOnlyList<ChartAnnotation>)` where `ChartAnnotation(DateTime Time, double Price,
-AnnotationKind Kind, string ToolTip)` renders up/down markers and hit/miss colouring.
+bool PredictsUp, AnnotationOutcome Outcome, string ToolTip)` renders ▲/▼ markers coloured by the
+outcome (`Pending`, `Hit`, `Miss`, `Tie`); the tool-tip is appended to the info-tip of the candle.
 
 This extraction overlaps with `CodeImprovements_21_11_26.md` §1–2 (shared window chrome base class,
 property-change helpers); if those land first, they go into `BAnalyzerUi` as well.
@@ -609,12 +616,15 @@ the error with a **Retry** button, while saved models can still be browsed and l
 
 ### 7.3 Validation tab
 
-For the active model (just trained or loaded):
+For the active model (just trained or loaded), evaluated with `ModelEvaluator` on the cached history
+of its train, validation and test periods (if that history is missing, the tab says which range to
+download; if the cache differs from the training data, a note is shown):
 
 * Metrics table for train / validation / test, side by side with baselines (§5.6.1), Wilson CIs and
-  p-value; a one-line verdict, e.g. "Not distinguishable from the majority baseline (p = 0.31)".
-* Reliability diagram, confidence-bucket table, ROC curve.
-* Test-period chart with prediction markers (hit/miss) and the informational backtest equity curves.
+  p-value; a one-line verdict, e.g. "Not distinguishable from the best naive baseline (50.5 %), p = 0.31".
+* Reliability diagram, confidence-bucket table, ROC curve (`DirectionEvaluator.RocCurve`).
+* Chart of the last 500 test predictions with hit/miss markers and the informational backtest equity
+  curves.
 
 ### 7.4 Live tab
 
