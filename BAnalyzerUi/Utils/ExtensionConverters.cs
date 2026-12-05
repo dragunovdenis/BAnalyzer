@@ -1,4 +1,4 @@
-﻿//Copyright (c) 2024 Denys Dragunov, dragunovdenis@gmail.com
+﻿//Copyright (c) 2025 Denys Dragunov, dragunovdenis@gmail.com
 //Permission is hereby granted, free of charge, to any person obtaining a copy
 //of this software and associated documentation files(the "Software"), to deal
 //in the Software without restriction, including without limitation the rights
@@ -15,26 +15,35 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.Windows;
+using BAnalyzerCore.DataStructures;
+using ScottPlot;
 
-namespace BAnalyzer;
+namespace BAnalyzer.Utils;
 
 /// <summary>
-/// Controller to manage application themes
+/// Extension methods that convert data.
 /// </summary>
-class AppThemeController
+public static class ExtensionConverters
 {
-    private static ResourceDictionary _themeDictionary;
+    /// <summary>
+    /// Converter.
+    /// </summary>
+    public static OHLC[] ToScottPlotCandleSticks(this IList<KLine> candleStickData) =>
+        candleStickData.Select(x => x.ToScottPlotCandleStick()).ToArray();
 
     /// <summary>
-    /// Applies theme defined by its relative uri path.
+    /// Converts the "binance" candle-stick into a "scott-plot" candle-stick.
     /// </summary>
-    public static void ApplyTheme(Uri newUri)
+    public static OHLC ToScottPlotCandleStick(this KLine candleStick)
     {
-        if (_themeDictionary != null)
-            Application.Current.Resources.MergedDictionaries.Remove(_themeDictionary);
-
-        _themeDictionary = new ResourceDictionary { Source = newUri };
-        Application.Current.Resources.MergedDictionaries.Add(_themeDictionary);
+        return new OHLC()
+        {
+            Close = candleStick.ClosePrice,
+            Open = candleStick.OpenPrice,
+            High = candleStick.HighPrice,
+            Low = candleStick.LowPrice,
+            TimeSpan = candleStick.CloseTime - candleStick.OpenTime,
+            DateTime = candleStick.OpenTime.Add(0.5 * (candleStick.CloseTime - candleStick.OpenTime)).ToLocalTime()
+        };
     }
 }

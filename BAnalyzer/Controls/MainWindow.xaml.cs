@@ -167,8 +167,7 @@ public partial class MainWindow
     /// </summary>
     private void ApplyTheme()
     {
-        AppThemeController.ApplyTheme(new Uri(Settings.DarkMode ? "../Themes/Dark.xaml" : "../Themes/Light.xaml",
-            UriKind.Relative));
+        AppThemeController.ApplyTheme(Settings.DarkMode);
 
         foreach (var ec in _exchangeControls)
             ec.DarkMode = Settings.DarkMode;

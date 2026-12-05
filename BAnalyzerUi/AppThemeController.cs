@@ -1,4 +1,4 @@
-﻿//Copyright (c) 2025 Denys Dragunov, dragunovdenis@gmail.com
+﻿//Copyright (c) 2024 Denys Dragunov, dragunovdenis@gmail.com
 //Permission is hereby granted, free of charge, to any person obtaining a copy
 //of this software and associated documentation files(the "Software"), to deal
 //in the Software without restriction, including without limitation the rights
@@ -15,44 +15,33 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using BAnalyzerCore.DataStructures;
+using System.Windows;
 
-namespace BAnalyzer.DataStructures;
+namespace BAnalyzer;
 
 /// <summary>
-/// Representation of a time frame.
+/// Controller to manage application themes
 /// </summary>
-internal class TimeFrame
+public static class AppThemeController
 {
-    /// <summary>
-    /// Duration of the timeframe.
-    /// </summary>
-    public TimeSpan Duration { get; init; }
+    private static ResourceDictionary _themeDictionary;
 
     /// <summary>
-    /// Begin point.
+    /// Applies theme defined by its uri.
     /// </summary>
-    public DateTime Begin { get; init; }
-
-    /// <summary>
-    /// End point.
-    /// </summary>
-    public DateTime End { get; init; }
-
-    /// <summary>
-    /// Discretization of measurements (in time).
-    /// </summary>
-    public TimeGranularity Discretization { get; init; }
-
-    /// <summary>
-    /// Constructor.
-    /// </summary>
-    public TimeFrame(TimeGranularity discretization, int sticksPerChart, double timeFrameEndOad)
+    private static void ApplyTheme(Uri newUri)
     {
-        Discretization = discretization;
-        Duration = Discretization.Span.Multiply(sticksPerChart);
-        End = timeFrameEndOad > DateTime.UtcNow.ToOADate() ?
-            DateTime.UtcNow : DateTime.FromOADate(timeFrameEndOad);
-        Begin = End.Subtract(Duration);
+        if (_themeDictionary != null)
+            Application.Current.Resources.MergedDictionaries.Remove(_themeDictionary);
+
+        _themeDictionary = new ResourceDictionary { Source = newUri };
+        Application.Current.Resources.MergedDictionaries.Add(_themeDictionary);
     }
+
+    /// <summary>
+    /// Applies the built-in dark or light theme.
+    /// </summary>
+    public static void ApplyTheme(bool darkMode) =>
+        ApplyTheme(new Uri(darkMode ? "pack://application:,,,/BAnalyzerUi;component/Themes/Dark.xaml"
+            : "pack://application:,,,/BAnalyzerUi;component/Themes/Light.xaml", UriKind.Absolute));
 }

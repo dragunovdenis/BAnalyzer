@@ -1,4 +1,4 @@
-﻿//Copyright (c) 2024 Denys Dragunov, dragunovdenis@gmail.com
+﻿//Copyright (c) 2025 Denys Dragunov, dragunovdenis@gmail.com
 //Permission is hereby granted, free of charge, to any person obtaining a copy
 //of this software and associated documentation files(the "Software"), to deal
 //in the Software without restriction, including without limitation the rights
@@ -17,31 +17,30 @@
 
 using System.Globalization;
 using System.Windows.Data;
-using BAnalyzer.Utils;
+using System.Windows.Media;
 
-namespace BAnalyzer.Controls.Converters
+namespace BAnalyzer.Controls.Converters;
+
+/// <summary>
+/// Converts nonnegative floating point values to "green"
+/// color and all the rest values to "red" color.
+/// </summary>
+public class FloatSignToColorConverter : IValueConverter
 {
     /// <summary>
-    /// Converts floating point value into a compact string representation.
+    /// Straight conversion.
     /// </summary>
-    class FloatToCompactConverter : IValueConverter
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        /// <summary>
-        /// Straight conversion.
-        /// </summary>
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            var val = (double)value;
-            if (parameter is string formatter)
-                return DataFormatter.FloatToCompact(val, formatter);
+        if (value is double floatValue)
+            return floatValue >= 0 ? new SolidColorBrush(Colors.Green) : new SolidColorBrush(Colors.Red);
 
-            return DataFormatter.FloatToCompact(val);
-        }
-
-        /// <summary>
-        /// Back conversion.
-        /// </summary>
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-            throw new NotImplementedException();
+        throw new InvalidOperationException("Unexpected type of the input value");
     }
+
+    /// <summary>
+    /// Back conversion.
+    /// </summary>
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotImplementedException();
 }

@@ -61,4 +61,6 @@ BAnalyzer/Properties/launchSettings.json
 BAnalyzerCore/Properties/launchSettings.json
 BAnalyzerCoreTest/bin/
 BAnalyzerCoreTest/obj/
+BAnalyzerUi/bin/
+BAnalyzerUi/obj/
 BAnalyzerCoreTest/Properties/launchSettings.json

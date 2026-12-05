@@ -15,28 +15,44 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-namespace BAnalyzer.Utils;
+using BAnalyzerCore.DataStructures;
+
+namespace BAnalyzer.DataStructures;
 
 /// <summary>
-/// Collection of methods for date-time operations.
+/// Representation of a time frame.
 /// </summary>
-internal static class DateTimeUtils
+public class TimeFrame
 {
     /// <summary>
-    /// Converts OAD format local time to OAD format UTC time.
+    /// Duration of the timeframe.
     /// </summary>
-    public static double LocalToUtcOad(double localOad)
+    public TimeSpan Duration { get; init; }
+
+    /// <summary>
+    /// Begin point.
+    /// </summary>
+    public DateTime Begin { get; init; }
+
+    /// <summary>
+    /// End point.
+    /// </summary>
+    public DateTime End { get; init; }
+
+    /// <summary>
+    /// Discretization of measurements (in time).
+    /// </summary>
+    public TimeGranularity Discretization { get; init; }
+
+    /// <summary>
+    /// Constructor.
+    /// </summary>
+    public TimeFrame(TimeGranularity discretization, int sticksPerChart, double timeFrameEndOad)
     {
-        if (double.IsPositiveInfinity(localOad))
-            return double.PositiveInfinity;
-
-        var time = DateTime.FromOADate(localOad);
-
-        if (TimeZoneInfo.Local.IsInvalidTime(time))
-            // this is, probably, the daylight saving adjustment, so go straight to the next hour
-            time = new DateTime(year: time.Year, month: time.Month, day: time.Day,
-                hour: time.Hour + 1, minute: 0, second: 0);
-
-        return TimeZoneInfo.ConvertTimeToUtc(time, TimeZoneInfo.Local).ToOADate();
+        Discretization = discretization;
+        Duration = Discretization.Span.Multiply(sticksPerChart);
+        End = timeFrameEndOad > DateTime.UtcNow.ToOADate() ?
+            DateTime.UtcNow : DateTime.FromOADate(timeFrameEndOad);
+        Begin = End.Subtract(Duration);
     }
 }

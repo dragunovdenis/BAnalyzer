@@ -1,4 +1,4 @@
-﻿//Copyright (c) 2025 Denys Dragunov, dragunovdenis@gmail.com
+﻿//Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
 //Permission is hereby granted, free of charge, to any person obtaining a copy
 //of this software and associated documentation files(the "Software"), to deal
 //in the Software without restriction, including without limitation the rights
@@ -15,35 +15,26 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using BAnalyzerCore.DataStructures;
-using ScottPlot;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Data;
 
-namespace BAnalyzer.Utils;
+namespace BAnalyzer.Controls.Converters;
 
 /// <summary>
-/// Extension methods that convert data.
+/// Converts a "null" or empty string to "collapsed" and any other string to "visible".
 /// </summary>
-internal static class ExtensionConverters
+public class EmptyStringToVisibilityConverter : IValueConverter
 {
     /// <summary>
-    /// Converter.
+    /// Straight conversion.
     /// </summary>
-    public static OHLC[] ToScottPlotCandleSticks(this IList<KLine> candleStickData) =>
-        candleStickData.Select(x => x.ToScottPlotCandleStick()).ToArray();
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        string.IsNullOrEmpty(value as string) ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>
-    /// Converts the "binance" candle-stick into a "scott-plot" candle-stick.
+    /// Not supported, since the conversion is not reversible.
     /// </summary>
-    public static OHLC ToScottPlotCandleStick(this KLine candleStick)
-    {
-        return new OHLC()
-        {
-            Close = candleStick.ClosePrice,
-            Open = candleStick.OpenPrice,
-            High = candleStick.HighPrice,
-            Low = candleStick.LowPrice,
-            TimeSpan = candleStick.CloseTime - candleStick.OpenTime,
-            DateTime = candleStick.OpenTime.Add(0.5 * (candleStick.CloseTime - candleStick.OpenTime)).ToLocalTime()
-        };
-    }
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
 }

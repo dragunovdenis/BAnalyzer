@@ -16,6 +16,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "BAnalyzerNative", "BAnalyze
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BAnalyzerCoreTest", "BAnalyzerCoreTest\BAnalyzerCoreTest.csproj", "{94521F7A-4D51-40A3-9847-DACCF76D9541}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BAnalyzerUi", "BAnalyzerUi\BAnalyzerUi.csproj", "{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -86,6 +88,18 @@ Global
 		{94521F7A-4D51-40A3-9847-DACCF76D9541}.Release|x64.Build.0 = Release|x64
 		{94521F7A-4D51-40A3-9847-DACCF76D9541}.ReleaseSingle|x64.ActiveCfg = ReleaseSingle|x64
 		{94521F7A-4D51-40A3-9847-DACCF76D9541}.ReleaseSingle|x64.Build.0 = ReleaseSingle|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.Debug|x64.ActiveCfg = Debug|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.Debug|x64.Build.0 = Debug|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.DebugSingle|x64.ActiveCfg = DebugSingle|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.DebugSingle|x64.Build.0 = DebugSingle|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.IntelCompiler|x64.ActiveCfg = IntelCompiler|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.IntelCompiler|x64.Build.0 = IntelCompiler|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.IntelCompilerSingle|x64.ActiveCfg = IntelCompilerSingle|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.IntelCompilerSingle|x64.Build.0 = IntelCompilerSingle|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.Release|x64.ActiveCfg = Release|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.Release|x64.Build.0 = Release|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.ReleaseSingle|x64.ActiveCfg = ReleaseSingle|x64
+		{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}.ReleaseSingle|x64.Build.0 = ReleaseSingle|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -93,4 +107,6 @@ Global
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {1282B125-E57C-47BF-8599-7C71F6EFCF0C}
 	EndGlobalSection
-EndGlobal
+EndProject("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "BAnalyzerUi", "BAnalyzerUi\BAnalyzerUi.csproj", "{6E3B1C52-8A4F-4B9D-9E61-2F7C0D5A8B13}"
+EndProject
+Global

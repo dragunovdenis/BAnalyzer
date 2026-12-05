@@ -18,30 +18,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 <Application x:Class="BAnalyzer.App"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:converters="clr-namespace:BAnalyzer.Controls.Converters"
                  StartupUri="/Controls/MainWindow.xaml">
     <Application.Resources>
         <ResourceDictionary >
             <ResourceDictionary.MergedDictionaries >
-                <ResourceDictionary Source="Controls/Styles/ButtonStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/CheckBoxStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/ComboBoxStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/DataGridStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/ExpanderStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/ListBoxStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/MenuStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/RadioButtonStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/ScrollBarStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/SliderStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/TabItemStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/TextBlockStyle.xaml"/>
-                <ResourceDictionary Source="Controls/Styles/TextBoxStyle.xaml"/>
+                <ResourceDictionary Source="pack://application:,,,/BAnalyzerUi;component/UiResources.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-
-            <converters:FloatToCompactConverter x:Key="FloatToCompactConverter"/>
-            <converters:InverseBooleanConverter x:Key="InverseBooleanConverter"/>
-            <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
-            <converters:FloatSignToColorConverter x:Key="FloatSignToColorConverter"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

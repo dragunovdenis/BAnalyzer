@@ -1,4 +1,4 @@
-//Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+﻿//Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
 //Permission is hereby granted, free of charge, to any person obtaining a copy
 //of this software and associated documentation files(the "Software"), to deal
 //in the Software without restriction, including without limitation the rights
@@ -15,26 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.Globalization;
 using System.Windows;
-using System.Windows.Data;
 
-namespace BAnalyzer.Controls.Converters;
-
-/// <summary>
-/// Converts a "null" or empty string to "collapsed" and any other string to "visible".
-/// </summary>
-internal class EmptyStringToVisibilityConverter : IValueConverter
-{
-    /// <summary>
-    /// Straight conversion.
-    /// </summary>
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-        string.IsNullOrEmpty(value as string) ? Visibility.Collapsed : Visibility.Visible;
-
-    /// <summary>
-    /// Not supported, since the conversion is not reversible.
-    /// </summary>
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
-}
+[assembly: ThemeInfo(ResourceDictionaryLocation.None, ResourceDictionaryLocation.SourceAssembly)]

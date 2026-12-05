@@ -15,32 +15,28 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.Globalization;
-using System.Windows.Data;
-using System.Windows.Media;
-
-namespace BAnalyzer.Controls.Converters;
+namespace BAnalyzer.Utils;
 
 /// <summary>
-/// Converts nonnegative floating point values to "green"
-/// color and all the rest values to "red" color.
+/// Collection of methods for date-time operations.
 /// </summary>
-internal class FloatSignToColorConverter : IValueConverter
+public static class DateTimeUtils
 {
     /// <summary>
-    /// Straight conversion.
+    /// Converts OAD format local time to OAD format UTC time.
     /// </summary>
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    public static double LocalToUtcOad(double localOad)
     {
-        if (value is double floatValue)
-            return floatValue >= 0 ? new SolidColorBrush(Colors.Green) : new SolidColorBrush(Colors.Red);
+        if (double.IsPositiveInfinity(localOad))
+            return double.PositiveInfinity;
 
-        throw new InvalidOperationException("Unexpected type of the input value");
+        var time = DateTime.FromOADate(localOad);
+
+        if (TimeZoneInfo.Local.IsInvalidTime(time))
+            // this is, probably, the daylight saving adjustment, so go straight to the next hour
+            time = new DateTime(year: time.Year, month: time.Month, day: time.Day,
+                hour: time.Hour + 1, minute: 0, second: 0);
+
+        return TimeZoneInfo.ConvertTimeToUtc(time, TimeZoneInfo.Local).ToOADate();
     }
-
-    /// <summary>
-    /// Back conversion.
-    /// </summary>
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        throw new NotImplementedException();
 }

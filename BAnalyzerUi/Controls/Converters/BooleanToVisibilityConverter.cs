@@ -16,14 +16,15 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Globalization;
+using System.Windows;
 using System.Windows.Data;
 
 namespace BAnalyzer.Controls.Converters;
 
 /// <summary>
-/// Inverts visibility value
+/// Converts "true" to "visible" and "false" to "collapsed".
 /// </summary>
-class InverseBooleanConverter : IValueConverter
+public class BooleanToVisibilityConverter : IValueConverter
 {
     /// <summary>
     /// Straight conversion.
@@ -31,7 +32,7 @@ class InverseBooleanConverter : IValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         if (value is bool booleanValue)
-            return !booleanValue;
+            return booleanValue ? Visibility.Visible : Visibility.Collapsed;
 
         throw new InvalidOperationException("Unexpected type of the input value");
     }
@@ -40,5 +41,5 @@ class InverseBooleanConverter : IValueConverter
     /// Back conversion.
     /// </summary>
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        Convert(value, targetType, parameter, culture);
+        throw new NotImplementedException();
 }

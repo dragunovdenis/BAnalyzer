@@ -516,8 +516,13 @@ Moved from `BAnalyzer`:
 | Chart | `ExchangeChartControl`, `ChartData`, `OhlcExtensions`, `TimeFrame`, `ISynchronizableChart` |
 
 `ExchangeId` stays an enum in the same namespace; it is serialised in `settings.xml` only as an
-element value, so moving the assembly does not change the contract. A settings round-trip test guards
-this.
+element value, so moving the assembly does not change the contract. (Verified by deserialising an
+existing `settings.xml` against the new assemblies; no unit test, since `BAnalyzerCoreTest` targets
+plain `net10.0` and cannot reference a WPF library.)
+
+`BAnalyzerUi\UiResources.xaml` merges all the styles and the application-wide converters; each app's
+`App.xaml` merges just `pack://application:,,,/BAnalyzerUi;component/UiResources.xaml`.
+`AppThemeController.ApplyTheme(bool darkMode)` applies the built-in themes.
 
 `ExchangeChartControl` gets one additive API for prediction overlays:
 `SetAnnotations(IReadOnlyList<ChartAnnotation>)` where `ChartAnnotation(DateTime Time, double Price,
@@ -642,7 +647,7 @@ selectors to its exchange, symbol and granularity.
 | Trainer | learns a synthetic predictable series (e.g. strictly alternating up/down) to > 95 % accuracy; identical loss curves for the same seed; cancellation returns the best snapshot |
 | Model store | save → list → load round trip; precision mismatch refused; corrupted file handled |
 | Live | with a fake `TimeProvider` and stub client: predicts once per new closed candle, never on a forming candle, resolves correctly, journal round trip |
-| Settings | `settings.xml` round trip after moving `ExchangeId` to `BAnalyzerUi` |
+| Settings | `settings.xml` compatibility after moving `ExchangeId` to `BAnalyzerUi` (manual check, see §6.1) |
 
 The UI is verified manually; the test plan lists the manual checks per tab.
 

@@ -60,7 +60,7 @@ public interface IMultiExchange : IDisposable
 /// <summary>
 /// Implementation of the corresponding interface.
 /// </summary>
-internal class MultiExchange : IMultiExchange
+public class MultiExchange : IMultiExchange
 {
     private readonly Dictionary<ExchangeId, IClientCached> _clients = new()
     {

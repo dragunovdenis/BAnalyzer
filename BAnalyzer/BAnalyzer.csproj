@@ -21,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BAnalyzerCore\BAnalyzerCore.csproj" />
+    <ProjectReference Include="..\BAnalyzerUi\BAnalyzerUi.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Icon.ico" />
