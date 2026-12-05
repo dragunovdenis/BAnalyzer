@@ -340,7 +340,7 @@ public sealed class FeatureExtractor  // stateless
     public FeatureExtractor(FeatureSet set, int volumeLookback = 20);
     public int FeatureCount { get; }
     public int WarmUp { get; }                         // candles needed before the first feature row
-    public float[,] Extract(IReadOnlyList<KLine> candles, out bool[] valid); // row per candle
+    public double[] Extract(IReadOnlyList<KLine> candles, out bool[] valid); // row-major, row per candle
 }
 
 [DataContract] public sealed class FeatureNormalizer { double[] Mean; double[] Std; double Clip; ... }
@@ -359,7 +359,7 @@ public sealed class PredictionDataset
 }
 ```
 
-Memory: 300 k candles × 5 features × 4 bytes ≈ 6 MB of features; windows are views (start indices),
+Memory: 300 k candles × 5 features × 8 bytes ≈ 12 MB of features; windows are views (start indices),
 not copies.
 
 ### 5.4 `RnnTrainer`
