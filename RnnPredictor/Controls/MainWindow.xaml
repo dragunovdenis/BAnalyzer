@@ -113,6 +113,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <TabItem Header="Validation" Style="{StaticResource TabItemStyle}">
                         <local:ValidationTabControl x:Name="ValidationTab"/>
                     </TabItem>
+                    <TabItem Header="Live" Style="{StaticResource TabItemStyle}">
+                        <local:LiveTabControl x:Name="LiveTab"/>
+                    </TabItem>
                     <TabItem Header="Models" Style="{StaticResource TabItemStyle}">
                         <local:ModelsTabControl x:Name="ModelsTab"/>
                     </TabItem>

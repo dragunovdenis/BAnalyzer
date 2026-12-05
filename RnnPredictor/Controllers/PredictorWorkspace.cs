@@ -56,6 +56,9 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     /// <summary>Folder of the saved models.</summary>
     public string ModelsFolder { get; }
 
+    /// <summary>Folder of the live prediction journals.</summary>
+    public string JournalsFolder { get; }
+
     /// <summary>Settings.</summary>
     public RnnPredictorSettings Settings { get; }
 
@@ -73,6 +76,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         DataFolder = dataFolder;
         SettingsFilePath = Path.Combine(dataFolder, "rnn-predictor-settings.xml");
         ModelsFolder = Path.Combine(dataFolder, "Models");
+        JournalsFolder = Path.Combine(dataFolder, "Journals");
         Settings = RnnPredictorSettings.Load(SettingsFilePath);
         History = new HistoryStore(Path.Combine(dataFolder, "Cache"));
         Models = new PredictorModelStore(ModelsFolder);

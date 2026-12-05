@@ -57,6 +57,7 @@ public partial class MainWindow : INotifyPropertyChanged
         DataTab.Initialize(Workspace);
         TrainingTab.Initialize(Workspace);
         ValidationTab.Initialize(Workspace);
+        LiveTab.Initialize(Workspace);
         ModelsTab.Initialize(Workspace);
     }
 
@@ -76,6 +77,7 @@ public partial class MainWindow : INotifyPropertyChanged
             DataTab.ApplyTheme(value);
             TrainingTab.ApplyTheme();
             ValidationTab.ApplyTheme(value);
+            LiveTab.ApplyTheme(value);
             OnPropertyChanged();
         }
     }
@@ -139,7 +141,7 @@ public partial class MainWindow : INotifyPropertyChanged
     /// </summary>
     private async void Retry_OnClick(object sender, RoutedEventArgs e) => await Workspace.ConnectAsync();
 
-    private bool _closingAfterDownload;
+    private bool _closingAfterCleanup;
     private bool _exitConfirmed;
 
     /// <summary>
@@ -147,7 +149,7 @@ public partial class MainWindow : INotifyPropertyChanged
     /// </summary>
     private async void MainWindow_OnClosing(object sender, CancelEventArgs e)
     {
-        if (_closingAfterDownload)
+        if (_closingAfterCleanup)
         {
             e.Cancel = true;
             return;
@@ -163,14 +165,28 @@ public partial class MainWindow : INotifyPropertyChanged
         _exitConfirmed = true;
         TrainingTab.Stop();
 
-        if (DataTab.IsDownloading)
+        if (DataTab.IsDownloading || LiveTab.HasPredictor)
         {
-            // The downloaded data is persisted when the download finishes; wait for it before exiting.
+            // Downloads and live updates persist the cache when they finish; wait for them before exiting.
             e.Cancel = true;
-            _closingAfterDownload = true;
+            _closingAfterCleanup = true;
             IsEnabled = false;
-            await DataTab.StopDownloadAsync();
-            _closingAfterDownload = false;
+
+            try
+            {
+                await DataTab.StopDownloadAsync();
+                await LiveTab.ShutdownAsync();
+            }
+            catch (Exception exception)
+            {
+                MessageBox.Show(this, $"Failed to stop background work: {exception.Message}", "RnnPredictor",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                _closingAfterCleanup = false;
+            }
+
             Close();
             return;
         }

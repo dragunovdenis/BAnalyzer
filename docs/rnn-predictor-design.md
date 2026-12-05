@@ -483,33 +483,49 @@ Train / validation / test accuracy and log-loss side by side.
 ### 5.7 `LivePredictor` and `PredictionJournal`
 
 ```csharp
-public sealed class LivePredictor : IDisposable
+public interface ICandleSource   // production: HistoryCandleSource (HistoryStore top-up from the exchange)
 {
-    public LivePredictor(PredictorModel model, HistoryStore store, IClientCached client,
-                         PredictionJournal journal, TimeProvider time);
-    public Task<LivePrediction> PredictNowAsync(CancellationToken ct); // one-shot (step 5 of §1)
-    public void Start(); public void Stop();                          // live loop
-    public event EventHandler<LivePrediction> Predicted;
-    public event EventHandler<ResolvedPrediction> Resolved;
+    Task<(IReadOnlyList<KLine> Candles, bool Success)> GetClosedCandlesAsync(DateTime from, DateTime now, CancellationToken ct);
 }
 
-public sealed record LivePrediction(Guid ModelId, DateTime ForCandleOpenUtc, DateTime MadeUtc,
-    double PUp, double CloseAtPrediction, ImpliedMove Implied);
-public sealed record ResolvedPrediction(LivePrediction Prediction, double ActualReturn,
-    double Label, bool? Correct);
+public sealed class LivePredictor : IAsyncDisposable
+{
+    public LivePredictor(PredictorModel model, ICandleSource source, PredictionJournal journal,
+                         TimeProvider time, int historyCandles = 200);
+    public Task<LiveUpdate> UpdateAsync(CancellationToken ct);  // one-shot ("Predict now", step 5 of §1)
+    public void Start(TimeSpan? interval = null); public Task StopAsync();   // live loop
+    public event EventHandler<LiveUpdate> Updated;              // raised on a thread-pool thread
+    public event EventHandler<Exception> Failed;
+}
+
+public sealed record LiveUpdate(LivePrediction Prediction, bool IsNew, IReadOnlyList<ResolvedPrediction> Resolved,
+    IReadOnlyList<KLine> Candles, string Message, DateTime TimeUtc);
+[DataContract] public sealed record LivePrediction { ModelId, ForCandleOpenUtc, MadeUtc, PUp, CloseAtPrediction,
+    LastReturn, ImpliedMove Implied }
+[DataContract] public sealed record ResolvedPrediction { LivePrediction Prediction, ActualReturn, Label, ResolvedUtc;
+    bool? Correct /* null for ties and missing candles */ }
 ```
 
-* Uses its own `Rnn` instance (`Clone` of the model net) → never contends with training.
-* Timer every 5 s; when `now ≥ lastClosedCandle.CloseTime + granularity + 2 s`:
-  `CacheHistoryAsync` forward top-up → extract the last `D + N + 1` closed candles → normalise with the
-  model's normaliser → `Evaluate` → `Predicted`. Then resolve every journal entry whose target candle
-  is now closed → `Resolved`.
+* Uses its own `Rnn` instance (`Clone` of the model net) → never contends with training or validation.
+* An update: top up the candles (`ICandleSource`) → resolve every pending journal entry whose candle is
+  now closed (return vs. `CloseAtPrediction`, label with the model's tie threshold; a missing candle gets
+  an undefined label) → predict the candle following the last **closed** candle with
+  `PredictorModel.PredictNext`, unless it is already in the journal (each candle is predicted exactly
+  once) or it has closed already (the exchange has not published the latest candle yet).
+* Live loop: a `PeriodicTimer` (5 s, on the injected `TimeProvider`) runs an update when the predicted
+  candle has closed (+ 2 s); after an unsuccessful update it retries after 15 s. If the top-up fails,
+  nothing is resolved or predicted (the last cached candle may have been cached while still forming).
 * If the live window contains an invalid candle, no prediction is made and the reason is reported.
-* `TimeProvider` is injected so the resolve logic is testable without waiting for real candles.
+* `TimeProvider` and `ICandleSource` are injected so the logic is testable without waiting for real candles.
+* `ImpliedMove.FromBuckets(testBuckets, pUp)`: the most specific test confidence bucket that the prediction
+  falls into with ≥ 30 test samples of the predicted side → mean and median move (§5.6.3).
 * `PredictionJournal`: per-model `RnnPredictorData\Journals\<modelId>.xml` (DataContract, atomic
-  write), plus **running live metrics**: count, accuracy + Wilson CI, log-loss vs. base rate, Brier,
-  and a **drift flag** when the live accuracy CI lies entirely below the test-set accuracy.
-
+  write; a corrupted file is renamed to `*.corrupted` and a new journal is started), plus **running live
+  metrics** (`GetLiveReport()`: a `DirectionReport` of the resolved predictions) and a **drift flag**
+  (`IsDrifting`) when the CI of the live accuracy (≥ 30 non-tie predictions) lies entirely below the
+  test-set accuracy.
+* On exit the application stops the live loop and waits for the running update, because a top-up
+  persists the cache.
 ---
 
 ## 6. Solution structure
@@ -628,13 +644,13 @@ download; if the cache differs from the training data, a note is shown):
 
 ### 7.4 Live tab
 
-* **Prediction card:** next candle's open/close time and countdown, `P(up)` as a gauge, predicted
-  side, implied move and price band from §5.6.3, and the model's test accuracy for context. Always
-  shows "Not financial advice".
+* **Prediction card:** the predicted (currently forming) candle's open/close time and countdown,
+  `P(up)` as a gauge, predicted side, implied move and price band from §5.6.3, and the model's test
+  accuracy and verdict for context. Always shows "Not financial advice".
 * **Predict now** (one-shot) and **Start/Stop live**.
-* Journal grid: time, `P(up)`, predicted side, actual return, hit/miss; running live metrics with CI
-  and the drift flag.
-* Chart of recent candles with live prediction markers.
+* Journal grid (newest first): candle, time of the prediction, `P(up)`, predicted side, previous close,
+  actual move, outcome; running live metrics with CI and the drift flag.
+* Chart of the last 200 closed candles with markers of the scored live predictions.
 
 ### 7.5 Models tab
 
@@ -675,7 +691,7 @@ symbol and granularity.
 | Metrics | accuracy / Wilson CI / binomial p / log-loss / Brier / AUC / buckets on small hand-made inputs |
 | Trainer | learns a synthetic predictable series (e.g. strictly alternating up/down) to > 95 % accuracy; identical loss curves for the same seed; cancellation returns the best snapshot |
 | Model store | save → list → load round trip; precision mismatch refused; corrupted file handled |
-| Live | with a fake `TimeProvider` and stub client: predicts once per new closed candle, never on a forming candle, resolves correctly, journal round trip |
+| Live | with a manual `TimeProvider` and a fake `ICandleSource`: predicts once per new closed candle, never on a forming candle, resolves correctly (also missing candles), gaps prevent predictions, journal round trip, drift flag, implied-move bucket choice, live loop start/stop |
 | Settings | `settings.xml` compatibility after moving `ExchangeId` to `BAnalyzerUi` (manual check, see §6.1) |
 
 The UI is verified manually; the test plan lists the manual checks per tab.

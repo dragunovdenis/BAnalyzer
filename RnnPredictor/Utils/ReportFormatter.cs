@@ -67,6 +67,12 @@ public static class ReportFormatter
         ? value.ToString("F" + decimals, CultureInfo.InvariantCulture) : "n/a";
 
     /// <summary>
+    /// Formats the given price (two decimals for prices of at least 1, up to six significant decimals otherwise).
+    /// </summary>
+    public static string Price(double price) => !double.IsFinite(price) ? "n/a"
+        : Math.Abs(price) >= 1 ? price.ToString("N2", CultureInfo.CurrentCulture) : price.ToString("0.######", CultureInfo.CurrentCulture);
+
+    /// <summary>
     /// Formats the given duration.
     /// </summary>
     public static string Duration(TimeSpan span) => span.TotalHours >= 1

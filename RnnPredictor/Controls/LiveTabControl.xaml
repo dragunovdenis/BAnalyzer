@@ -1,0 +1,133 @@
+﻿<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="RnnPredictor.Controls.LiveTabControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1100" Name="Ui">
+    <UserControl.Resources>
+        <Style x:Key="CellTextStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Margin" Value="6,2"/>
+        </Style>
+        <Style x:Key="HeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource BackgroundAltColor}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+            <Setter Property="Padding" Value="6,3"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="3">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- 0: model and actions -->
+            <RowDefinition Height="Auto"/> <!-- 1: status -->
+            <RowDefinition Height="*"/>    <!-- 2: content -->
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource SectionHeaderStyle}" TextWrapping="Wrap"
+                       Text="{Binding ElementName=Ui, Path=ModelText}"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="Predict now" Style="{StaticResource ActionButtonStyle}" Click="PredictNow_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanPredict}"
+                        ToolTip="Bring the candles up to date and predict the direction of the current (forming) candle"/>
+                <Button Content="{Binding ElementName=Ui, Path=LiveButtonText}" Style="{StaticResource ActionButtonStyle}"
+                        Click="Live_OnClick" IsEnabled="{Binding ElementName=Ui, Path=CanToggleLive}"
+                        ToolTip="Predict every new candle automatically and score the predictions when the candles close"/>
+            </StackPanel>
+        </Grid>
+        <TextBlock Grid.Row="1" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=StatusText}"/>
+
+        <Grid Grid.Row="2" Margin="0,5,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="430"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                <StackPanel>
+                    <Border BorderThickness="1" CornerRadius="4" Padding="8" Margin="3"
+                            BorderBrush="{DynamicResource ForegroundColor}">
+                        <StackPanel>
+                            <TextBlock Text="Prediction" Style="{StaticResource SectionHeaderStyle}" Margin="3,0,3,3"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=TargetText}"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=CountdownText}"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="30" FontWeight="Bold"
+                                       Text="{Binding ElementName=Ui, Path=DirectionText}"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="16"
+                                       Text="{Binding ElementName=Ui, Path=ProbabilityText}"/>
+                            <ProgressBar Style="{StaticResource ProgressStyle}" Height="14"
+                                         Value="{Binding ElementName=Ui, Path=PUpValue, Mode=OneWay}"
+                                         ToolTip="Predicted probability that the candle closes higher than the previous one"/>
+                            <Grid Margin="3,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="0 (down)" Style="{StaticResource TextBlockStyle}" FontSize="10"/>
+                                <TextBlock Grid.Column="1" Text="0.5" Style="{StaticResource TextBlockStyle}" FontSize="10"
+                                           HorizontalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="1 (up)" Style="{StaticResource TextBlockStyle}" FontSize="10"
+                                           HorizontalAlignment="Right"/>
+                            </Grid>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" Margin="3,8,3,3"
+                                       Text="{Binding ElementName=Ui, Path=ImpliedText}"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ContextText}"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" FontStyle="Italic" Margin="3,8,3,3"
+                                       Text="Not financial advice: next-candle direction is close to a coin flip; the numbers above are statistics of the past, not a forecast you can rely on."/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="Live performance" Style="{StaticResource SectionHeaderStyle}"/>
+                    <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=LiveMetricsText}"/>
+                    <TextBlock Style="{StaticResource InfoTextStyle}" FontWeight="Bold" Text="{Binding ElementName=Ui, Path=DriftText}"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="220"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Style="{StaticResource InfoTextStyle}"
+                           Text="Recent closed candles with live predictions: ▲ up / ▼ down; blue = correct, orange = wrong, gray = flat or missing candle."/>
+                <ui:ExchangeChartControl Grid.Row="1" x:Name="Chart" ShowVolumePlot="False"/>
+                <TextBlock Grid.Row="2" Text="Journal" Style="{StaticResource SectionHeaderStyle}"/>
+                <DataGrid Grid.Row="3" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
+                          AutoGenerateColumns="False" HeadersVisibility="Column"
+                          ColumnHeaderStyle="{StaticResource HeaderStyle}"
+                          ItemsSource="{Binding ElementName=Ui, Path=JournalRows}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Candle (local)" Binding="{Binding Candle}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Predicted" Binding="{Binding Made}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="P(up)" Binding="{Binding PUp}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Side" Binding="{Binding Side}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Previous close" Binding="{Binding PreviousClose}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Actual move" Binding="{Binding Actual}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" ElementStyle="{StaticResource CellTextStyle}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>
