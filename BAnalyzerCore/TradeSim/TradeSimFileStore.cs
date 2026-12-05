@@ -97,15 +97,7 @@ public sealed class TradeSimFileStore : ITradeSimStore
         ArgumentNullException.ThrowIfNull(state);
 
         var xml = DataContractSerializationUtils.Serialize(state);
-        var fullPath = Path.GetFullPath(FilePath);
-        var directory = Path.GetDirectoryName(fullPath);
-
-        if (!string.IsNullOrEmpty(directory))
-            Directory.CreateDirectory(directory);
-
-        var tempPath = fullPath + ".tmp";
-        File.WriteAllText(tempPath, xml);
-        File.Move(tempPath, fullPath, overwrite: true);
+        FileSystemUtils.WriteAtomically(FilePath, tempPath => File.WriteAllText(tempPath, xml));
     }
 
     /// <summary>

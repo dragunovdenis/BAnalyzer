@@ -36,4 +36,17 @@ internal static class FileSystemUtils
         foreach (var d in dir.GetDirectories())
             d.Delete(recursive: true);
     }
+
+    /// <summary>
+    /// Atomically (re)writes the file with the given <paramref name="filePath"/> (creating its folder if needed):
+    /// <paramref name="write"/> writes the content to the temporary file with the given path, which then replaces the target one.
+    /// </summary>
+    public static void WriteAtomically(string filePath, Action<string> write)
+    {
+        var fullPath = Path.GetFullPath(filePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        var tempPath = fullPath + ".tmp";
+        write(tempPath);
+        File.Move(tempPath, fullPath, overwrite: true);
+    }
 }

@@ -365,22 +365,28 @@ not copies.
 ### 5.4 `RnnTrainer`
 
 ```csharp
-public sealed record TrainingOptions(
-    int[] HiddenLayers,          // default [32]
-    double LearningRate = 0.05,  // gradient is batch-averaged natively
-    double LearningRateDecay = 0.5, int DecayPatience = 2,
-    int BatchSize = 32, int MaxEpochs = 50, int EarlyStopPatience = 6,
-    double L2 = 0.0, double GradientClip = 5.0, int Seed = 12345,
-    int MonitorSampleLimit = 20_000);
+[DataContract] public sealed record TrainingOptions   // init-only properties with these defaults
+{
+    int[] HiddenLayers = [32];
+    double LearningRate = 0.05;  // gradient is batch-averaged natively
+    double LearningRateDecay = 0.5; int DecayPatience = 2;
+    int BatchSize = 32; int MaxEpochs = 50; int EarlyStopPatience = 6;
+    double L2 = 0.0; double GradientClip = 5.0; int Seed = 12345;
+    int MonitorSampleLimit = 20_000;
+}
 
 public sealed record EpochReport(int Epoch, double LearningRate, double TrainLoss, double TrainAccuracy,
     double ValidationLoss, double ValidationAccuracy, bool IsBest, TimeSpan Elapsed);
 
-public sealed class RnnTrainer
+public static class RnnTrainer
 {
-    public Task<TrainingResult> TrainAsync(PredictionDataset data, TrainingOptions options,
-        IProgress<TrainingProgress> progress, CancellationToken ct);
+    public static Task<TrainingResult> TrainAsync(PredictionDataset data, TrainingOptions options,
+        IProgress<TrainingProgress> progress, CancellationToken ct);   // Train(...) = synchronous variant
+    public static double[] Predict(Rnn net, PredictionDataset data, SegmentView seg, IReadOnlyList<int> ids = null);
+    public static DirectionReport Evaluate(Rnn net, PredictionDataset data, SegmentView seg, IReadOnlyList<int> ids = null);
 }
+// TrainingResult: BestNet (serialized), BestEpoch, Epochs, StopReason {MaxEpochs, EarlyStop, Cancelled, Diverged},
+// Train/Validation/Test DirectionReport of the best net, Elapsed.
 ```
 
 Algorithm:
@@ -417,7 +423,10 @@ ZIP (`System.IO.Compression`) containing:
 `EpochsRun`, `BestEpoch`, `NativeSinglePrecision`, the **test `DirectionReport`** (§5.6) and an
 optional user `Note`.
 
-Write is atomic (`.tmp` + `File.Move(overwrite: true)`), the same pattern `TradeSimFileStore` uses.
+Write is atomic (`.tmp` + `File.Move(overwrite: true)`, `FileSystemUtils.WriteAtomically`, shared with `TradeSimFileStore`).
+`PredictorModel.PredictNext(candles)` computes `P(up)` from the last `Depth + VolumeLookback`
+(`PredictorModelInfo.RequiredCandles`) raw candles
+(the live path; tested to match the dataset path exactly).
 `List()` reads only `model.xml` entries, so the model list is cheap to populate.
 
 ### 5.6 `DirectionEvaluator` → `DirectionReport`

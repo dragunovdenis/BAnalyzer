@@ -1,0 +1,252 @@
+﻿//Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+//Permission is hereby granted, free of charge, to any person obtaining a copy
+//of this software and associated documentation files(the "Software"), to deal
+//in the Software without restriction, including without limitation the rights
+//to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+//copies of the Software, and to permit persons to whom the Software is furnished
+//to do so, subject to the following conditions :
+
+//The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+//THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+//INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+//PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+//HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+//OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+//SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+using System.Runtime.Serialization;
+using BAnalyzerCore.DataStructures;
+
+namespace BAnalyzerCore.Prediction;
+
+/// <summary>
+/// Boundaries and size of a dataset segment.
+/// </summary>
+[DataContract(Namespace = PredictionConstants.DataContractNamespace)]
+public sealed record SegmentInfo
+{
+    /// <summary>Open time of the first predicted candle.</summary>
+    [DataMember] public DateTime Begin { get; init; }
+
+    /// <summary>Open time of the last predicted candle.</summary>
+    [DataMember] public DateTime End { get; init; }
+
+    /// <summary>Number of samples.</summary>
+    [DataMember] public int Count { get; init; }
+
+    /// <summary>
+    /// Returns the description of the given segment.
+    /// </summary>
+    public static SegmentInfo From(SegmentView segment) =>
+        new() { Begin = segment.Begin, End = segment.End, Count = segment.Count };
+}
+
+/// <summary>
+/// Everything needed to apply a trained net plus the description of how it was trained and how good it is.
+/// </summary>
+[DataContract(Namespace = PredictionConstants.DataContractNamespace)]
+public sealed record PredictorModelInfo
+{
+    /// <summary>Current version of the format.</summary>
+    public const int CurrentVersion = 1;
+
+    /// <summary>Version of the format.</summary>
+    [DataMember] public int Version { get; init; } = CurrentVersion;
+
+    /// <summary>Unique identifier of the model.</summary>
+    [DataMember] public Guid Id { get; init; }
+
+    /// <summary>Creation time (UTC).</summary>
+    [DataMember] public DateTime CreatedUtc { get; init; }
+
+    /// <summary>Name of the exchange whose data the model is trained on.</summary>
+    [DataMember] public string Exchange { get; init; }
+
+    /// <summary>Symbol of the predicted (target) coin.</summary>
+    [DataMember] public string Symbol { get; init; }
+
+    /// <summary>Encoded (see <see cref="TimeGranularity.Encode"/>) granularity.</summary>
+    [DataMember] public string GranularityCode { get; init; }
+
+    /// <summary>Number of candles in a sample (window).</summary>
+    [DataMember] public int Depth { get; init; }
+
+    /// <summary>Sizes of the hidden layers of the net.</summary>
+    [DataMember] public int[] HiddenLayers { get; init; }
+
+    /// <summary>Features fed to the net.</summary>
+    [DataMember] public FeatureSet FeatureSet { get; init; }
+
+    /// <summary>Version of the feature definitions (see <see cref="FeatureExtractor.Version"/>).</summary>
+    [DataMember] public int FeatureVersion { get; init; }
+
+    /// <summary>Look-back (in candles) of the relative-volume feature.</summary>
+    [DataMember] public int VolumeLookback { get; init; }
+
+    /// <summary>Tie threshold of the labels (see <see cref="DatasetOptions.TieThreshold"/>).</summary>
+    [DataMember] public double TieThreshold { get; init; }
+
+    /// <summary>Normalizer of the features fitted on the training segment.</summary>
+    [DataMember] public FeatureNormalizer Normalizer { get; init; }
+
+    /// <summary>Training segment.</summary>
+    [DataMember] public SegmentInfo Train { get; init; }
+
+    /// <summary>Validation segment.</summary>
+    [DataMember] public SegmentInfo Validation { get; init; }
+
+    /// <summary>Test segment.</summary>
+    [DataMember] public SegmentInfo Test { get; init; }
+
+    /// <summary>Number of windows skipped because of invalid or missing candles.</summary>
+    [DataMember] public int SkippedWindows { get; init; }
+
+    /// <summary>Hyper-parameters of the training.</summary>
+    [DataMember] public TrainingOptions TrainingOptions { get; init; }
+
+    /// <summary>Number of completed training epochs.</summary>
+    [DataMember] public int EpochsRun { get; init; }
+
+    /// <summary>1-based number of the epoch the net is taken from.</summary>
+    [DataMember] public int BestEpoch { get; init; }
+
+    /// <summary>Why the training stopped.</summary>
+    [DataMember] public TrainingStopReason StopReason { get; init; }
+
+    /// <summary>"True" if the net was trained with the "single" precision native library.</summary>
+    [DataMember] public bool NativeSinglePrecision { get; init; }
+
+    /// <summary>Evaluation of the net on the validation segment.</summary>
+    [DataMember] public DirectionReport ValidationReport { get; init; }
+
+    /// <summary>Evaluation of the net on the test segment.</summary>
+    [DataMember] public DirectionReport TestReport { get; init; }
+
+    /// <summary>User's note.</summary>
+    [DataMember] public string Note { get; init; }
+
+    /// <summary>The granularity.</summary>
+    public TimeGranularity Granularity => TimeGranularity.Decode(GranularityCode);
+
+    /// <summary>
+    /// Number of the most recent candles needed to make a prediction.
+    /// </summary>
+    public int RequiredCandles => Depth + VolumeLookback;
+}
+
+/// <summary>
+/// A trained net together with its description.
+/// </summary>
+public sealed class PredictorModel : IDisposable
+{
+    /// <summary>Description of the model.</summary>
+    public PredictorModelInfo Info { get; }
+
+    /// <summary>The net.</summary>
+    public Rnn Net { get; }
+
+    /// <summary>
+    /// Number of the most recent candles needed to make a prediction.
+    /// </summary>
+    public int RequiredCandles => Info.Depth + Info.VolumeLookback;
+
+    /// <summary>
+    /// Constructor; takes ownership of the given <paramref name="net"/>.
+    /// </summary>
+    public PredictorModel(PredictorModelInfo info, Rnn net)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(net);
+
+        var featureCount = new FeatureExtractor(info.FeatureSet, info.VolumeLookback).FeatureCount;
+
+        if (net.Depth != info.Depth || net.InputItemSize != featureCount || net.OutputItemSize != 1 ||
+            info.Normalizer == null || info.Normalizer.FeatureCount != featureCount)
+            throw new InvalidDataException("The net is inconsistent with the model description");
+
+        Info = info;
+        Net = net;
+    }
+
+    /// <summary>
+    /// Creates a model from the given training result; throws if the result has no net.
+    /// </summary>
+    public static PredictorModel Create(TrainingResult result, PredictionDataset data, FeatureExtractor extractor,
+        TrainingOptions options, string exchange, string symbol, TimeGranularity granularity, DateTime createdUtc)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(extractor);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!result.HasNet)
+            throw new InvalidOperationException("The training result contains no net");
+
+        var info = new PredictorModelInfo
+        {
+            Id = Guid.NewGuid(),
+            CreatedUtc = createdUtc,
+            Exchange = exchange,
+            Symbol = symbol?.ToUpperInvariant(),
+            GranularityCode = granularity.Encode(),
+            Depth = data.Depth,
+            HiddenLayers = options.HiddenLayers.ToArray(),
+            FeatureSet = extractor.Set,
+            FeatureVersion = FeatureExtractor.Version,
+            VolumeLookback = extractor.VolumeLookback,
+            TieThreshold = data.Options.TieThreshold,
+            Normalizer = data.Normalizer,
+            Train = SegmentInfo.From(data.Train),
+            Validation = SegmentInfo.From(data.Validation),
+            Test = SegmentInfo.From(data.Test),
+            SkippedWindows = data.SkippedWindows,
+            TrainingOptions = options,
+            EpochsRun = result.Epochs.Count,
+            BestEpoch = result.BestEpoch,
+            StopReason = result.StopReason,
+            NativeSinglePrecision = Rnn.IsNativeSinglePrecision,
+            ValidationReport = result.ValidationReport,
+            TestReport = result.TestReport,
+        };
+
+        return new PredictorModel(info, Rnn.Deserialize(result.BestNet));
+    }
+
+    /// <summary>
+    /// Returns the feature extractor the model was trained with.
+    /// </summary>
+    public FeatureExtractor CreateExtractor() => new(Info.FeatureSet, Info.VolumeLookback);
+
+    /// <summary>
+    /// Returns the probability that the candle following the last of the given chronological
+    /// <paramref name="candles"/> closes higher than the last one, or "null" if the last
+    /// <see cref="RequiredCandles"/> candles are not sufficient (missing or invalid) to make a prediction.
+    /// </summary>
+    public double? PredictNext(IReadOnlyList<KLine> candles)
+    {
+        ArgumentNullException.ThrowIfNull(candles);
+
+        if (candles.Count < RequiredCandles)
+            return null;
+
+        var recent = new KLine[RequiredCandles];
+
+        for (var i = 0; i < recent.Length; i++)
+            recent[i] = candles[candles.Count - RequiredCandles + i];
+
+        var features = CreateExtractor().Extract(recent, out var valid);
+
+        if (valid.Skip(Info.VolumeLookback).Any(x => !x))
+            return null;
+
+        var input = features.AsSpan(Info.VolumeLookback * Info.Normalizer.FeatureCount);
+        Info.Normalizer.Apply(input);
+        var output = new double[Info.Depth];
+        Net.EvaluateBatch(input, 1, output);
+        return output[^1];
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => Net.Dispose();
+}
