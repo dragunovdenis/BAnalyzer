@@ -276,14 +276,16 @@ public static class DatasetBuilder
         logReturn > tieThreshold ? 1.0 : (logReturn < -tieThreshold ? 0.0 : 0.5);
 
     /// <summary>
-    /// Builds a dataset from the given chronological series of closed candles.
+    /// Builds a dataset from the given chronological series of closed candles (and the candles of the auxiliary
+    /// coin, required if and only if the extractor has auxiliary features; see <see cref="FeatureExtractor.Extract(IReadOnlyList{KLine}, IReadOnlyList{KLine}, out bool[])"/>).
     /// </summary>
-    public static PredictionDataset Build(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options)
+    public static PredictionDataset Build(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options,
+        IReadOnlyList<KLine> auxiliaryCandles = null)
     {
         ValidateArguments(candles, extractor, options);
 
         var featureCount = extractor.FeatureCount;
-        var features = extractor.Extract(candles, out var valid);
+        var features = extractor.Extract(candles, auxiliaryCandles, out var valid);
         var returns = ComputeReturns(candles);
         var labels = ComputeLabels(returns, options.TieThreshold);
         var depth = options.Depth;
@@ -313,10 +315,11 @@ public static class DatasetBuilder
     /// Returns the sample counts of the dataset that <see cref="Build"/> would produce from the given
     /// candles (without building it); unlike <see cref="Build"/>, does not throw if the data is insufficient.
     /// </summary>
-    public static DatasetCounts Survey(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options)
+    public static DatasetCounts Survey(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options,
+        IReadOnlyList<KLine> auxiliaryCandles = null)
     {
         ValidateArguments(candles, extractor, options);
-        extractor.Extract(candles, out var valid);
+        extractor.Extract(candles, auxiliaryCandles, out var valid);
         var labels = ComputeLabels(ComputeReturns(candles), options.TieThreshold);
         return Count(valid, labels, options, extractor);
     }

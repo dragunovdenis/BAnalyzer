@@ -192,6 +192,38 @@ public class LivePredictorTest
     }
 
     [TestMethod]
+    public async Task AuxiliaryCandleMustBeAvailableBeforePredicting()
+    {
+        // Arrange: the auxiliary exchange has not published the candle of hour 99 yet.
+        var (model, _, _, _) = PredictorModelStoreTest.TrainAuxiliaryModel();
+        using var owner = model;
+        var start = Listing.AddHours(100).AddMinutes(30);
+        var time = new ManualTimeProvider(start);
+        var targetExchange = new FakeKLineExchange(Listing, start);
+        var auxiliaryExchange = new FakeKLineExchange(Listing.AddHours(-500), start);
+        auxiliaryExchange.Downtime.Add(Listing.AddHours(99));
+        var journal = CreateJournal(model);
+        await using var predictor = new LivePredictor(model, new FakeCandleSource(targetExchange), journal, time,
+            auxiliarySource: new FakeCandleSource(auxiliaryExchange));
+
+        // Act
+        var first = await predictor.UpdateAsync(CancellationToken.None);
+        auxiliaryExchange.Downtime.Clear();
+        time.UtcNow = start.AddSeconds(20);
+        var second = await predictor.UpdateAsync(CancellationToken.None);
+
+        // Assert
+        Assert.IsNull(first.Prediction);
+        Assert.IsTrue(first.Message.Contains("BTCUSDT"), first.Message);
+        Assert.IsTrue(second.IsNew);
+        Assert.AreEqual(Listing.AddHours(100), second.Prediction.ForCandleOpenUtc);
+        var closed = targetExchange.Expected(Listing).Where(x => x.CloseTime < start).ToList();
+        var auxiliaryClosed = auxiliaryExchange.Expected(Listing.AddHours(-500)).Where(x => x.CloseTime < start).ToList();
+        Assert.AreEqual(model.PredictNext(closed, auxiliaryClosed).Value, second.Prediction.PUp, 1e-12);
+        Assert.Throws<ArgumentException>(() => new LivePredictor(model, new FakeCandleSource(targetExchange), journal, time));
+    }
+
+    [TestMethod]
     public void DriftIsFlaggedWhenLiveAccuracyIsSignificantlyBelowTestAccuracy()
     {
         // Arrange

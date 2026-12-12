@@ -64,15 +64,16 @@ public static class ModelEvaluator
     /// Predicts and evaluates all the candles of the given chronological series whose open times belong to
     /// [<paramref name="firstTarget"/>, <paramref name="lastTarget"/>] and that can be predicted (the window
     /// is valid and the direction of the candle is defined). On the time range of a dataset segment the result
-    /// coincides with the evaluation of the segment by <see cref="RnnTrainer.Evaluate"/>.
+    /// coincides with the evaluation of the segment by <see cref="RnnTrainer.Evaluate"/>. The candles of the auxiliary
+    /// coin are required if and only if the model has one.
     /// </summary>
     public static RangeEvaluation Evaluate(PredictorModel model, IReadOnlyList<KLine> candles,
-        DateTime firstTarget, DateTime lastTarget)
+        DateTime firstTarget, DateTime lastTarget, IReadOnlyList<KLine> auxiliaryCandles = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(candles);
 
-        var predictions = model.PredictSeries(candles);
+        var predictions = model.PredictSeries(candles, auxiliaryCandles);
         var tieThreshold = model.Info.TieThreshold;
         var targets = new List<int>();
         var pUp = new List<double>();

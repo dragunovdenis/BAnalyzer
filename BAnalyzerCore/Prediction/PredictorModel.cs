@@ -126,6 +126,12 @@ public sealed record PredictorModelInfo
     /// <summary>User's note.</summary>
     [DataMember] public string Note { get; init; }
 
+    /// <summary>Symbol of the auxiliary coin whose features are fed to the net ("null" if none).</summary>
+    [DataMember] public string AuxiliarySymbol { get; init; }
+
+    /// <summary>"True" if the model uses the data of an auxiliary coin.</summary>
+    public bool HasAuxiliary => !string.IsNullOrEmpty(AuxiliarySymbol);
+
     /// <summary>The granularity.</summary>
     public TimeGranularity Granularity => TimeGranularity.Decode(GranularityCode);
 
@@ -152,11 +158,6 @@ public sealed class PredictorModel : IDisposable
     public Rnn Net { get; }
 
     /// <summary>
-    /// Number of the most recent candles needed to make a prediction.
-    /// </summary>
-    public int RequiredCandles => Info.Depth + Info.VolumeLookback;
-
-    /// <summary>
     /// Constructor; takes ownership of the given <paramref name="net"/>.
     /// </summary>
     public PredictorModel(PredictorModelInfo info, Rnn net)
@@ -170,15 +171,20 @@ public sealed class PredictorModel : IDisposable
             info.Normalizer == null || info.Normalizer.FeatureCount != featureCount)
             throw new InvalidDataException("The net is inconsistent with the model description");
 
+        if (info.FeatureSet.HasFlag(FeatureSet.Auxiliary) != info.HasAuxiliary)
+            throw new InvalidDataException("The auxiliary coin is inconsistent with the feature set of the model");
+
         Info = info;
         Net = net;
     }
 
     /// <summary>
     /// Creates a model from the given training result; throws if the result has no net.
+    /// <paramref name="auxiliarySymbol"/> is required if and only if the extractor has auxiliary features.
     /// </summary>
     public static PredictorModel Create(TrainingResult result, PredictionDataset data, FeatureExtractor extractor,
-        TrainingOptions options, string exchange, string symbol, TimeGranularity granularity, DateTime createdUtc)
+        TrainingOptions options, string exchange, string symbol, TimeGranularity granularity, DateTime createdUtc,
+        string auxiliarySymbol = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(data);
@@ -187,6 +193,10 @@ public sealed class PredictorModel : IDisposable
 
         if (!result.HasNet)
             throw new InvalidOperationException("The training result contains no net");
+
+        if (extractor.HasAuxiliary == string.IsNullOrEmpty(auxiliarySymbol))
+            throw new ArgumentException("The auxiliary symbol must be given if and only if the features include auxiliary ones",
+                nameof(auxiliarySymbol));
 
         var info = new PredictorModelInfo
         {
@@ -213,6 +223,7 @@ public sealed class PredictorModel : IDisposable
             NativeSinglePrecision = Rnn.IsNativeSinglePrecision,
             ValidationReport = result.ValidationReport,
             TestReport = result.TestReport,
+            AuxiliarySymbol = string.IsNullOrEmpty(auxiliarySymbol) ? null : auxiliarySymbol.ToUpperInvariant(),
         };
 
         return new PredictorModel(info, Rnn.Deserialize(result.BestNet));
@@ -226,30 +237,21 @@ public sealed class PredictorModel : IDisposable
     /// <summary>
     /// Returns the probability that the candle following the last of the given chronological
     /// <paramref name="candles"/> closes higher than the last one, or "null" if the last
-    /// <see cref="RequiredCandles"/> candles are not sufficient (missing or invalid) to make a prediction.
+    /// <see cref="PredictorModelInfo.RequiredCandles"/> candles (and the auxiliary candles with the same open times) are
+    /// not sufficient (missing or invalid) to make a prediction. The candles of the auxiliary coin are required if and only
+    /// if the model has one (see <see cref="FeatureExtractor.Extract(IReadOnlyList{KLine}, IReadOnlyList{KLine}, out bool[])"/>).
     /// </summary>
-    public double? PredictNext(IReadOnlyList<KLine> candles)
+    public double? PredictNext(IReadOnlyList<KLine> candles, IReadOnlyList<KLine> auxiliaryCandles = null)
     {
         ArgumentNullException.ThrowIfNull(candles);
+        CheckAuxiliary(auxiliaryCandles);
+        var requiredCandles = Info.RequiredCandles;
 
-        if (candles.Count < RequiredCandles)
+        if (candles.Count < requiredCandles)
             return null;
 
-        var recent = new KLine[RequiredCandles];
-
-        for (var i = 0; i < recent.Length; i++)
-            recent[i] = candles[candles.Count - RequiredCandles + i];
-
-        var features = CreateExtractor().Extract(recent, out var valid);
-
-        if (valid.Skip(Info.VolumeLookback).Any(x => !x))
-            return null;
-
-        var input = features.AsSpan(Info.VolumeLookback * Info.Normalizer.FeatureCount);
-        Info.Normalizer.Apply(input);
-        var output = new double[Info.Depth];
-        Net.EvaluateBatch(input, 1, output);
-        return output[^1];
+        var result = PredictSeries(candles.Skip(candles.Count - requiredCandles).ToArray(), auxiliaryCandles)[^1];
+        return double.IsNaN(result) ? null : result;
     }
 
     /// <summary>
@@ -257,9 +259,10 @@ public sealed class PredictorModel : IDisposable
     /// closes higher than candle "t" (NaN if the window ending at "t" is not valid). Each element equals the
     /// result of <see cref="PredictNext"/> applied to the candles "0..t", but the whole series is processed in batches.
     /// </summary>
-    public double[] PredictSeries(IReadOnlyList<KLine> candles)
+    public double[] PredictSeries(IReadOnlyList<KLine> candles, IReadOnlyList<KLine> auxiliaryCandles = null)
     {
         ArgumentNullException.ThrowIfNull(candles);
+        CheckAuxiliary(auxiliaryCandles);
 
         var result = new double[candles.Count];
         Array.Fill(result, double.NaN);
@@ -267,7 +270,7 @@ public sealed class PredictorModel : IDisposable
         var depth = Info.Depth;
         var featureCount = Info.Normalizer.FeatureCount;
         var sampleSize = depth * featureCount;
-        var features = CreateExtractor().Extract(candles, out var valid);
+        var features = CreateExtractor().Extract(candles, auxiliaryCandles, out var valid);
         Info.Normalizer.Apply(features);
 
         var ends = new List<int>();
@@ -292,6 +295,18 @@ public sealed class PredictorModel : IDisposable
             result[ends[i]] = predictions[i];
 
         return result;
+    }
+
+    /// <summary>
+    /// Throws if the presence of the auxiliary candles does not match the model.
+    /// </summary>
+    private void CheckAuxiliary(IReadOnlyList<KLine> auxiliaryCandles)
+    {
+        if (Info.HasAuxiliary && auxiliaryCandles == null)
+            throw new ArgumentException($"The model needs the candles of {Info.AuxiliarySymbol}", nameof(auxiliaryCandles));
+
+        if (!Info.HasAuxiliary && auxiliaryCandles != null)
+            throw new ArgumentException("The model has no auxiliary coin", nameof(auxiliaryCandles));
     }
 
     /// <inheritdoc/>

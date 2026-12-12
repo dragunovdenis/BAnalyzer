@@ -121,6 +121,77 @@ public class PredictionDatasetTest
     }
 
     [TestMethod]
+    public void AuxiliaryFeaturesAreAlignedByOpenTimeAndAppended()
+    {
+        // Arrange: the auxiliary coin is listed 10 hours later than the target one and misses the candle of hour 40.
+        const int lookback = 3;
+        var extractor = new FeatureExtractor(FeatureSet.Core | FeatureSet.Calendar | FeatureSet.Auxiliary, lookback);
+        var candles = RandomCandles(60, seed: 1);
+        var auxiliary = RandomCandles(60, seed: 2).Skip(10).Where(x => x.OpenTime != Start.AddHours(40)).ToList();
+        var auxiliaryByHour = auxiliary.ToDictionary(x => (int)(x.OpenTime - Start).TotalHours);
+
+        // Act
+        var features = extractor.Extract(candles, auxiliary, out var valid);
+        var targetOnly = new FeatureExtractor(FeatureSet.Core | FeatureSet.Calendar, lookback).Extract(candles, out _);
+
+        // Assert
+        Assert.AreEqual(9, extractor.TargetFeatureCount);
+        Assert.AreEqual(14, extractor.FeatureCount);
+
+        for (var i = 0; i < candles.Count; i++)
+        {
+            var expectedValid = i >= 10 + lookback && (i < 40 || i > 40 + lookback);
+            Assert.AreEqual(expectedValid, valid[i], $"Row {i}");
+
+            if (!expectedValid)
+                continue;
+
+            var row = features.AsSpan(i * 14, 14).ToArray();
+            CollectionAssert.AreEqual(targetOnly.AsSpan(i * 9, 9).ToArray(), row[..9], $"Target features of row {i}");
+
+            var a = auxiliaryByHour[i];
+            Assert.AreEqual(Math.Log(a.ClosePrice / auxiliaryByHour[i - 1].ClosePrice), row[9], Tolerance, $"Auxiliary return of row {i}");
+            Assert.AreEqual(Math.Log(a.ClosePrice / a.OpenPrice), row[10], Tolerance, $"Auxiliary body of row {i}");
+        }
+
+        Assert.Throws<ArgumentException>(() => extractor.Extract(candles, out _));
+        Assert.Throws<ArgumentException>(() => new FeatureExtractor(FeatureSet.Core).Extract(candles, auxiliary, out _));
+    }
+
+    [TestMethod]
+    public void DatasetWithAuxiliaryCoinUsesOnlyWindowsValidForBothCoins()
+    {
+        // Arrange
+        var options = new DatasetOptions(8);
+        var candles = RandomCandles(500, seed: 1);
+        var auxiliary = RandomCandles(500, seed: 3).Skip(50).ToList();
+        auxiliary[200] = KLine.Invalid(auxiliary[200].OpenTime, auxiliary[200].CloseTime);
+        var extractor = new FeatureExtractor(FeatureSet.Core | FeatureSet.Auxiliary, 5);
+
+        // Act
+        var dataset = DatasetBuilder.Build(candles, extractor, options, auxiliary);
+        var survey = DatasetBuilder.Survey(candles, extractor, options, auxiliary);
+        var targetOnly = DatasetBuilder.Survey(candles, new FeatureExtractor(FeatureSet.Core, 5), options);
+
+        // Assert
+        Assert.AreEqual(10, dataset.FeatureCount);
+        Assert.AreEqual(10, dataset.Normalizer.FeatureCount);
+        Assert.AreEqual(survey.Train, dataset.Train.Count);
+        Assert.AreEqual(survey.Test, dataset.Test.Count);
+        Assert.IsLessThan(targetOnly.Samples, survey.Samples);
+        // The first sample needs the auxiliary warm-up after the listing and a full window.
+        Assert.IsGreaterThanOrEqualTo(50 + 5 + 8 - 1, dataset.Train.EndIndex(0));
+
+        // No window uses the rows invalidated by the auxiliary gap at hour 250 (rows 250..255).
+        foreach (var segment in new[] { dataset.Train, dataset.Validation, dataset.Test })
+            for (var s = 0; s < segment.Count; s++)
+            {
+                var end = segment.EndIndex(s);
+                Assert.IsTrue(end < 250 || end - 8 + 1 > 255, $"Sample ending at {end}");
+            }
+    }
+
+    [TestMethod]
     public void TiesAreLabeledAccordingToThreshold()
     {
         Assert.AreEqual(1.0, DatasetBuilder.ToLabel(1e-3, 0));

@@ -39,6 +39,11 @@ public enum FeatureSet
     /// Sine and cosine of hour-of-day and day-of-week.
     /// </summary>
     Calendar = 4,
+
+    /// <summary>
+    /// The core features of an auxiliary coin (requires the candles of the auxiliary coin).
+    /// </summary>
+    Auxiliary = 8,
 }
 
 /// <summary>
@@ -73,6 +78,26 @@ public sealed class FeatureExtractor
     public int FeatureCount { get; }
 
     /// <summary>
+    /// Number of features of the target coin per candle (the auxiliary features follow them).
+    /// </summary>
+    public int TargetFeatureCount { get; }
+
+    /// <summary>
+    /// Number of the core features (see <see cref="FeatureSet.Core"/>) per candle.
+    /// </summary>
+    public const int CoreFeatureCount = 5;
+
+    /// <summary>
+    /// Number of features of the auxiliary coin per candle (its core features).
+    /// </summary>
+    public const int AuxiliaryFeatureCount = CoreFeatureCount;
+
+    /// <summary>
+    /// "True" if the features include those of an auxiliary coin.
+    /// </summary>
+    public bool HasAuxiliary => Set.HasFlag(FeatureSet.Auxiliary);
+
+    /// <summary>
     /// Number of (valid) candles needed before a candle to compute its features.
     /// </summary>
     public int WarmUp => VolumeLookback;
@@ -85,15 +110,16 @@ public sealed class FeatureExtractor
         if (!set.HasFlag(FeatureSet.Core))
             throw new ArgumentException("The core features are mandatory", nameof(set));
 
-        if ((set & ~(FeatureSet.Core | FeatureSet.TakerImbalance | FeatureSet.Calendar)) != 0)
+        if ((set & ~(FeatureSet.Core | FeatureSet.TakerImbalance | FeatureSet.Calendar | FeatureSet.Auxiliary)) != 0)
             throw new ArgumentException("Unknown features requested", nameof(set));
 
         ArgumentOutOfRangeException.ThrowIfLessThan(volumeLookback, 1);
 
         Set = set;
         VolumeLookback = volumeLookback;
-        FeatureCount = 5 + (set.HasFlag(FeatureSet.TakerImbalance) ? 1 : 0) +
-                       (set.HasFlag(FeatureSet.Calendar) ? 4 : 0);
+        TargetFeatureCount = CoreFeatureCount + (set.HasFlag(FeatureSet.TakerImbalance) ? 1 : 0) +
+                             (set.HasFlag(FeatureSet.Calendar) ? 4 : 0);
+        FeatureCount = TargetFeatureCount + (HasAuxiliary ? AuxiliaryFeatureCount : 0);
     }
 
     /// <summary>
@@ -111,12 +137,77 @@ public sealed class FeatureExtractor
     /// matrix (one row of <see cref="FeatureCount"/> elements per candle). The features of a candle are
     /// valid (see <paramref name="valid"/>) only if the candle itself and <see cref="WarmUp"/> candles
     /// preceding it are usable (see <see cref="IsUsable"/>); rows of invalid candles are filled with zeros.
+    /// Throws if the feature set includes the auxiliary features.
     /// </summary>
-    public double[] Extract(IReadOnlyList<KLine> candles, out bool[] valid)
+    public double[] Extract(IReadOnlyList<KLine> candles, out bool[] valid) => Extract(candles, null, out valid);
+
+    /// <summary>
+    /// The same as <see cref="Extract(IReadOnlyList{KLine}, out bool[])"/>, but each row also contains the
+    /// core features of the candle of <paramref name="auxiliaryCandles"/> having the same open time; a row is
+    /// valid only if the features of both coins are valid (an auxiliary candle missing in
+    /// <paramref name="auxiliaryCandles"/> counts as invalid). The auxiliary candles are required if and only if
+    /// the feature set includes the auxiliary features; they must be chronological but need not cover the
+    /// same period as <paramref name="candles"/>.
+    /// </summary>
+    public double[] Extract(IReadOnlyList<KLine> candles, IReadOnlyList<KLine> auxiliaryCandles, out bool[] valid)
     {
         ArgumentNullException.ThrowIfNull(candles);
 
+        if (HasAuxiliary != (auxiliaryCandles != null))
+            throw new ArgumentException(HasAuxiliary ? "The candles of the auxiliary coin are required"
+                : "The feature set does not include auxiliary features", nameof(auxiliaryCandles));
+
+        if (!HasAuxiliary)
+            return ExtractRows(candles, Set, FeatureCount, out valid);
+
+        var target = ExtractRows(candles, Set & ~FeatureSet.Auxiliary, TargetFeatureCount, out valid);
+        var auxiliary = ExtractRows(Align(candles, auxiliaryCandles), FeatureSet.Core, AuxiliaryFeatureCount, out var auxiliaryValid);
         var result = new double[candles.Count * FeatureCount];
+
+        for (var i = 0; i < candles.Count; i++)
+        {
+            valid[i] &= auxiliaryValid[i];
+
+            if (!valid[i])
+                continue;
+
+            target.AsSpan(i * TargetFeatureCount, TargetFeatureCount).CopyTo(result.AsSpan(i * FeatureCount));
+            auxiliary.AsSpan(i * AuxiliaryFeatureCount, AuxiliaryFeatureCount)
+                .CopyTo(result.AsSpan(i * FeatureCount + TargetFeatureCount));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the candles of <paramref name="auxiliaryCandles"/> whose open times coincide with those of the
+    /// corresponding <paramref name="candles"/>; missing ones are replaced with invalid candles.
+    /// </summary>
+    public static KLine[] Align(IReadOnlyList<KLine> candles, IReadOnlyList<KLine> auxiliaryCandles)
+    {
+        ArgumentNullException.ThrowIfNull(candles);
+        ArgumentNullException.ThrowIfNull(auxiliaryCandles);
+
+        var byOpenTime = new Dictionary<DateTime, KLine>(auxiliaryCandles.Count);
+
+        foreach (var candle in auxiliaryCandles)
+            byOpenTime[candle.OpenTime] = candle;
+
+        var result = new KLine[candles.Count];
+
+        for (var i = 0; i < candles.Count; i++)
+            result[i] = byOpenTime.TryGetValue(candles[i].OpenTime, out var candle)
+                ? candle : KLine.Invalid(candles[i].OpenTime, candles[i].CloseTime);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Extracts the given (non-auxiliary) feature set of the given candles.
+    /// </summary>
+    private double[] ExtractRows(IReadOnlyList<KLine> candles, FeatureSet set, int featureCount, out bool[] valid)
+    {
+        var result = new double[candles.Count * featureCount];
         valid = new bool[candles.Count];
 
         // Number of consecutive usable candles ending at the current one.
@@ -142,8 +233,8 @@ public sealed class FeatureExtractor
 
             if (usableRun > WarmUp)
             {
-                var row = result.AsSpan(i * FeatureCount, FeatureCount);
-                valid[i] = Fill(row, candles[i - 1], candle, volumeSum / VolumeLookback);
+                var row = result.AsSpan(i * featureCount, featureCount);
+                valid[i] = Fill(row, set, candles[i - 1], candle, volumeSum / VolumeLookback);
 
                 if (!valid[i])
                     row.Clear();
@@ -159,7 +250,7 @@ public sealed class FeatureExtractor
     /// Fills the given <paramref name="row"/> with the features of the given <paramref name="candle"/>.
     /// Returns "false" if some of the features are not finite.
     /// </summary>
-    private bool Fill(Span<double> row, KLine previous, KLine candle, double meanVolume)
+    private static bool Fill(Span<double> row, FeatureSet set, KLine previous, KLine candle, double meanVolume)
     {
         var open = candle.OpenPrice;
         var close = candle.ClosePrice;
@@ -170,12 +261,12 @@ public sealed class FeatureExtractor
         row[3] = Math.Log(Math.Min(open, close) / candle.LowPrice);
         row[4] = Math.Log((candle.Volume + VolumeEpsilon) / (meanVolume + VolumeEpsilon));
 
-        var id = 5;
+        var id = CoreFeatureCount;
 
-        if (Set.HasFlag(FeatureSet.TakerImbalance))
+        if (set.HasFlag(FeatureSet.TakerImbalance))
             row[id++] = candle.Volume > 0 ? 2 * candle.TakerBuyBaseVolume / candle.Volume - 1 : 0;
 
-        if (Set.HasFlag(FeatureSet.Calendar))
+        if (set.HasFlag(FeatureSet.Calendar))
         {
             var time = candle.OpenTime;
             var hourAngle = 2 * Math.PI * (time.Hour + time.Minute / 60.0) / 24;

@@ -176,6 +176,40 @@ public class ModelEvaluatorTest
     }
 
     [TestMethod]
+    public void AuxiliaryPredictionsAreConsistentAcrossPaths()
+    {
+        // Arrange
+        var (model, data, candles, auxiliary) = PredictorModelStoreTest.TrainAuxiliaryModel();
+        using var owner = model;
+
+        // Act
+        var series = model.PredictSeries(candles, auxiliary);
+
+        // Assert: batched, single-step and dataset predictions agree.
+        for (var t = 0; t < candles.Count; t++)
+        {
+            var single = model.PredictNext(candles.Take(t + 1).ToList(), auxiliary);
+
+            if (single.HasValue)
+                Assert.AreEqual(single.Value, series[t], 1e-12, $"t = {t}");
+            else
+                Assert.IsTrue(double.IsNaN(series[t]), $"t = {t}");
+        }
+
+        foreach (var segment in new[] { data.Train, data.Validation, data.Test })
+        {
+            var expected = RnnTrainer.Evaluate(model.Net, data, segment);
+            var actual = ModelEvaluator.Evaluate(model, candles, segment.Begin, segment.End, auxiliary);
+            Assert.AreEqual(segment.Count, actual.Count);
+            Assert.AreEqual(expected.LogLoss, actual.Report.LogLoss, 1e-12);
+        }
+
+        // Before the listing of the auxiliary coin and around its gap nothing can be predicted.
+        Assert.IsTrue(double.IsNaN(series[20]));
+        Assert.IsTrue(double.IsNaN(series[170 + 4]));
+    }
+
+    [TestMethod]
     public void RangeEvaluationReproducesSegmentEvaluation()
     {
         // Arrange
@@ -347,6 +381,45 @@ public class PredictorModelStoreTest
         var model = PredictorModel.Create(result, data, extractor, options, "Binance", "btcusdt",
             new TimeGranularity("1h", 3600), new DateTime(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc));
         return (model, data, candles);
+    }
+
+    internal static (PredictorModel Model, PredictionDataset Data, List<KLine> Candles, List<KLine> Auxiliary) TrainAuxiliaryModel()
+    {
+        var candles = PredictionDatasetTest.RandomCandles(300);
+        var auxiliary = PredictionDatasetTest.RandomCandles(300, seed: 5).Skip(20).ToList();
+        auxiliary[150] = KLine.Invalid(auxiliary[150].OpenTime, auxiliary[150].CloseTime);
+        var extractor = new FeatureExtractor(FeatureSet.Core | FeatureSet.Auxiliary, 4);
+        var data = DatasetBuilder.Build(candles, extractor, new DatasetOptions(5), auxiliary);
+        var options = new TrainingOptions { HiddenLayers = [6], MaxEpochs = 1 };
+        var result = RnnTrainer.Train(data, options, null, CancellationToken.None);
+        var model = PredictorModel.Create(result, data, extractor, options, "Binance", "solusdt",
+            new TimeGranularity("1h", 3600), new DateTime(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc), "btcusdt");
+        return (model, data, candles, auxiliary);
+    }
+
+    [TestMethod]
+    public void AuxiliaryModelRoundTripsAndRequiresAuxiliaryCandles()
+    {
+        // Arrange
+        var (model, _, candles, auxiliary) = TrainAuxiliaryModel();
+        using var owner = model;
+        var store = new PredictorModelStore(_folder);
+
+        // Act
+        var path = store.Save(model);
+        using var loaded = PredictorModelStore.Load(path);
+
+        // Assert
+        Assert.AreEqual("SOLUSDT+BTCUSDT_1h_Binance_20260506-070809.rnnmodel", Path.GetFileName(path));
+        Assert.AreEqual("BTCUSDT", loaded.Info.AuxiliarySymbol);
+        Assert.IsTrue(loaded.Info.HasAuxiliary);
+        Assert.AreEqual(model.PredictNext(candles, auxiliary), loaded.PredictNext(candles, auxiliary));
+        Assert.Throws<ArgumentException>(() => loaded.PredictNext(candles));
+        Assert.Throws<ArgumentException>(() => loaded.PredictSeries(candles));
+
+        // The description must not lose the auxiliary symbol while the features need it.
+        store.UpdateInfo(path, loaded.Info with { AuxiliarySymbol = null });
+        Assert.Throws<InvalidDataException>(() => PredictorModelStore.Load(path));
     }
 
     [TestMethod]

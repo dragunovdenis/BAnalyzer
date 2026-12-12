@@ -82,6 +82,7 @@ public sealed class LivePredictor : IAsyncDisposable
 
     private readonly PredictorModel _model;
     private readonly ICandleSource _source;
+    private readonly ICandleSource _auxiliarySource;
     private readonly TimeProvider _time;
     private readonly int _historyCandles;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -100,8 +101,9 @@ public sealed class LivePredictor : IAsyncDisposable
     /// <param name="journal">Journal of the model.</param>
     /// <param name="time">Time provider.</param>
     /// <param name="historyCandles">Number of recent candles to retrieve on each update (at least what the model needs).</param>
+    /// <param name="auxiliarySource">Source of the candles of the model's auxiliary coin (required if and only if the model has one).</param>
     public LivePredictor(PredictorModel model, ICandleSource source, PredictionJournal journal, TimeProvider time,
-        int historyCandles = 200)
+        int historyCandles = 200, ICandleSource auxiliarySource = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(source);
@@ -110,6 +112,12 @@ public sealed class LivePredictor : IAsyncDisposable
 
         if (journal.ModelId != model.Info.Id)
             throw new ArgumentException("The journal belongs to another model", nameof(journal));
+
+        if (model.Info.HasAuxiliary != (auxiliarySource != null))
+            throw new ArgumentException(model.Info.HasAuxiliary ? $"A source of the candles of {model.Info.AuxiliarySymbol} is required"
+                : "The model has no auxiliary coin", nameof(auxiliarySource));
+
+        _auxiliarySource = auxiliarySource;
 
         _model = new PredictorModel(model.Info, model.Net.Clone());
         _source = source;
@@ -154,6 +162,11 @@ public sealed class LivePredictor : IAsyncDisposable
                 from = (pending[0].ForCandleOpenUtc - span).Max(now - span * MaxResolveLookbackCandles);
 
             var (candles, success) = await _source.GetClosedCandlesAsync(from, now, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<KLine> auxiliaryCandles = null;
+
+            if (success && _auxiliarySource != null)
+                (auxiliaryCandles, success) = await _auxiliarySource.GetClosedCandlesAsync(from, now, cancellationToken)
+                    .ConfigureAwait(false);
 
             if (!success)
             {
@@ -167,7 +180,7 @@ public sealed class LivePredictor : IAsyncDisposable
             }
 
             var resolved = Resolve(candles, now);
-            var (prediction, isNew, message) = Predict(candles, now);
+            var (prediction, isNew, message) = Predict(candles, auxiliaryCandles, now);
 
             if (isNew || resolved.Count > 0)
                 Journal.Save();
@@ -219,7 +232,8 @@ public sealed class LivePredictor : IAsyncDisposable
     /// <summary>
     /// Predicts the candle following the last of the given closed candles.
     /// </summary>
-    private (LivePrediction Prediction, bool IsNew, string Message) Predict(IReadOnlyList<KLine> candles, DateTime now)
+    private (LivePrediction Prediction, bool IsNew, string Message) Predict(IReadOnlyList<KLine> candles,
+        IReadOnlyList<KLine> auxiliaryCandles, DateTime now)
     {
         if (candles.Count == 0)
             return (null, false, "No closed candles are available.");
@@ -235,10 +249,18 @@ public sealed class LivePredictor : IAsyncDisposable
         if (existing != null)
             return (existing, false, null);
 
-        var pUp = _model.PredictNext(candles);
+        var pUp = _model.PredictNext(candles, auxiliaryCandles);
 
         if (pUp == null)
-            return (null, false, $"The last {_model.RequiredCandles} candles contain gaps (exchange downtime); no prediction is possible.");
+        {
+            var info = _model.Info;
+
+            if (info.HasAuxiliary && !auxiliaryCandles.Any(x => x.OpenTime == last.OpenTime && FeatureExtractor.IsUsable(x)))
+                return (null, false, $"The candle of {info.AuxiliarySymbol} opened at {last.OpenTime:yyyy-MM-dd HH:mm} UTC is not available yet.");
+
+            return (null, false, $"The last {info.RequiredCandles} candles" + (info.HasAuxiliary ? $" of {info.Symbol} or {info.AuxiliarySymbol}" : "") +
+                                 " contain gaps (exchange downtime); no prediction is possible.");
+        }
 
         var prediction = new LivePrediction
         {

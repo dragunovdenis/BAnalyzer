@@ -55,7 +55,8 @@ public sealed class PredictorModelStore
     /// </summary>
     public static string GetFileStem(PredictorModelInfo info)
     {
-        var raw = $"{info.Symbol}_{info.Granularity.Name}_{info.Exchange}_{info.CreatedUtc:yyyyMMdd-HHmmss}";
+        var symbols = info.HasAuxiliary ? $"{info.Symbol}+{info.AuxiliarySymbol}" : info.Symbol;
+        var raw = $"{symbols}_{info.Granularity.Name}_{info.Exchange}_{info.CreatedUtc:yyyyMMdd-HHmmss}";
         var invalid = Path.GetInvalidFileNameChars();
         return new string(raw.Select(c => invalid.Contains(c) ? '-' : c).ToArray());
     }
