@@ -106,7 +106,7 @@ public partial class MainWindow : INotifyPropertyChanged
                 return "No active model";
 
             var info = active.Model.Info;
-            return $"Active model: {info.Symbol} · {info.Granularity.Name} · {info.Exchange} · depth {info.Depth} · " +
+            return $"Active model: {info.Symbol}{(info.HasAuxiliary ? $" (+{info.AuxiliarySymbol})" : "")} · {info.Granularity.Name} · {info.Exchange} · depth {info.Depth} · " +
                    $"hidden [{string.Join(",", info.HiddenLayers)}] · test accuracy {ReportFormatter.Compact(info.TestReport?.Accuracy)}" +
                    (active.IsSaved ? "" : " · not saved");
         }
@@ -187,7 +187,8 @@ public partial class MainWindow : INotifyPropertyChanged
                 _closingAfterCleanup = false;
             }
 
-            Close();
+            // The cleanup may have completed synchronously, i.e. within this handler, where closing is not allowed.
+            _ = Dispatcher.BeginInvoke(Close);
             return;
         }
 
