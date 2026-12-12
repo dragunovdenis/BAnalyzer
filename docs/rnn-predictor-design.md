@@ -32,7 +32,7 @@ RnnPredictor is a standalone desktop application in the BAnalyzer solution that:
 
 * Predicting price *level* or multi-step trajectories. (A price *estimate* is still derived from
   the direction probability via empirical bucket statistics, §5.6.3.)
-* Multi-symbol inputs (e.g. BTC as context for SOL). Kept open in §11.
+* Multi-symbol inputs beyond one auxiliary coin (§12). Kept open in §11.
 * Automatic trading or integration with the Trade Simulator.
 * Hyper-parameter search. The user tunes manually; every run is saved with its metrics.
 * Investment advice. The UI states this plainly next to every prediction.
@@ -224,6 +224,7 @@ Optional features (off by default, recorded in the model's `FeatureSet`):
 * `takerImb = 2·TakerBuyBaseVolume / V − 1` — **Binance only** (Bybit reports `NaN`); the option is
   disabled when the selected exchange is Bybit.
 * `sin/cos(hour-of-day)`, `sin/cos(day-of-week)` — only for intraday granularities.
+* `Auxiliary` — the five core features of an **auxiliary coin** of the same exchange (§12).
 
 `FeatureSet` is a versioned flags enum; a model can only be applied with the exact feature set it
 was trained with.
@@ -727,10 +728,67 @@ Steps 1–4 can be developed and validated entirely through unit tests before an
    go into the library (new package version) or be emulated here?
 3. **Refit on train + validation** after model selection, before the final test? (v1: no.)
 4. **Multi-symbol context** (BTC as an input for altcoins), as the `Use_of_RNN` branch intended.
-   Needs time-aligned windows across symbols and joint invalid-window handling.
+   One auxiliary coin is implemented (§12); several coins and cross-exchange context remain open.
 5. **Multi-scale input** (the branch's chunk averaging): append features of a coarser granularity.
 6. **Walk-forward validation** (rolling retrain) as a more realistic test than one fixed split.
 7. **Minimum granularity:** 1-minute history since 2017 is ~5 M candles (~0.5 GB cached). Keep the
    default history cap, or forbid `1m`/`3m`?
 8. Should the Live tab be able to push a prediction to BAnalyzer (e.g. a marker on its charts or a
    tool for the AI Helper)? Out of scope for v1.
+
+---
+
+## 12. Extension: auxiliary coin
+
+The user may add **one auxiliary coin** (e.g. BTCUSDT as context for SOLUSDT) whose price data is fed to
+the net together with the data of the predicted (target) coin, in training and in inference.
+
+### 12.1 Decisions confirmed by the user
+
+| Topic | Decision |
+|---|---|
+| Number of auxiliary coins | **Exactly one** (optional) |
+| Exchange | **The same exchange** as the target coin |
+| Features | The **five core features** (§4.2) of the auxiliary coin, appended to the target's features |
+| Download | The Data tab downloads **both coins together** |
+
+### 12.2 Data
+
+* `FeatureSet.Auxiliary` (flag 8) adds 5 features per time step: `ret, body, upWick, loWick, relVol` of
+  the auxiliary candle with the **same open time** as the target candle. Optional target features
+  (taker imbalance, calendar) are not duplicated for the auxiliary coin.
+* `FeatureExtractor.Extract(candles, auxiliaryCandles, out valid)` aligns the auxiliary series to the
+  target series by open time (missing auxiliary candles count as invalid). A row is valid only if the
+  target row and the auxiliary row (with its own volume warm-up) are both valid; so windows touching a
+  gap of either coin are skipped, and the usable history is the period in which both coins have data.
+* Labels, returns, baselines, the backtest and live scoring use the **target coin only**.
+* The normaliser covers all features (target + auxiliary) and is still fitted on training rows only.
+
+### 12.3 Model
+
+* `PredictorModelInfo.AuxiliarySymbol` (null if none); the model is consistent only if
+  `FeatureSet.Auxiliary` is set exactly when `AuxiliarySymbol` is. The format version and
+  `FeatureExtractor.Version` are unchanged, so models saved before this extension load and work as
+  before (their `AuxiliarySymbol` is missing → null).
+* `PredictNext(candles, auxiliaryCandles)`, `PredictSeries(candles, auxiliaryCandles)` and
+  `ModelEvaluator.Evaluate(..., auxiliaryCandles)` take the auxiliary series (required iff the model has
+  one); the model file name becomes `<SYMBOL>+<AUX>_<gran>_<Exchange>_<time>.rnnmodel`.
+* `LivePredictor` gets an optional second `ICandleSource` for the auxiliary coin; an update succeeds only
+  if both sources are up to date. If the exchange has not yet published the auxiliary candle matching
+  the last target candle, no prediction is made and it is retried (the candle is still predicted once).
+
+### 12.4 User experience
+
+* Top bar: an **Auxiliary** selector next to the symbol, `(none)` by default; the auxiliary coin cannot
+  be the target coin. The choice is part of the selection (and of the settings).
+* Data tab: **Download / Update** fetches the target, then the auxiliary coin; the summary shows the
+  cached range of both and the usable samples of the pair.
+* Training uses the selected auxiliary coin; Validation and Live use the coin stored in the model
+  (loading a model selects its auxiliary coin as well). The Models tab shows an **Auxiliary** column.
+
+### 12.5 Plan
+
+| Step | Change |
+|---|---|
+| 9 | Core: `FeatureSet.Auxiliary`, aligned extraction, dataset, model, evaluator, live predictor + tests |
+| 10 | UI: auxiliary selector, Data/Training/Validation/Live/Models support, README |
