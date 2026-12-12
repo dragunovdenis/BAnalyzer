@@ -121,6 +121,23 @@ public class PredictionDatasetTest
     }
 
     [TestMethod]
+    public void FeaturesDoNotDependOnWhereTheSeriesStarts()
+    {
+        // Arrange
+        var extractor = new FeatureExtractor(FeatureSet.Core, 20);
+        var candles = RandomCandles(3000, seed: 11);
+
+        // Act
+        var full = extractor.Extract(candles, out _);
+        var tail = extractor.Extract(candles.Skip(1000).ToList(), out var tailValid);
+
+        // Assert: bit-identical, not just close.
+        for (var i = 0; i < tailValid.Length; i++)
+            if (tailValid[i])
+                CollectionAssert.AreEqual(full.AsSpan((1000 + i) * 5, 5).ToArray(), tail.AsSpan(i * 5, 5).ToArray(), $"Row {i}");
+    }
+
+    [TestMethod]
     public void AuxiliaryFeaturesAreAlignedByOpenTimeAndAppended()
     {
         // Arrange: the auxiliary coin is listed 10 hours later than the target one and misses the candle of hour 40.

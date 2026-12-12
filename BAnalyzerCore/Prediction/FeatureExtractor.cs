@@ -212,8 +212,6 @@ public sealed class FeatureExtractor
 
         // Number of consecutive usable candles ending at the current one.
         var usableRun = 0;
-        // Sum of the volumes of the previous "VolumeLookback" candles.
-        var volumeSum = 0.0;
 
         for (var i = 0; i < candles.Count; i++)
         {
@@ -222,25 +220,27 @@ public sealed class FeatureExtractor
             if (!IsUsable(candle))
             {
                 usableRun = 0;
-                volumeSum = 0;
                 continue;
             }
-
-            if (usableRun > WarmUp)
-                volumeSum -= candles[i - WarmUp - 1].Volume;
 
             usableRun++;
 
             if (usableRun > WarmUp)
             {
+                // The sum is recomputed (rather than updated incrementally), so that the features of a candle
+                // do not depend, even in the last bits, on where the series starts: recurrent nets can amplify
+                // such tiny differences.
+                var volumeSum = 0.0;
+
+                for (var j = i - VolumeLookback; j < i; j++)
+                    volumeSum += candles[j].Volume;
+
                 var row = result.AsSpan(i * featureCount, featureCount);
                 valid[i] = Fill(row, set, candles[i - 1], candle, volumeSum / VolumeLookback);
 
                 if (!valid[i])
                     row.Clear();
             }
-
-            volumeSum += candle.Volume;
         }
 
         return result;
