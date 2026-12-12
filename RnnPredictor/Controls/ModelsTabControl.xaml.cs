@@ -21,7 +21,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
-using BAnalyzer.DataStructures;
 using BAnalyzerCore.Prediction;
 using RnnPredictor.Controllers;
 using RnnPredictor.DataStructures;
@@ -43,6 +42,7 @@ public sealed class ModelRow
         var info = entry.Info;
         ActiveMark = isActive ? "●" : "";
         Symbol = info.Symbol;
+        Auxiliary = info.HasAuxiliary ? info.AuxiliarySymbol : "";
         Granularity = info.Granularity.Name;
         Exchange = info.Exchange;
         Depth = info.Depth;
@@ -63,6 +63,9 @@ public sealed class ModelRow
 
     /// <summary>Symbol.</summary>
     public string Symbol { get; }
+
+    /// <summary>Auxiliary coin (empty if none).</summary>
+    public string Auxiliary { get; }
 
     /// <summary>Granularity.</summary>
     public string Granularity { get; }
@@ -193,10 +196,8 @@ public partial class ModelsTabControl : INotifyPropertyChanged
             var model = await Task.Run(() => PredictorModelStore.Load(entry.FilePath));
             _workspace.ActiveModel = new ActiveModel(model, null, null) { FilePath = entry.FilePath };
 
-            var info = model.Info;
-
-            if (Enum.TryParse<ExchangeId>(info.Exchange, out var exchange))
-                await _workspace.SelectAsync(new PredictionTarget(exchange, info.Symbol, info.Granularity));
+            if (PredictionTarget.FromModel(model.Info) is { } target)
+                await _workspace.SelectAsync(target);
 
             StatusText = $"Loaded {Path.GetFileName(entry.FilePath)}.";
         }

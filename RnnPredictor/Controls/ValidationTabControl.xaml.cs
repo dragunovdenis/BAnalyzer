@@ -197,11 +197,10 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     private void UpdateModelText()
     {
         var active = _workspace?.ActiveModel;
+        var info = active?.Model.Info;
 
-        ModelText = active == null ? "No active model" :
-            $"{active.Model.Info.Symbol} · {active.Model.Info.Granularity.Name} · {active.Model.Info.Exchange} · " +
-            $"depth {active.Model.Info.Depth} · hidden [{string.Join(",", active.Model.Info.HiddenLayers)}] · " +
-            $"features {active.Model.Info.FeatureSet} · trained {active.Model.Info.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}" +
+        ModelText = info == null ? "No active model" :
+            $"{ReportFormatter.Model(info)} · features {info.FeatureSet} · trained {info.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}" +
             (active.IsSaved ? "" : " (not saved)");
 
         OnPropertyChanged(nameof(CanEvaluate));
@@ -250,16 +249,18 @@ public partial class ValidationTabControl : INotifyPropertyChanged
             Clear("Evaluating the model on the cached history…");
             var model = active.Model;
             var info = model.Info;
-            var history = _workspace.History;
 
             var (train, validation, test) = await Task.Run(() =>
             {
+                var target = PredictionTarget.FromModel(info) ??
+                             throw new InvalidOperationException($"Unsupported exchange \"{info.Exchange}\".");
+
                 RangeEvaluation EvaluateSegment(SegmentInfo segment)
                 {
                     var span = info.Granularity.Span;
-                    var candles = history.GetClosedKLines(info.Exchange, info.Symbol, info.Granularity,
-                        segment.Begin - span * (ModelEvaluator.GetLeadCandles(info) + 1), segment.End + span, DateTime.UtcNow);
-                    return ModelEvaluator.Evaluate(model, candles, segment.Begin, segment.End);
+                    var from = segment.Begin - span * (info.RequiredCandles + 1);
+                    var (candles, auxiliaryCandles) = _workspace.GetClosedCandles(target, from, segment.End + span, DateTime.UtcNow);
+                    return ModelEvaluator.Evaluate(model, candles, segment.Begin, segment.End, auxiliaryCandles);
                 }
 
                 return (EvaluateSegment(info.Train), EvaluateSegment(info.Validation), EvaluateSegment(info.Test));
@@ -293,7 +294,8 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         if (test.Count == 0)
         {
             StatusText = $"The history the model was tested on ({info.Test.Begin:yyyy-MM-dd} – {info.Test.End:yyyy-MM-dd} UTC) " +
-                         $"is not in the cache. Download it on the Data tab (e.g. \"Since\" {info.Train.Begin:yyyy-MM-dd}).";
+                         $"is not in the cache{(info.HasAuxiliary ? $" for {info.Symbol} and {info.AuxiliarySymbol}" : "")}. " +
+                         $"Download it on the Data tab (e.g. \"Since\" {info.Train.Begin:yyyy-MM-dd}).";
             return;
         }
 

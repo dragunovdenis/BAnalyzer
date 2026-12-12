@@ -376,14 +376,18 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         try
         {
             StatusText = $"{target}: reading the cached history…";
-            var candles = await Task.Run(() => _workspace.History.GetClosedKLines(target.ExchangeName, target.Symbol,
-                target.Granularity, from, DateTime.MaxValue, DateTime.UtcNow));
+            var now = DateTime.UtcNow;
+            var (candles, auxiliaryCandles) = await Task.Run(() => _workspace.GetClosedCandles(target, from, DateTime.MaxValue, now));
 
             if (candles.Count == 0)
                 throw new InvalidOperationException("Nothing is cached; download the history on the Data tab first.");
 
+            if (auxiliaryCandles is { Count: 0 })
+                throw new InvalidOperationException($"Nothing is cached for the auxiliary coin {target.AuxiliarySymbol}; " +
+                                                    "download the history on the Data tab first.");
+
             StatusText = $"{target}: building the dataset from {candles.Count:N0} candles…";
-            var data = await Task.Run(() => DatasetBuilder.Build(candles, extractor, datasetOptions));
+            var data = await Task.Run(() => DatasetBuilder.Build(candles, extractor, datasetOptions, auxiliaryCandles));
             cancellation.Token.ThrowIfCancellationRequested();
             ComputeReferences(data);
 
@@ -405,7 +409,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
             }
 
             _model = PredictorModel.Create(result, data, extractor, trainingOptions, target.ExchangeName,
-                target.Symbol, target.Granularity, DateTime.UtcNow);
+                target.Symbol, target.Granularity, DateTime.UtcNow, target.AuxiliarySymbol);
             _isModelSaved = false;
             _workspace.ActiveModel = new ActiveModel(_model, result, data);
             ResultText = DescribeResult(target, result);

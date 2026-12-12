@@ -56,11 +56,6 @@ public sealed record RangeEvaluation
 public static class ModelEvaluator
 {
     /// <summary>
-    /// Number of candles preceding a predicted candle that are needed to predict it.
-    /// </summary>
-    public static int GetLeadCandles(PredictorModelInfo info) => info.Depth + info.VolumeLookback;
-
-    /// <summary>
     /// Predicts and evaluates all the candles of the given chronological series whose open times belong to
     /// [<paramref name="firstTarget"/>, <paramref name="lastTarget"/>] and that can be predicted (the window
     /// is valid and the direction of the candle is defined). On the time range of a dataset segment the result

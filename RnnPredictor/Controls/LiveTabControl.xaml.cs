@@ -340,8 +340,7 @@ public partial class LiveTabControl : INotifyPropertyChanged
         var info = _active?.Model.Info;
 
         ModelText = info == null ? "No active model" :
-            $"{info.Symbol} · {info.Granularity.Name} · {info.Exchange} · depth {info.Depth} · " +
-            $"hidden [{string.Join(",", info.HiddenLayers)}] · trained {info.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}" +
+            $"{ReportFormatter.Model(info)} · trained {info.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}" +
             (_active.IsSaved ? "" : " (not saved)");
     }
 
@@ -358,14 +357,17 @@ public partial class LiveTabControl : INotifyPropertyChanged
 
         var info = _active.Model.Info;
 
-        if (!Enum.TryParse<ExchangeId>(info.Exchange, out var exchange) || _workspace.GetClient(exchange) is not { } client)
+        if (PredictionTarget.FromModel(info) is not { } target || _workspace.GetClient(target.Exchange) is not { } client)
         {
             StatusText = $"Not connected to {info.Exchange}.";
             return null;
         }
 
         var source = new HistoryCandleSource(_workspace.History, client, info.Exchange, info.Symbol, info.Granularity);
-        _predictor = new LivePredictor(_active.Model, source, _journal, TimeProvider.System, ChartCandles);
+        var auxiliarySource = info.HasAuxiliary
+            ? new HistoryCandleSource(_workspace.History, client, info.Exchange, info.AuxiliarySymbol, info.Granularity)
+            : null;
+        _predictor = new LivePredictor(_active.Model, source, _journal, TimeProvider.System, ChartCandles, auxiliarySource);
         _predictor.Updated += Predictor_OnUpdated;
         _predictor.Failed += Predictor_OnFailed;
         return _predictor;

@@ -106,8 +106,7 @@ public partial class MainWindow : INotifyPropertyChanged
                 return "No active model";
 
             var info = active.Model.Info;
-            return $"Active model: {info.Symbol}{(info.HasAuxiliary ? $" (+{info.AuxiliarySymbol})" : "")} · {info.Granularity.Name} · {info.Exchange} · depth {info.Depth} · " +
-                   $"hidden [{string.Join(",", info.HiddenLayers)}] · test accuracy {ReportFormatter.Compact(info.TestReport?.Accuracy)}" +
+            return $"Active model: {ReportFormatter.Model(info)} · test accuracy {ReportFormatter.Compact(info.TestReport?.Accuracy)}" +
                    (active.IsSaved ? "" : " · not saved");
         }
     }

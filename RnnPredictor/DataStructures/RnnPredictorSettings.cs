@@ -36,6 +36,9 @@ public sealed class RnnPredictorSettings
     /// <summary>Selected symbol.</summary>
     [DataMember] public string Symbol { get; set; }
 
+    /// <summary>Selected auxiliary coin ("null" if none).</summary>
+    [DataMember] public string AuxiliarySymbol { get; set; }
+
     /// <summary>Selected granularity (in seconds).</summary>
     [DataMember] public int GranularitySeconds { get; set; }
 
@@ -93,6 +96,7 @@ public sealed class RnnPredictorSettings
     {
         Exchange = ExchangeId.Binance;
         Symbol = "BTCUSDT";
+        AuxiliarySymbol = null;
         GranularitySeconds = 3600;
         DarkMode = true;
         UseSinceDate = false;
@@ -121,6 +125,12 @@ public sealed class RnnPredictorSettings
 
         if (string.IsNullOrWhiteSpace(Symbol))
             Symbol = defaults.Symbol;
+
+        if (string.IsNullOrWhiteSpace(AuxiliarySymbol) || AuxiliarySymbol == Symbol)
+            AuxiliarySymbol = null;
+
+        // The auxiliary features are defined by the auxiliary coin, not by the feature choice.
+        FeatureSet &= ~FeatureSet.Auxiliary;
 
         if (HistoryCandles <= 0)
             HistoryCandles = defaults.HistoryCandles;

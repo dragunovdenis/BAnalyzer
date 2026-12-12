@@ -95,6 +95,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         <ComboBox Width="140" Style="{StaticResource SelectorStyle}" ToolTip="Granularity"
                                   ItemsSource="{Binding ElementName=Ui, Path=Workspace.Granularities}"
                                   SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedGranularity}"/>
+                        <TextBlock Text="Auxiliary coin" Style="{StaticResource LabelStyle}" Margin="15,3,3,3"/>
+                        <ComboBox Width="130" Style="{StaticResource SelectorStyle}" IsTextSearchEnabled="True"
+                                  ToolTip="Optional coin of the same exchange whose price data is fed to the net together with the data of the selected coin (e.g. BTCUSDT as context for an altcoin)"
+                                  ItemsSource="{Binding ElementName=Ui, Path=Workspace.AuxiliaryChoices}"
+                                  SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedAuxiliary}"/>
                     </StackPanel>
                     <TextBlock Grid.Column="1" Style="{StaticResource LabelStyle}" Margin="20,3,3,3"
                                HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"

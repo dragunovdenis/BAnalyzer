@@ -17,6 +17,7 @@
 
 using System.Globalization;
 using System.Text;
+using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 
 namespace RnnPredictor.Utils;
@@ -124,4 +125,17 @@ public static class ReportFormatter
         TrainingStopReason.Diverged => "diverged (non-finite loss)",
         _ => reason.ToString(),
     };
+
+    /// <summary>
+    /// Formats the given prediction target as "symbol (+auxiliary symbol) · granularity · exchange".
+    /// </summary>
+    public static string Target(string symbol, string auxiliarySymbol, TimeGranularity granularity, string exchange) =>
+        $"{symbol}{(string.IsNullOrEmpty(auxiliarySymbol) ? "" : $" (+{auxiliarySymbol})")} · {granularity.Name} · {exchange}";
+
+    /// <summary>
+    /// Formats the target and the architecture of the given model.
+    /// </summary>
+    public static string Model(PredictorModelInfo info) =>
+        $"{Target(info.Symbol, info.AuxiliarySymbol, info.Granularity, info.Exchange)} · depth {info.Depth} · " +
+        $"hidden [{string.Join(",", info.HiddenLayers)}]";
 }

@@ -57,6 +57,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <DataGrid.Columns>
                 <DataGridTextColumn Header="" Binding="{Binding ActiveMark}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
                 <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
+                <DataGridTextColumn Header="Auxiliary" Binding="{Binding Auxiliary}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
                 <DataGridTextColumn Header="Granularity" Binding="{Binding Granularity}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
                 <DataGridTextColumn Header="Exchange" Binding="{Binding Exchange}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>
                 <DataGridTextColumn Header="Depth" Binding="{Binding Depth}" ElementStyle="{StaticResource CellTextStyle}" Width="Auto"/>

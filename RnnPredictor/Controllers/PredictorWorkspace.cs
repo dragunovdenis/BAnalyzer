@@ -82,6 +82,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         Models = new PredictorModelStore(ModelsFolder);
         _selectedExchange = Settings.Exchange;
         _selectedSymbol = Settings.Symbol;
+        _selectedAuxiliary = Settings.AuxiliarySymbol;
     }
 
     #region Connection
@@ -131,7 +132,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
             IsConnected = true;
 
             await SelectAsync(new PredictionTarget(Settings.Exchange, Settings.Symbol,
-                Granularities.FirstOrDefault(x => x.Seconds == Settings.GranularitySeconds)));
+                Granularities.FirstOrDefault(x => x.Seconds == Settings.GranularitySeconds), Settings.AuxiliarySymbol));
         }
         catch (Exception e)
         {
@@ -170,7 +171,46 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     public IReadOnlyList<string> Symbols
     {
         get => _symbols;
-        private set => SetField(ref _symbols, value);
+        private set
+        {
+            if (SetField(ref _symbols, value))
+                AuxiliaryChoices = [NoAuxiliary, .. value];
+        }
+    }
+
+    /// <summary>The choice meaning "no auxiliary coin".</summary>
+    public const string NoAuxiliary = "(none)";
+
+    private IReadOnlyList<string> _auxiliaryChoices = [NoAuxiliary];
+
+    /// <summary>Choices of the auxiliary coin: <see cref="NoAuxiliary"/> and the symbols of the selected exchange.</summary>
+    public IReadOnlyList<string> AuxiliaryChoices
+    {
+        get => _auxiliaryChoices;
+        private set => SetField(ref _auxiliaryChoices, value);
+    }
+
+    private string _selectedAuxiliary;
+
+    /// <summary>Selected auxiliary coin or <see cref="NoAuxiliary"/>; it is never the selected symbol.</summary>
+    public string SelectedAuxiliary
+    {
+        get => _selectedAuxiliary ?? NoAuxiliary;
+        set
+        {
+            var symbol = string.IsNullOrWhiteSpace(value) || value == NoAuxiliary || value == SelectedSymbol ? null : value;
+
+            if (_selectedAuxiliary == symbol)
+            {
+                // Keeps the combo-box in sync if the choice has been rejected.
+                OnPropertyChanged();
+                return;
+            }
+
+            _selectedAuxiliary = symbol;
+            OnPropertyChanged();
+            RaiseSelectionChanged();
+        }
     }
 
     private ExchangeId _selectedExchange;
@@ -218,6 +258,12 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
             if (string.IsNullOrWhiteSpace(value) || !SetField(ref _selectedSymbol, value))
                 return;
 
+            if (_selectedAuxiliary == value)
+            {
+                _selectedAuxiliary = null;
+                OnPropertyChanged(nameof(SelectedAuxiliary));
+            }
+
             RaiseSelectionChanged();
         }
     }
@@ -237,8 +283,8 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The selected exchange, symbol and granularity.</summary>
-    public PredictionTarget Target => new(SelectedExchange, SelectedSymbol, SelectedGranularity);
+    /// <summary>The selected exchange, symbol, granularity and auxiliary coin.</summary>
+    public PredictionTarget Target => new(SelectedExchange, SelectedSymbol, SelectedGranularity, _selectedAuxiliary);
 
     /// <summary>
     /// Raised when the selected target changes.
@@ -252,6 +298,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
 
         Settings.Exchange = SelectedExchange;
         Settings.Symbol = SelectedSymbol;
+        Settings.AuxiliarySymbol = _selectedAuxiliary;
 
         if (SelectedGranularity.IsValid)
             Settings.GranularitySeconds = SelectedGranularity.Seconds;
@@ -277,6 +324,8 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
 
             var granularity = Granularities.FirstOrDefault(x => x.Seconds == target.Granularity.Seconds);
             SelectedGranularity = granularity.IsValid ? granularity : Granularities.FirstOrDefault();
+            SelectedAuxiliary = target.AuxiliarySymbol != null && Symbols.Contains(target.AuxiliarySymbol)
+                ? target.AuxiliarySymbol : NoAuxiliary;
         }
         finally
         {
@@ -315,7 +364,12 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
             return;
 
         var symbol = SelectedSymbol;
+        var auxiliary = _selectedAuxiliary;
         Symbols = symbols;
+
+        // The auxiliary coin is restored (or dropped if the exchange does not list it).
+        _selectedAuxiliary = auxiliary != null && symbols.Contains(auxiliary) ? auxiliary : null;
+        OnPropertyChanged(nameof(SelectedAuxiliary));
 
         // Changing the item source of a combo-box can reset its selection; restore it.
         if (symbol != null && symbols.Contains(symbol))
@@ -361,12 +415,30 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         (int)CandlesBetween(GetHistoryStart(granularity, nowUtc), nowUtc, granularity);
 
     /// <summary>
+    /// Returns the cached candles of the given target (and of its auxiliary coin, "null" if there is none) that are
+    /// closed as of <paramref name="now"/> and whose open times belong to [<paramref name="from"/>, <paramref name="to"/>).
+    /// </summary>
+    public (IReadOnlyList<KLine> Candles, IReadOnlyList<KLine> AuxiliaryCandles) GetClosedCandles(PredictionTarget target,
+        DateTime from, DateTime to, DateTime now)
+    {
+        var candles = History.GetClosedKLines(target.ExchangeName, target.Symbol, target.Granularity, from, to, now);
+        var auxiliaryCandles = target.HasAuxiliary
+            ? History.GetClosedKLines(target.ExchangeName, target.AuxiliarySymbol, target.Granularity, from, to, now)
+            : null;
+
+        return (candles, auxiliaryCandles);
+    }
+
+    /// <summary>
     /// Returns the features (according to the settings) that are available for the given target:
     /// taker imbalance needs Binance data, calendar features make sense only for intraday granularities.
     /// </summary>
     public FeatureSet GetEffectiveFeatureSet(PredictionTarget target)
     {
-        var set = Settings.FeatureSet | FeatureSet.Core;
+        var set = (Settings.FeatureSet | FeatureSet.Core) & ~FeatureSet.Auxiliary;
+
+        if (target.HasAuxiliary)
+            set |= FeatureSet.Auxiliary;
 
         if (!IsTakerImbalanceAvailable(target))
             set &= ~FeatureSet.TakerImbalance;

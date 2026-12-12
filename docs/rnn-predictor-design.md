@@ -763,6 +763,11 @@ the net together with the data of the predicted (target) coin, in training and i
   gap of either coin are skipped, and the usable history is the period in which both coins have data.
 * Labels, returns, baselines, the backtest and live scoring use the **target coin only**.
 * The normaliser covers all features (target + auxiliary) and is still fitted on training rows only.
+* `relVol` is computed with an exact (not incremental) sum of the previous volumes, so the features of a
+  candle are bit-identical wherever the series starts. A deep recurrent net can amplify last-bit input
+  differences in its first time steps into visible changes of `P(up)` (observed: a 1e-14 change at the
+  first of 100 steps moved `P(up)` by 6e-4), which made the evaluation of a slice of the history differ
+  from the evaluation of the whole history.
 
 ### 12.3 Model
 

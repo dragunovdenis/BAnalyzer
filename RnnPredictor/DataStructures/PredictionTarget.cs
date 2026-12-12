@@ -18,26 +18,41 @@
 using BAnalyzer.DataStructures;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
+using RnnPredictor.Utils;
 
 namespace RnnPredictor.DataStructures;
 
 /// <summary>
-/// The exchange, symbol and granularity a model is trained for and applied to.
+/// The exchange, symbol and granularity a model is trained for and applied to, and the optional
+/// auxiliary coin (of the same exchange) whose data is fed to the model as well.
 /// </summary>
-public sealed record PredictionTarget(ExchangeId Exchange, string Symbol, TimeGranularity Granularity)
+public sealed record PredictionTarget(ExchangeId Exchange, string Symbol, TimeGranularity Granularity, string AuxiliarySymbol = null)
 {
     /// <summary>
-    /// "True" if all the components are defined.
+    /// "True" if all the components are defined (and the auxiliary coin, if any, differs from the target one).
     /// </summary>
-    public bool IsValid => Exchange != ExchangeId.None && !string.IsNullOrWhiteSpace(Symbol) && Granularity.IsValid;
+    public bool IsValid => Exchange != ExchangeId.None && !string.IsNullOrWhiteSpace(Symbol) && Granularity.IsValid &&
+                           AuxiliarySymbol != Symbol;
+
+    /// <summary>
+    /// "True" if an auxiliary coin is selected.
+    /// </summary>
+    public bool HasAuxiliary => !string.IsNullOrEmpty(AuxiliarySymbol);
 
     /// <summary>
     /// Name of the exchange as used by the cache and the model files.
     /// </summary>
     public string ExchangeName => Exchange.ToString();
 
+    /// <summary>
+    /// Returns the target of the given model or "null" if the exchange of the model is unknown.
+    /// </summary>
+    public static PredictionTarget FromModel(PredictorModelInfo info) =>
+        Enum.TryParse<ExchangeId>(info.Exchange, out var exchange)
+            ? new PredictionTarget(exchange, info.Symbol, info.Granularity, info.AuxiliarySymbol) : null;
+
     /// <inheritdoc/>
-    public override string ToString() => $"{Symbol} · {Granularity.Name} · {Exchange}";
+    public override string ToString() => ReportFormatter.Target(Symbol, AuxiliarySymbol, Granularity, ExchangeName);
 }
 
 /// <summary>

@@ -301,7 +301,7 @@ public partial class DataTabControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Downloads the missing history of the selected target; never throws.
+    /// Downloads the missing history of the selected coin and of the auxiliary coin (if any); never throws.
     /// </summary>
     private async Task DownloadAsync()
     {
@@ -316,16 +316,23 @@ public partial class DataTabControl : INotifyPropertyChanged
         _downloadCancellation = cancellation;
         IsDownloading = true;
         ProgressText = $"Downloading {target} since {from:yyyy-MM-dd HH:mm} UTC…";
+        string[] symbols = target.HasAuxiliary ? [target.Symbol, target.AuxiliarySymbol] : [target.Symbol];
 
         try
         {
-            var success = await _workspace.History.UpdateAsync(client, target.ExchangeName, target.Symbol,
-                target.Granularity, from, (_, begin, end, bytes) => Dispatcher.BeginInvoke(() =>
-                {
-                    if (!cancellation.IsCancellationRequested)
-                        ProgressText = $"Downloading {target}: cached range {begin:yyyy-MM-dd HH:mm} – {end:yyyy-MM-dd HH:mm} UTC; " +
-                                       $"{bytes / KLine.SizeInBytes:N0} candles ({bytes / BytesInMegabyte:F1} MB) downloaded…";
-                }), cancellation.Token);
+            var success = true;
+
+            foreach (var symbol in symbols)
+            {
+                success &= await _workspace.History.UpdateAsync(client, target.ExchangeName, symbol,
+                    target.Granularity, from, (_, begin, end, bytes) => Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!cancellation.IsCancellationRequested)
+                            ProgressText = $"Downloading {symbol} · {target.Granularity.Name} · {target.Exchange}: cached range " +
+                                           $"{begin:yyyy-MM-dd HH:mm} – {end:yyyy-MM-dd HH:mm} UTC; " +
+                                           $"{bytes / KLine.SizeInBytes:N0} candles ({bytes / BytesInMegabyte:F1} MB) downloaded…";
+                    }), cancellation.Token);
+            }
 
             ProgressText = success ? $"{target}: the history is up to date."
                 : $"{target}: some requests to the exchange failed; the data downloaded so far is kept. Try again later.";
@@ -413,14 +420,17 @@ public partial class DataTabControl : INotifyPropertyChanged
 
         try
         {
-            var (summary, rangeCount, counts, chartCandles) = await Task.Run(() =>
+            var (summary, auxiliarySummary, rangeCount, counts, chartCandles) = await Task.Run(() =>
             {
                 var history = _workspace.History;
                 var all = history.Describe(target.ExchangeName, target.Symbol, target.Granularity);
-                var range = history.GetClosedKLines(target.ExchangeName, target.Symbol, target.Granularity, from, DateTime.MaxValue, now);
-                var datasetCounts = DatasetBuilder.Survey(range, extractor, options);
+                var auxiliaryAll = target.HasAuxiliary
+                    ? history.Describe(target.ExchangeName, target.AuxiliarySymbol, target.Granularity)
+                    : null;
+                var (range, auxiliaryRange) = _workspace.GetClosedCandles(target, from, DateTime.MaxValue, now);
+                var datasetCounts = DatasetBuilder.Survey(range, extractor, options, auxiliaryRange);
                 var chart = range.Where(x => !x.IsInvalid()).TakeLast(MaxChartCandles).ToArray();
-                return (all, range.Count, datasetCounts, chart);
+                return (all, auxiliaryAll, range.Count, datasetCounts, chart);
             });
 
             if (version != _summaryVersion)
@@ -438,9 +448,17 @@ public partial class DataTabControl : INotifyPropertyChanged
                 ? $"train {counts.Train:N0} / validation {counts.Validation:N0} / test {counts.Test:N0} ({counts.Embargoed:N0} dropped by the embargo)"
                 : "not enough for a train / validation / test split";
 
-            SummaryText = $"{target}: {summary.Begin:yyyy-MM-dd HH:mm} – {summary.End:yyyy-MM-dd HH:mm} UTC, " +
-                          $"{summary.CandleCount:N0} candles ({summary.InvalidCount:N0} gaps), {summary.SizeInBytes / BytesInMegabyte:F1} MB.\n" +
-                          $"Selected range: {rangeCount:N0} closed candles → {counts.Samples:N0} usable samples at depth {options.Depth} " +
+            static string Describe(string symbol, HistorySummary s) => s.IsEmpty ? $"{symbol}: nothing cached"
+                : $"{symbol}: {s.Begin:yyyy-MM-dd HH:mm} – {s.End:yyyy-MM-dd HH:mm} UTC, " +
+                  $"{s.CandleCount:N0} candles ({s.InvalidCount:N0} gaps), {s.SizeInBytes / BytesInMegabyte:F1} MB";
+
+            var auxiliaryText = auxiliarySummary == null ? ""
+                : $"\nAuxiliary {Describe(target.AuxiliarySymbol, auxiliarySummary)}" +
+                  (auxiliarySummary.IsEmpty ? ". Press \"Download / Update\" to fetch it." : ".");
+
+            SummaryText = $"{Describe(target.Symbol, summary)} ({target.Granularity.Name}, {target.Exchange}).{auxiliaryText}\n" +
+                          $"Selected range: {rangeCount:N0} closed candles → {counts.Samples:N0} usable samples at depth {options.Depth}" +
+                          (target.HasAuxiliary ? " valid for both coins" : "") + " " +
                           $"({(windows > 0 ? (double)counts.Samples / windows : 0):P1} of the windows) → {split}.";
 
             ShowOnChart(chartCandles, target.Granularity);
