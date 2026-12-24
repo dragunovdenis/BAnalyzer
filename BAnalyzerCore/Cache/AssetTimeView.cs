@@ -82,7 +82,14 @@ public class AssetTimeView : IAssetTimeViewReadOnly
     /// <summary>
     /// Saves the "view" into the given folder.
     /// </summary>
-    public void Save(string folderPath, BlockProgressReportingDelegate progressReporter)
+    public void Save(string folderPath, BlockProgressReportingDelegate progressReporter) =>
+        Save(folderPath, progressReporter, (grid, path, reporter) => grid.SaveThreadSafe(path, reporter));
+
+    /// <summary>
+    /// Saves each grid into the corresponding subfolder of the given folder using the given <paramref name="gridSaver"/>.
+    /// </summary>
+    private void Save(string folderPath, BlockProgressReportingDelegate progressReporter,
+        Action<BlockGrid, string, BlockProgressReportingDelegate> gridSaver)
     {
         var totalBytesSaved = 0L;
         var totalBlocksSaved = 0L;
@@ -90,13 +97,20 @@ public class AssetTimeView : IAssetTimeViewReadOnly
         foreach (var (_, grid) in _grid)
         {
             var subDir = Directory.CreateDirectory(Path.Combine(folderPath, grid.Granularity.Encode()));
-            grid.SaveThreadSafe(subDir.FullName, (blocksSaved, bytesSaved) =>
+            gridSaver(grid, subDir.FullName, (blocksSaved, bytesSaved) =>
                 progressReporter?.Invoke(totalBlocksSaved + blocksSaved, totalBytesSaved + bytesSaved));
 
             totalBlocksSaved += grid.Blocks.Count;
             totalBytesSaved += grid.SizeInBytes;
         }
     }
+
+    /// <summary>
+    /// Brings content of the given folder in line with the "asset-view" writing only
+    /// the data that has changed (see <see cref="BlockGrid.SaveChangesThreadSafe"/>).
+    /// </summary>
+    public void SaveChanges(string folderPath, BlockProgressReportingDelegate progressReporter) =>
+        Save(folderPath, progressReporter, (grid, path, reporter) => grid.SaveChangesThreadSafe(path, reporter));
 
     /// <summary>
     /// Loads an instance of "asset-view" from the

@@ -40,13 +40,37 @@ internal static class FileSystemUtils
     /// <summary>
     /// Atomically (re)writes the file with the given <paramref name="filePath"/> (creating its folder if needed):
     /// <paramref name="write"/> writes the content to the temporary file with the given path, which then replaces the target one.
+    /// The temporary file does not exist when <paramref name="write"/> is called and does not remain on disk if it fails.
     /// </summary>
     public static void WriteAtomically(string filePath, Action<string> write)
     {
         var fullPath = Path.GetFullPath(filePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         var tempPath = fullPath + ".tmp";
-        write(tempPath);
-        File.Move(tempPath, fullPath, overwrite: true);
+        // The file could remain from a previous attempt if the application was terminated.
+        File.Delete(tempPath);
+
+        try
+        {
+            write(tempPath);
+            File.Move(tempPath, fullPath, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteFile(tempPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the given file (if it exists) ignoring possible file system errors.
+    /// </summary>
+    private static void TryDeleteFile(string filePath)
+    {
+        try
+        {
+            File.Delete(filePath);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /*ignore*/ }
     }
 }

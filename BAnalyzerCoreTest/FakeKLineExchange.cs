@@ -32,6 +32,8 @@ internal sealed class FakeKLineExchange(DateTime listingTime, DateTime now) : IC
 {
     public static readonly TimeGranularity Hourly = new("1h", 3600);
 
+    public static readonly TimeGranularity Weekly = new("1w", 7 * 24 * 3600);
+
     private static readonly TimeSpan GapSpan = TimeSpan.FromSeconds(BinanceConstants.KLineTimeGapSec);
 
     /// <summary>
@@ -68,7 +70,7 @@ internal sealed class FakeKLineExchange(DateTime listingTime, DateTime now) : IC
 
     public int MaxKLinesPerTime { get; init; } = 1000;
 
-    public IReadOnlyList<TimeGranularity> Granularities { get; } = [Hourly];
+    public IReadOnlyList<TimeGranularity> Granularities { get; } = [Hourly, Weekly];
 
     /// <summary>
     /// Returns the k-line with the given open time as seen at <see cref="Now"/>.
@@ -116,6 +118,18 @@ internal sealed class FakeKLineExchange(DateTime listingTime, DateTime now) : IC
         return ListingTime.AddHours(hours);
     }
 
+    /// <summary>
+    /// Returns weekly k-lines (starting on Monday) of the weeks with at least one available hourly k-line.
+    /// </summary>
+    private List<KLine> GetWeeklyKLines(DateTime startTime, DateTime endTime, int maxCount)
+    {
+        var weeks = Expected(ListingTime).Where(x => !x.IsInvalid()).
+            GroupBy(x => x.OpenTime.Date.AddDays(-(((int)x.OpenTime.DayOfWeek + 6) % 7)));
+
+        return weeks.Where(x => x.Key >= startTime && x.Key <= endTime).OrderBy(x => x.Key).Take(maxCount).
+            Select(x => x.First() with { OpenTime = x.Key, CloseTime = x.Key.Add(Weekly.Span).Subtract(GapSpan) }).ToList();
+    }
+
     public Task<(IList<KLine> KLines, bool Success)> GetKLinesAsync(string symbol, TimeGranularity granularity,
         DateTime? startTime, DateTime? endTime, int? limit)
     {
@@ -127,6 +141,10 @@ internal sealed class FakeKLineExchange(DateTime listingTime, DateTime now) : IC
 
         var end = (endTime ?? Now).Min(Now);
         var maxCount = Math.Min(limit ?? MaxKLinesPerTime, MaxKLinesPerTime);
+
+        if (granularity == Weekly)
+            return Task.FromResult<(IList<KLine>, bool)>((GetWeeklyKLines(startTime ?? MinTime, end, maxCount), true));
+
         var result = new List<KLine>();
 
         for (var t = FirstOpenTimeNotBefore(startTime ?? MinTime); t <= end && result.Count < maxCount;

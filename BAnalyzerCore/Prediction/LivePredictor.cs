@@ -77,7 +77,10 @@ public sealed class LivePredictor : IAsyncDisposable
     /// <summary>Delay before retrying an unsuccessful update.</summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
-    /// <summary>Maximal age (in candles) of a pending prediction that is still resolved.</summary>
+    /// <summary>
+    /// Maximal age (in candles) of a pending prediction that is still scored. Older predictions
+    /// are resolved with an undefined label.
+    /// </summary>
     public const int MaxResolveLookbackCandles = 5_000;
 
     private readonly PredictorModel _model;
@@ -156,10 +159,11 @@ public sealed class LivePredictor : IAsyncDisposable
             var now = _time.GetUtcNow().UtcDateTime;
             var span = _model.Info.Granularity.Span;
             var from = now - span * _historyCandles;
-            var pending = Journal.Pending;
+            var expirationTime = now - span * MaxResolveLookbackCandles;
+            var oldestPending = Journal.Pending.FirstOrDefault(x => x.ForCandleOpenUtc >= expirationTime);
 
-            if (pending.Count > 0 && pending[0].ForCandleOpenUtc - span < from)
-                from = (pending[0].ForCandleOpenUtc - span).Max(now - span * MaxResolveLookbackCandles);
+            if (oldestPending != null && oldestPending.ForCandleOpenUtc - span < from)
+                from = (oldestPending.ForCandleOpenUtc - span).Max(expirationTime);
 
             var (candles, success) = await _source.GetClosedCandlesAsync(from, now, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<KLine> auxiliaryCandles = null;
@@ -179,7 +183,7 @@ public sealed class LivePredictor : IAsyncDisposable
                 return failed;
             }
 
-            var resolved = Resolve(candles, now);
+            var resolved = Resolve(candles, expirationTime, now);
             var (prediction, isNew, message) = Predict(candles, auxiliaryCandles, now);
 
             if (isNew || resolved.Count > 0)
@@ -200,14 +204,12 @@ public sealed class LivePredictor : IAsyncDisposable
     }
 
     /// <summary>
-    /// Resolves the pending predictions whose candles are among the given closed candles.
+    /// Resolves the pending predictions whose candles are among the given closed candles; the predictions of the
+    /// candles opened before <paramref name="expirationTime"/> are resolved with an undefined label.
     /// </summary>
-    private List<ResolvedPrediction> Resolve(IReadOnlyList<KLine> candles, DateTime now)
+    private List<ResolvedPrediction> Resolve(IReadOnlyList<KLine> candles, DateTime expirationTime, DateTime now)
     {
         var result = new List<ResolvedPrediction>();
-
-        if (candles.Count == 0)
-            return result;
 
         var indices = new Dictionary<DateTime, int>();
 
@@ -217,7 +219,12 @@ public sealed class LivePredictor : IAsyncDisposable
         foreach (var prediction in Journal.Pending)
         {
             if (!indices.TryGetValue(prediction.ForCandleOpenUtc, out var id))
+            {
+                if (prediction.ForCandleOpenUtc < expirationTime)
+                    result.Add(Journal.Resolve(prediction, double.NaN, double.NaN, now));
+
                 continue;
+            }
 
             var candle = candles[id];
             var actualReturn = FeatureExtractor.IsUsable(candle)

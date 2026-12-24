@@ -317,7 +317,6 @@ public class BlockGrid : IBlockGridReadOnly
         try
         {
             var result = new List<KLine>();
-            var gapSpan = TimeSpan.FromSeconds(BinanceConstants.KLineTimeGapSec);
 
             foreach (var block in _blocks)
             {
@@ -325,16 +324,7 @@ public class BlockGrid : IBlockGridReadOnly
                     continue;
 
                 if (result.Count > 0)
-                {
-                    var openTime = result[^1].CloseTime.Add(gapSpan);
-
-                    while (openTime < block.Begin)
-                    {
-                        var closeTime = _granularity.IsMonth ? openTime.AddMonths(1) : openTime.Add(_granularity.Span);
-                        result.Add(KLine.Invalid(openTime, closeTime.Subtract(gapSpan)));
-                        openTime = closeTime;
-                    }
-                }
+                    result.AddRange(CreateInvalidKLines(result[^1].CloseTime.Add(GapSpan), block.Begin));
 
                 result.AddRange(block.Data.Where(x => x.OpenTime >= timeBegin && x.OpenTime < timeEnd));
             }
@@ -344,6 +334,57 @@ public class BlockGrid : IBlockGridReadOnly
         finally
         {
             _lock.ExitReadLock();
+        }
+    }
+
+    /// <summary>
+    /// Time-gap between the close time of a k-line and the open time of the following one.
+    /// </summary>
+    private static readonly TimeSpan GapSpan = TimeSpan.FromSeconds(BinanceConstants.KLineTimeGapSec);
+
+    /// <summary>
+    /// Returns contiguous sequence of "invalid" k-lines (see <see cref="KLine.Invalid"/>) covering
+    /// the time interval from <paramref name="begin"/> to <paramref name="end"/>.
+    /// </summary>
+    private List<KLine> CreateInvalidKLines(DateTime begin, DateTime end)
+    {
+        var result = new List<KLine>();
+        var openTime = begin;
+
+        while (openTime < end)
+        {
+            var nextOpenTime = _granularity.GetNextOpenTime(openTime);
+            result.Add(KLine.Invalid(openTime, nextOpenTime.Subtract(GapSpan)));
+            openTime = nextOpenTime;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Fills all the gaps in-between the blocks with "invalid" k-lines (see <see cref="KLine.Invalid"/>).
+    /// A gap that can't be covered with a whole number of k-lines is left as is.
+    /// </summary>
+    public void FillGapsThreadSafe()
+    {
+        _lock.EnterWriteLock();
+
+        try
+        {
+            var gaps = _blocks.Zip(_blocks.Skip(1), (p, n) => (Begin: p.End, End: n.Begin)).
+                Where(x => x.Begin < x.End).ToArray();
+
+            foreach (var gap in gaps)
+            {
+                var kLines = CreateInvalidKLines(gap.Begin, gap.End);
+
+                if (kLines[^1].CloseTime.Add(GapSpan) == gap.End)
+                    Append(kLines);
+            }
+        }
+        finally
+        {
+            _lock.ExitWriteLock();
         }
     }
 
@@ -378,6 +419,9 @@ public class BlockGrid : IBlockGridReadOnly
         if (blockToAppend.IsEmpty())
             return;
 
+        if (IsAlreadyStored(blockToAppend))
+            return;
+
         var beginBlockIndexToCheck = LowerBound(blockToAppend.Begin);
         var endBlockIndexToCheck = LowerBound(blockToAppend.End);
 
@@ -403,6 +447,24 @@ public class BlockGrid : IBlockGridReadOnly
 
         if (!BlocksAreOrdered())
             throw new InvalidOperationException("Collection of blocks is broken");
+    }
+
+    /// <summary>
+    /// Returns "true" if one of the blocks of the grid already contains exactly the same k-lines
+    /// as the given <paramref name="block"/>, i.e. appending the latter would not change the data.
+    /// </summary>
+    private bool IsAlreadyStored(KLineBlock block)
+    {
+        var blockId = FindBeginBlock(block.Begin);
+
+        if (blockId < 0 || !_blocks[blockId].Contains(block))
+            return false;
+
+        var data = _blocks[blockId].Data;
+        var startId = _blocks[blockId].FindItem(block.Data[0]);
+
+        return startId >= 0 && startId + block.Data.Count <= data.Count &&
+               block.Data.Select((x, i) => data[startId + i] == x).All(x => x);
     }
 
     /// <summary>
@@ -489,14 +551,105 @@ public class BlockGrid : IBlockGridReadOnly
         }
     }
 
+    private readonly object _savedBlocksLock = new();
+
+    /// <summary>
+    /// Path to the folder <see cref="_savedBlocks"/> refers to.
+    /// </summary>
+    private string _savedBlocksFolder;
+
+    /// <summary>
+    /// Blocks persisted in <see cref="_savedBlocksFolder"/>. Once inserted into the grid a block
+    /// never changes (it can only be replaced with another one), so it is enough to compare references.
+    /// </summary>
+    private HashSet<KLineBlock> _savedBlocks = [];
+
+    /// <summary>
+    /// Remembers that all the current blocks are persisted in the given folder.
+    /// </summary>
+    private void MarkAsSaved(string folderPath)
+    {
+        _savedBlocksFolder = Path.GetFullPath(folderPath);
+        _savedBlocks = [.. _blocks];
+    }
+
+    /// <summary>
+    /// Brings content of the given folder in line with the "grid" in a thread-safe manner: writes only the blocks
+    /// that have changed since the grid was loaded from (or saved to) the same folder and deletes the files that
+    /// are not needed anymore. The latter happens after all the new files are written, so no data
+    /// gets lost if saving is interrupted (see <see cref="Load"/>).
+    /// </summary>
+    public void SaveChangesThreadSafe(string folderPath, BlockProgressReportingDelegate progressReporter)
+    {
+        lock (_savedBlocksLock)
+        {
+            _lock.EnterReadLock();
+
+            try
+            {
+                var existingFiles = Directory.EnumerateFiles(folderPath).Select(Path.GetFileName).ToHashSet();
+                var sameFolder = _savedBlocksFolder == Path.GetFullPath(folderPath);
+                var totalBlocksSaved = 0L;
+                var totalBytesSaved = 0L;
+
+                foreach (var b in _blocks)
+                {
+                    var fileName = EncodeTimeInterval(b);
+                    var fileExists = existingFiles.Remove(fileName);
+
+                    if (!fileExists || !sameFolder || !_savedBlocks.Contains(b))
+                        FileSystemUtils.WriteAtomically(Path.Combine(folderPath, fileName),
+                            tempPath => DataContractSerializationUtils.SaveToFile(tempPath, b));
+
+                    progressReporter?.Invoke(++totalBlocksSaved, totalBytesSaved += b.SizeInBytes);
+                }
+
+                foreach (var obsoleteFile in existingFiles)
+                    File.Delete(Path.Combine(folderPath, obsoleteFile));
+
+                MarkAsSaved(folderPath);
+            }
+            finally
+            {
+                _lock.ExitReadLock();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns a grid with the data of the given blocks, some of which overlap. This is the case if saving was
+    /// interrupted after writing new blocks and before deleting the obsolete ones, so the data of the
+    /// blocks saved later has priority.
+    /// </summary>
+    private static BlockGrid MergeOverlappingBlocks(TimeGranularity granularity,
+        IEnumerable<(KLineBlock Block, DateTime SaveTime)> blocks, string folderPath)
+    {
+        var result = new BlockGrid(granularity);
+
+        try
+        {
+            foreach (var (block, _) in blocks.OrderBy(x => x.SaveTime).ThenBy(x => x.Block.End))
+                result.Append(block.Data);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            throw new InvalidOperationException($"Blocks are not chronologically consistent {folderPath}", e);
+        }
+
+        if (!result._blocks.All(x => x.IsValid()))
+            throw new InvalidOperationException($"Blocks are not chronologically consistent {folderPath}");
+
+        return result;
+    }
+
     /// <summary>
     /// Loads an instance of grid from the data in the given <paramref name="folderPath"/>
-    /// which was saved there previously by <see cref="Save"/>.
+    /// which was saved there previously by <see cref="Save"/> or <see cref="SaveChangesThreadSafe"/>.
     /// </summary>
     public static BlockGrid Load(TimeGranularity granularity, string folderPath,
         BlockProgressReportingDelegate progressReporter)
     {
-        var blocks = new List<KLineBlock>();
+        var blocks = new List<(KLineBlock Block, DateTime SaveTime)>();
         var totalBytesLoaded = 0L;
 
         foreach (var f in Directory.EnumerateFiles(folderPath))
@@ -510,21 +663,23 @@ public class BlockGrid : IBlockGridReadOnly
                 if (block.Begin != begin || block.End != end || !block.IsValid())
                     throw new InvalidOperationException("Inconsistent data");
 
-                blocks.Add(block);
+                blocks.Add((block, File.GetLastWriteTimeUtc(f)));
 
                 progressReporter?.Invoke(blocks.Count, totalBytesLoaded += block.SizeInBytes);
             } catch { /*ignore*/ }
         }
 
-        blocks = blocks.OrderBy(b => b.Begin.ToOADate()).ToList();
+        var orderedBlocks = blocks.Select(x => x.Block).OrderBy(b => b.Begin.ToOADate()).ToList();
 
-        var chronologicalConsistency = blocks.
-            Zip(blocks.Skip(1), (p, n) => p.End <= n.Begin).All(x => x);
+        var chronologicalConsistency = orderedBlocks.
+            Zip(orderedBlocks.Skip(1), (p, n) => p.End <= n.Begin).All(x => x);
 
         if (!chronologicalConsistency)
-            throw new InvalidOperationException($"Blocks are not chronologically consistent {folderPath}");
+            return MergeOverlappingBlocks(granularity, blocks, folderPath);
 
+        var result = new BlockGrid(granularity, orderedBlocks);
+        result.MarkAsSaved(folderPath);
 
-        return new BlockGrid(granularity, blocks);
+        return result;
     }
 }

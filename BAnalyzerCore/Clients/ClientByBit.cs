@@ -62,9 +62,7 @@ public class ClientByBit : IClient
         if (!binanceResult.Success)
             return (new List<KLine>(), false);
 
-        var span = granularity.Span.Subtract(TimeSpan.FromSeconds((double)BinanceConstants.KLineTimeGapSec));
-
-        return (binanceResult.Data.List.Reverse().Select(x => new KLine(x, span)).ToArray(), true);
+        return (binanceResult.Data.List.Reverse().Select(x => new KLine(x, granularity)).ToArray(), true);
     }
 
     /// <inheritdoc/>

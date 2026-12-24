@@ -47,9 +47,14 @@ public interface IMultiExchange : IDisposable
     IReadOnlyList<TimeGranularity> Granularities { get; }
 
     /// <summary>
-    /// Union of the exchange symbols of all the clients.
+    /// Union of the exchange symbols of all the clients (except for the unavailable ones, see <see cref="Failures"/>).
     /// </summary>
     IReadOnlyList<string> Symbols { get; }
+
+    /// <summary>
+    /// Exchanges that were not available when the instance was created with the corresponding error messages.
+    /// </summary>
+    IReadOnlyDictionary<ExchangeId, string> Failures { get; }
 
     /// <summary>
     /// Returns IDs of all the supported exchanges.
@@ -74,6 +79,11 @@ public class MultiExchange : IMultiExchange
     /// <inheritdoc/>
     public IReadOnlyList<string> Symbols { get; }
 
+    private readonly Dictionary<ExchangeId, string> _failures = new();
+
+    /// <inheritdoc/>
+    public IReadOnlyDictionary<ExchangeId, string> Failures => _failures;
+
     /// <inheritdoc/>
     public IReadOnlyList<ExchangeId> Exchanges { get; }
 
@@ -81,7 +91,7 @@ public class MultiExchange : IMultiExchange
     public IClientCached this[ExchangeId id] => _clients.ContainsKey(id) ? _clients[id] : null;
 
     /// <summary>
-    /// Constructor.
+    /// Constructor. Throws an exception only if none of the exchanges is available.
     /// </summary>
     public MultiExchange()
     {
@@ -110,27 +120,32 @@ public class MultiExchange : IMultiExchange
     }
 
     /// <summary>
-    /// Returns union of all the symbols supported by all the exchange-clients.
+    /// Returns union of all the symbols supported by the available exchange-clients
+    /// and registers those that are not available.
     /// </summary>
     private IReadOnlyList<string> GetSymbols()
     {
-        return Task.Run(async () =>
+        var results = Task.Run(async () => await Task.WhenAll(_clients.Select(async x =>
         {
-            var symbolsPerClient = await Task.WhenAll(_clients.
-                Select(x => x.Value.GetSymbolsAsync()).ToList());
-
-            HashSet<string> allSymbols = null;
-
-            foreach (var s in symbolsPerClient)
+            try
             {
-                if (allSymbols == null)
-                    allSymbols = [..s];
-                else
-                    allSymbols.UnionWith(s);
+                return (Id: x.Key, Symbols: await x.Value.GetSymbolsAsync(), Error: (Exception)null);
             }
+            catch (Exception e)
+            {
+                return (Id: x.Key, Symbols: (IList<string>)[], Error: e);
+            }
+        }))).Result;
 
-            return allSymbols!.Where(x => x.EndsWith("USDT")).ToArray();
-        }).Result;
+        foreach (var (id, _, error) in results)
+            if (error != null)
+                _failures[id] = error.Message;
+
+        if (_failures.Count == _clients.Count)
+            throw new InvalidOperationException("None of the exchanges is available: " +
+                string.Join("; ", _failures.Select(x => $"{x.Key}: {x.Value}")));
+
+        return results.SelectMany(x => x.Symbols).Distinct().Where(x => x.EndsWith("USDT")).ToArray();
     }
 
     /// <summary>

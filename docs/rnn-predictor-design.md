@@ -1,6 +1,6 @@
 # RnnPredictor — Design
 
-Status: proposal, not implemented.
+Status: implemented (the open questions and future work are listed in §11).
 
 ## 1. Purpose
 
@@ -308,6 +308,10 @@ Task<bool> CacheHistoryAsync(string symbol, TimeGranularity granularity, DateTim
 * Implemented in `ExchangeClient<C>` (paging by `MaxKLinesPerTime`, `FillGapsGeneral`, `AppendThreadSafe`,
   and `SetZeroTimePoint` when the listing start is reached). The full download of BAnalyzer's Cache
   Manager (`ReadOutData`) delegates to it as well.
+* An interval without data is not necessarily preceded by the listing time (it can be a long trading halt or the asset
+  can be delisted). In this case the exchange is asked for the latest older candle of its coarsest granularity
+  (one request covers years), and downloading continues from there. Once everything has been downloaded, the
+  periods without data in-between the cached blocks are filled with `KLine.Invalid(...)`.
 * Writes into a caller-provided `Cache` (same pattern as `ReadOutData`) — not into the client's own
   internal cache, which stays dedicated to chart browsing.
 * Internal gaps (holes between blocks) are filled too, by walking `BlockGrid.Blocks`.
@@ -321,8 +325,13 @@ Owns one `Cache` per exchange and its folder `RnnPredictorData\Cache\<Exchange>\
 
 * Lazy, per-symbol load: needs a small additive API on `Cache`:
   `LoadSymbol(string folderPath, string symbol)` and `SaveSymbol(string folderPath, string symbol)`
-  which (de)serialise one `AssetTimeView` and clear **only that symbol's** sub-folder. `Cache.Save`
+  which (de)serialise one `AssetTimeView` in **only that symbol's** sub-folder. `Cache.Save`
   (clears everything) is not used.
+* Saving is incremental (`BlockGrid.SaveChangesThreadSafe`): only the blocks that have changed are written, each
+  one atomically, and the obsolete files are deleted last. If saving is interrupted in between, the folder contains
+  overlapping blocks; `BlockGrid.Load` merges them giving priority to the ones written later.
+* The cache folder contains `exchange.txt` with the name of the exchange, so that BAnalyzer's Cache Manager
+  does not mix the data of different exchanges.
 * `UpdateAsync(client, exchange, symbol, granularity, from, progress, ct)` → `CacheHistoryAsync` into the
   exchange's `Cache`, then persists the symbol (also if the download failed or was cancelled, so that the
   data downloaded so far is kept). Downloads and live top-ups both go through it.
@@ -504,7 +513,7 @@ public sealed record LiveUpdate(LivePrediction Prediction, bool IsNew, IReadOnly
 [DataContract] public sealed record LivePrediction { ModelId, ForCandleOpenUtc, MadeUtc, PUp, CloseAtPrediction,
     LastReturn, ImpliedMove Implied }
 [DataContract] public sealed record ResolvedPrediction { LivePrediction Prediction, ActualReturn, Label, ResolvedUtc;
-    bool? Correct /* null for ties and missing candles */ }
+    bool? Correct /* null for ties, missing candles and expired predictions */ }
 ```
 
 * Uses its own `Rnn` instance (`Clone` of the model net) → never contends with training or validation.
@@ -513,6 +522,8 @@ public sealed record LiveUpdate(LivePrediction Prediction, bool IsNew, IReadOnly
   an undefined label) → predict the candle following the last **closed** candle with
   `PredictorModel.PredictNext`, unless it is already in the journal (each candle is predicted exactly
   once) or it has closed already (the exchange has not published the latest candle yet).
+* Pending predictions older than `MaxResolveLookbackCandles` (5 000) candles have expired: they are resolved with
+  an undefined label and do not affect the live metrics.
 * Live loop: a `PeriodicTimer` (5 s, on the injected `TimeProvider`) runs an update when the predicted
   candle has closed (+ 2 s); after an unsuccessful update it retries after 15 s. If the top-up fails,
   nothing is resolved or predicted (the last cached candle may have been cached while still forming).
@@ -605,7 +616,8 @@ Single main window (custom dark/light chrome as in BAnalyzer). A top bar with **
 Granularity** selectors and the **active model** indicator; below, tabs that follow the workflow of
 §1 (Data, Training, Validation, Live) plus a **Models** tab. The selectors are populated after
 connecting to the exchanges (symbols are fetched per exchange); if that fails, the status bar shows
-the error with a **Retry** button, while saved models can still be browsed and loaded. All settings
+the error with a **Retry** button, while saved models can still be browsed and loaded. If only one of the exchanges
+is not available, the other one can be used, and **Retry** tries to reach the unavailable one again. All settings
 (selection, history range, hyper-parameters, theme, window size) are persisted on exit.
 
 ### 7.1 Data tab

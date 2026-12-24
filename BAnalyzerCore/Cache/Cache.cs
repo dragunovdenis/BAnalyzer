@@ -44,6 +44,42 @@ public class Cache : ICacheReadOnly
 {
     private readonly Dictionary<string, AssetTimeView> _data = new();
 
+    /// <summary>
+    /// Name of the file (in the root of the cache folder) containing name of the exchange.
+    /// </summary>
+    private const string ExchangeFileName = "exchange.txt";
+
+    /// <summary>
+    /// Name of the exchange the data comes from; "null" if it is unknown. Data of different exchanges
+    /// must be kept in different caches, since the symbols of the exchanges coincide.
+    /// </summary>
+    public string Exchange { get; set; }
+
+    /// <summary>
+    /// Saves name of the exchange (if it is known) to the given folder.
+    /// </summary>
+    private void SaveExchange(string folderPath)
+    {
+        if (!string.IsNullOrEmpty(Exchange))
+            FileSystemUtils.WriteAtomically(Path.Combine(folderPath, ExchangeFileName),
+                tempPath => File.WriteAllText(tempPath, Exchange));
+    }
+
+    /// <summary>
+    /// Returns name of the exchange saved in the given folder or "null" if there is no such information.
+    /// </summary>
+    private static string LoadExchange(string folderPath)
+    {
+        var filePath = Path.Combine(folderPath, ExchangeFileName);
+
+        if (!File.Exists(filePath))
+            return null;
+
+        var result = File.ReadAllText(filePath).Trim();
+
+        return result.Length > 0 ? result : null;
+    }
+
     /// <inheritdoc/>
     public IAssetTimeViewReadOnly Get(string symbol) => _data.GetValueOrDefault(symbol);
 
@@ -82,6 +118,7 @@ public class Cache : ICacheReadOnly
     {
         var dir = Directory.CreateDirectory(folderPath);
         dir.ClearDirectory();
+        SaveExchange(folderPath);
 
         foreach (var (symbol, assetView) in _data)
         {
@@ -97,7 +134,7 @@ public class Cache : ICacheReadOnly
     /// </summary>
     public static Cache Load(string folderPath, GeneralProgressReportingDelegate progressReporter)
     {
-        var result = new Cache();
+        var result = new Cache { Exchange = LoadExchange(folderPath) };
 
         foreach (var dir in Directory.GetDirectories(folderPath))
         {
@@ -112,7 +149,8 @@ public class Cache : ICacheReadOnly
 
     /// <summary>
     /// Saves data of the given <paramref name="symbol"/> into the corresponding subfolder of the
-    /// given <paramref name="folderPath"/> (only the subfolder gets cleared before saving).
+    /// given <paramref name="folderPath"/>. Only the data that has changed since it was loaded from
+    /// (or saved to) the same folder gets written; the previous version of the data is deleted last.
     /// Does nothing if the cache contains no data for the given <paramref name="symbol"/>.
     /// </summary>
     public void SaveSymbol(string folderPath, string symbol, BlockProgressReportingDelegate progressReporter = null)
@@ -126,10 +164,11 @@ public class Cache : ICacheReadOnly
         }
 
         var subDir = Directory.CreateDirectory(Path.Combine(folderPath, symbol));
-        subDir.ClearDirectory();
+        if (LoadExchange(folderPath) != Exchange)
+            SaveExchange(folderPath);
 
         // The asset view uses itself as a lock object when adding new grids.
-        lock (view) { view.Save(subDir.FullName, progressReporter); }
+        lock (view) { view.SaveChanges(subDir.FullName, progressReporter); }
     }
 
     /// <summary>

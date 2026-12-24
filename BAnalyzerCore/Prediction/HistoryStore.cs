@@ -94,7 +94,7 @@ public sealed class HistoryStore
         lock (_lock)
         {
             if (!_caches.TryGetValue(exchange, out var cache))
-                _caches[exchange] = cache = new Cache.Cache();
+                _caches[exchange] = cache = new Cache.Cache { Exchange = exchange };
 
             if (_loaded.Add((exchange, symbol)))
             {

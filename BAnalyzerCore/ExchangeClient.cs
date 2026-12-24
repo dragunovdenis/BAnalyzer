@@ -273,6 +273,8 @@ public class ExchangeClient<C> : IClientCached
     /// "listing" time, if it is later) up to <paramref name="now"/>. Only missing data is downloaded:
     /// forward from the last cached k-line (which is re-downloaded since it might have been cached while
     /// still being "formed"), gaps in-between the cached blocks and backward from the first cached k-line.
+    /// Periods without any data on the exchange (e.g. trading halts) that are surrounded by the cached
+    /// data are filled with "invalid" k-lines.
     /// Returns "false" if some of the requests to the exchange have failed.
     /// </summary>
     internal static async Task<bool> CacheHistoryAsync(IClient client, string symbol, TimeGranularity granularity,
@@ -285,6 +287,23 @@ public class ExchangeClient<C> : IClientCached
         var grid = storage.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity);
         var context = new HistoryCachingContext(client, symbol, granularity, grid, progressReportCallback,
             cancellationToken);
+
+        if (!await DownloadMissingDataAsync(context, from, now))
+            return false;
+
+        // All the requests have succeeded, so the exchange has no data for the remaining gaps.
+        grid.FillGapsThreadSafe();
+
+        return true;
+    }
+
+    /// <summary>
+    /// Downloads the data missing in the grid of the given <paramref name="context"/>
+    /// (see <see cref="CacheHistoryAsync(IClient, string, TimeGranularity, DateTime, DateTime, Cache.Cache, CachingProgressReport, CancellationToken)"/>).
+    /// </summary>
+    private static async Task<bool> DownloadMissingDataAsync(HistoryCachingContext context, DateTime from, DateTime now)
+    {
+        var grid = context.Grid;
 
         if (grid.Blocks.Count == 0)
             return await FillBackwardAsync(context, end: now, stopAt: from);
@@ -350,6 +369,40 @@ public class ExchangeClient<C> : IClientCached
 
             return result;
         }
+
+        /// <summary>
+        /// Looks for the latest k-line opened before the given <paramref name="time"/> using the coarsest
+        /// granularity of the exchange, so that a single request covers years of history.
+        /// The time interval of the k-line found might contain no data of the "main" granularity
+        /// before the given <paramref name="time"/>. Returns "null" as a k-line if there is no older data.
+        /// </summary>
+        public async Task<(KLine KLine, bool Success)> FindLatestCoarseKLineAsync(DateTime time)
+        {
+            var coarsest = Client.Granularities.Where(x => x.IsValid && !x.IsMonth).MaxBy(x => x.Seconds);
+            var requestSpan = coarsest.Span * (Client.MaxKLinesPerTime - 1);
+            var end = time;
+
+            while (end > Client.MinTime)
+            {
+                CancellationToken.ThrowIfCancellationRequested();
+
+                var begin = end.Subtract(requestSpan).Max(Client.MinTime);
+                var kLines = await Client.GetKLinesAsync(Symbol, coarsest,
+                    startTime: begin, endTime: end, limit: Client.MaxKLinesPerTime);
+
+                if (!kLines.Success)
+                    return (null, false);
+
+                var latest = kLines.KLines.Where(x => x.OpenTime < time).MaxBy(x => x.OpenTime);
+
+                if (latest != null)
+                    return (latest, true);
+
+                end = begin;
+            }
+
+            return (null, true);
+        }
     }
 
     /// <summary>
@@ -383,7 +436,9 @@ public class ExchangeClient<C> : IClientCached
 
     /// <summary>
     /// Downloads k-lines backward in time starting from <paramref name="end"/> until
-    /// <paramref name="stopAt"/> or the "listing" time of the asset is reached.
+    /// <paramref name="stopAt"/> or the "listing" time of the asset is reached. An interval without data is
+    /// not necessarily preceded by the "listing" time: it can also be a long trading halt (or the asset can be
+    /// delisted), so the exchange is explicitly asked whether it has older data.
     /// </summary>
     private static async Task<bool> FillBackwardAsync(HistoryCachingContext context, DateTime end, DateTime stopAt)
     {
@@ -393,6 +448,10 @@ public class ExchangeClient<C> : IClientCached
         // adjacent to an already cached block could be filled with "invalid" k-lines.
         var lowerBound = stopAt.Subtract(span).Max(context.Client.MinTime);
 
+        // Open time of the latest "coarse" k-line known to precede the current "end"; there is
+        // no need to ask the exchange about older data until this point is reached.
+        var olderDataTime = DateTime.MaxValue;
+
         while (end > stopAt)
         {
             var begin = end.Subtract(requestSpan).Max(lowerBound);
@@ -401,16 +460,34 @@ public class ExchangeClient<C> : IClientCached
             if (kLines == null)
                 return false;
 
-            // No data older than "end" means that the "listing" time of the asset has been reached.
-            if (kLines.Length == 0 || kLines[0].OpenTime >= end)
+            if (kLines.Length > 0 && kLines[0].OpenTime < end)
             {
-                if (context.Grid.Begin == end)
-                    context.Grid.SetZeroTimePointThreadSafe(end);
+                end = kLines[0].OpenTime;
+                continue;
+            }
+
+            // There is no data between "begin" and "end".
+            end = begin;
+
+            if (end > olderDataTime)
+                continue;
+
+            var (olderKLine, success) = await context.FindLatestCoarseKLineAsync(end);
+
+            if (!success)
+                return false;
+
+            if (olderKLine == null)
+            {
+                // The "listing" time of the asset has been reached.
+                if (context.Grid.Blocks.Count > 0)
+                    context.Grid.SetZeroTimePointThreadSafe(context.Grid.Begin);
 
                 break;
             }
 
-            end = kLines[0].OpenTime;
+            olderDataTime = olderKLine.OpenTime;
+            end = end.Min(olderKLine.CloseTime.Add(GapSpan));
         }
 
         return true;
@@ -583,7 +660,7 @@ public class ExchangeClient<C> : IClientCached
     {
         if (!await CacheHistoryAsync(client, symbol, granularity, DateTime.MinValue, DateTime.UtcNow, storage,
                 progressReportCallback, CancellationToken.None))
-            throw new Exception("Failed to get exchange info");
+            throw new Exception($"Failed to download {symbol} / {granularity}");
 
         if (!storage.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity).CheckChronologicalIntegrity())
             throw new InvalidOperationException("Block-grid has failed the chronological integrity test");

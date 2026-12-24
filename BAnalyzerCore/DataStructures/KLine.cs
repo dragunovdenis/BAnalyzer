@@ -46,12 +46,13 @@ public record KLine
     }
 
     /// <summary>
-    /// Constructor.
+    /// Constructor. The close time is not provided by the exchange, so it is
+    /// calculated according to the given <paramref name="granularity"/>.
     /// </summary>
-    public KLine(BybitKline source, TimeSpan span)
+    public KLine(BybitKline source, TimeGranularity granularity)
     {
         OpenTime = source.StartTime;
-        CloseTime = source.StartTime + span;
+        CloseTime = granularity.GetNextOpenTime(source.StartTime).AddSeconds(-BinanceConstants.KLineTimeGapSec);
         OpenPrice = (double)source.OpenPrice;
         ClosePrice = (double)source.ClosePrice;
         LowPrice = (double)source.LowPrice;

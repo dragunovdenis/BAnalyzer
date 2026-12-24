@@ -66,6 +66,12 @@ public record struct TimeGranularity
     public bool IsMonth => Seconds == SecondsInMonth;
 
     /// <summary>
+    /// Returns open time of the k-line that immediately follows the one with the given <paramref name="openTime"/>.
+    /// Takes into account that calendar months have different duration.
+    /// </summary>
+    public DateTime GetNextOpenTime(DateTime openTime) => IsMonth ? openTime.AddMonths(1) : openTime.Add(Span);
+
+    /// <summary>
     /// Returns base-64 string representation of the current instance.
     /// </summary>
     /// <returns></returns>

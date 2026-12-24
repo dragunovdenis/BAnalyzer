@@ -171,6 +171,81 @@ public class HistoryCachingTest
     }
 
     [TestMethod]
+    [DataRow(900)]
+    [DataRow(1100)]
+    [DataRow(4000)]
+    public async Task HistoryBeforeLongTradingHaltIsDownloaded(int haltHours)
+    {
+        // Arrange
+        var exchange = CreateExchange(10000);
+        var lastOpenTime = exchange.Expected(exchange.ListingTime)[^1].OpenTime;
+
+        for (var h = 1500; h < 1500 + haltHours; h++)
+            exchange.Downtime.Add(lastOpenTime.AddHours(-h));
+
+        var cache = new Cache();
+
+        // Act
+        var success = await CacheHistoryAsync(exchange, cache, DateTime.MinValue);
+        var requestCount = exchange.RequestCount;
+        await CacheHistoryAsync(exchange, cache, DateTime.MinValue);
+
+        // Assert
+        Assert.IsTrue(success);
+        var grid = Grid(cache);
+        Assert.IsTrue(grid.CheckChronologicalIntegrity());
+        AssertSameKLines(exchange.Expected(exchange.ListingTime),
+            grid.RetrieveContiguousThreadSafe(DateTime.MinValue, DateTime.MaxValue));
+        Assert.AreEqual(exchange.ListingTime, grid.ZeroTime);
+        Assert.IsLessThanOrEqualTo(20, requestCount, "The halt must not be scanned page by page");
+        Assert.AreEqual(requestCount + 1, exchange.RequestCount, "Only the forward update is expected");
+    }
+
+    [TestMethod]
+    public async Task HistoryOfDelistedAssetIsDownloaded()
+    {
+        // Arrange
+        var exchange = CreateExchange(8000);
+        var data = exchange.Expected(exchange.ListingTime);
+
+        foreach (var kLine in data.TakeLast(5000))
+            exchange.Downtime.Add(kLine.OpenTime);
+
+        var cache = new Cache();
+
+        // Act
+        var success = await CacheHistoryAsync(exchange, cache, DateTime.MinValue);
+
+        // Assert
+        Assert.IsTrue(success);
+        AssertSameKLines(data.SkipLast(5000).ToList(),
+            Grid(cache).RetrieveContiguousThreadSafe(DateTime.MinValue, DateTime.MaxValue));
+    }
+
+    [TestMethod]
+    public async Task TradingHaltAfterTheCachedDataIsFilled()
+    {
+        // Arrange: the halt starts after the first update and is over before the second one.
+        var exchange = CreateExchange(500);
+        var cache = new Cache();
+        await CacheHistoryAsync(exchange, cache, DateTime.MinValue);
+
+        for (var h = 10; h < 2500; h++)
+            exchange.Downtime.Add(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddHours(h));
+
+        exchange.Now = Now.AddHours(3000);
+
+        // Act
+        var success = await CacheHistoryAsync(exchange, cache, DateTime.MinValue);
+
+        // Assert
+        Assert.IsTrue(success);
+        Assert.IsTrue(Grid(cache).CheckChronologicalIntegrity());
+        AssertSameKLines(exchange.Expected(exchange.ListingTime),
+            Grid(cache).RetrieveContiguousThreadSafe(DateTime.MinValue, DateTime.MaxValue));
+    }
+
+    [TestMethod]
     public async Task CancellationLeavesConsistentDataThatCanBeCompletedLater()
     {
         // Arrange

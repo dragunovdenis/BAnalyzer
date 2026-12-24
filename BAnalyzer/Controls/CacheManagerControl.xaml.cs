@@ -61,27 +61,64 @@ public partial class CacheManagerControl :INotifyPropertyChanged
     public ObservableCollection<CachedSymbolInfo> CachedSymbols { get; } = new();
 
     /// <summary>
-    /// The cache.
+    /// Caches of the exchanges. Symbols of different exchanges coincide,
+    /// so their data must not be mixed in the same cache.
     /// </summary>
-    private Cache _cache = new();
+    private readonly Dictionary<ExchangeId, Cache> _caches = new();
+
+    private ExchangeId _selectedExchange = ExchangeId.Binance;
 
     /// <summary>
-    /// Visualizes cached data in UI.
+    /// Returns cache of the given exchange (creates an empty one if needed).
+    /// </summary>
+    private Cache GetCache(ExchangeId exchangeId)
+    {
+        if (!_caches.TryGetValue(exchangeId, out var cache))
+            _caches[exchangeId] = cache = new Cache { Exchange = exchangeId.ToString() };
+
+        return cache;
+    }
+
+    /// <summary>
+    /// Handles change of the selected exchange: shows the cache of the newly selected one.
+    /// </summary>
+    private void AvailableExchangesBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // The box is editable, i.e. there might be no valid selection while the user is typing.
+        if (AvailableExchangesBox.SelectedItem is not ExchangeId exchangeId)
+            return;
+
+        _selectedExchange = exchangeId;
+        VisualizeCachedData();
+    }
+
+    /// <summary>
+    /// Visualizes cached data of the selected exchange in UI.
     /// </summary>
     private void VisualizeCachedData()
     {
+        var cache = GetCache(_selectedExchange);
+        CachedSymbolsHeader.Text = $"Cached Symbols ({_selectedExchange})";
         CachedSymbols.Clear();
-        foreach (var symbol in _cache.CachedSymbols)
+        foreach (var symbol in cache.CachedSymbols)
         {
-            var asset = _cache.GetAssetViewThreadSafe(symbol);
+            var asset = cache.GetAssetViewThreadSafe(symbol);
 
             var granularityItems = new List<CachedTimeIntervalInfo>();
 
             foreach (var granularity in asset.Granularities)
             {
                 var grid = asset.GetGridThreadSafe(granularity);
+
+                if (grid.Blocks.Count == 0)
+                    continue;
+
                 granularityItems.Add(new CachedTimeIntervalInfo(granularity, grid.Begin, grid.End, grid.SizeInBytes));
             }
+
+            // There might be no data at all if downloading has failed.
+            if (granularityItems.Count == 0)
+                continue;
 
             CachedSymbols.Add(new CachedSymbolInfo(symbol,
                 new ObservableCollection<CachedTimeIntervalInfo>(granularityItems.OrderBy(x => x.Granularity.Seconds))));
@@ -203,9 +240,11 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                    $@"Elapsed Time : {elapsedTime:hh\:mm\:ss}";
         }
 
-        var exchangeId = (ExchangeId)AvailableExchangesBox.SelectedValue;
+        var exchangeId = _selectedExchange;
+        var cache = GetCache(exchangeId);
 
         int updateCounter = 0;
+        var failures = new List<string>();
 
         try
         {
@@ -219,36 +258,99 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                     long bytesLoadedPrev = 0;
 
                     var symbol = PendingSymbols[symbolId];
-                    await client[exchangeId].ReadOutData(symbol, _cache,
-                        (g, begin, end, bytesLoaded) =>
+                    var succeeded = false;
+
+                    try
                     {
-                        var kBytesLoadedDiff = (bytesLoaded - bytesLoadedPrev) / 1024.0;
-                        bytesLoadedPrev = bytesLoaded;
+                        await client[exchangeId].ReadOutData(symbol, cache,
+                            (g, begin, end, bytesLoaded) =>
+                        {
+                            var kBytesLoadedDiff = (bytesLoaded - bytesLoadedPrev) / 1024.0;
+                            bytesLoadedPrev = bytesLoaded;
 
-                        var currentTime = sw.ElapsedMilliseconds;
-                        var elapsedTimeSec = (currentTime - timePrevMs) / 1000.0;
-                        timePrevMs = currentTime;
+                            var currentTime = sw.ElapsedMilliseconds;
+                            var elapsedTimeSec = (currentTime - timePrevMs) / 1000.0;
+                            timePrevMs = currentTime;
 
-                        var dataRateKbPerSec = Math.Round(kBytesLoadedDiff / elapsedTimeSec, 2);
+                            var dataRateKbPerSec = Math.Round(kBytesLoadedDiff / elapsedTimeSec, 2);
 
-                        if (updateCounter++ % 3 == 0)
-                            Dispatcher.BeginInvoke(() => ProgressInfo.Text =
-                                ReportProgress(symbol, g, begin, end, dataRateKbPerSec, sw.Elapsed));
-                    });
+                            if (updateCounter++ % 3 == 0)
+                                Dispatcher.BeginInvoke(() => ProgressInfo.Text =
+                                    ReportProgress(symbol, g, begin, end, dataRateKbPerSec, sw.Elapsed));
+                        });
+
+                        succeeded = true;
+                    }
+                    catch (Exception exception)
+                    {
+                        // Failure of one symbol must not affect the other ones.
+                        failures.Add($"{symbol}: {exception.Message}");
+                    }
 
                     await Dispatcher.BeginInvoke(() =>
                     {
-                        PendingSymbols.Remove(symbol);
+                        // The failed symbols remain in the list so that it is possible to retry.
+                        if (succeeded)
+                            PendingSymbols.Remove(symbol);
+
                         VisualizeCachedData();
                     });
                 }
             });
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception.Message);
         }
         finally
         {
             Processing = false;
             ProgressInfo.Text = "";
         }
+
+        if (failures.Count > 0)
+            ShowDownloadFailures(exchangeId, failures);
+    }
+
+    /// <summary>
+    /// Notifies the user about the given download <paramref name="failures"/>.
+    /// </summary>
+    private void ShowDownloadFailures(ExchangeId exchangeId, IReadOnlyCollection<string> failures)
+    {
+        const int maxFailuresToShow = 10;
+        var details = string.Join(Environment.NewLine, failures.Take(maxFailuresToShow));
+
+        if (failures.Count > maxFailuresToShow)
+            details += $"{Environment.NewLine}... and {failures.Count - maxFailuresToShow} more";
+
+        var message = $"Some data could not be downloaded from {exchangeId}:" + Environment.NewLine + details +
+            Environment.NewLine + Environment.NewLine + "The failed symbols remain in the list of pending ones. " +
+            "Press \"Download\" to try again; the data downloaded so far will be reused.";
+
+        // The control might not belong to any window at this point (the window can be closed while downloading).
+        if (Window.GetWindow(this) is { IsVisible: true } window)
+            MessageBox.Show(window, message, "Cache Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else
+            MessageBox.Show(message, "Cache Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>
+    /// Returns ID of the exchange the given cache belongs to. Asks the user if the cache does
+    /// not contain this information. Returns "null" if the exchange can't be determined.
+    /// </summary>
+    private ExchangeId? ResolveExchange(Cache cache)
+    {
+        if (Enum.TryParse<ExchangeId>(cache.Exchange, out var exchangeId) &&
+            exchangeId != ExchangeId.None && Enum.IsDefined(exchangeId))
+            return exchangeId;
+
+        var problem = cache.Exchange == null ? "The folder does not say which exchange its data comes from." :
+            $"The data comes from an unknown exchange \"{cache.Exchange}\".";
+        var answer = MessageBox.Show(Window.GetWindow(this)!, $"{problem} Does it come from {_selectedExchange}?" +
+            Environment.NewLine + "(Choose \"No\" and select another exchange before loading if it does not.)",
+            "Cache Manager", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+
+        return answer == MessageBoxResult.Yes ? _selectedExchange : null;
     }
 
     /// <summary>
@@ -271,13 +373,21 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                 Processing = true;
                 var reportCounter = 0;
 
-                _cache = await Task.Run(() => Cache.Load(dialog.FolderName,
+                var cache = await Task.Run(() => Cache.Load(dialog.FolderName,
                     (symbol, blockCount, byteCount) =>
                     {
                         if (reportCounter++ % 9 == 0)
                             Dispatcher.BeginInvoke( () => ProgressInfo.Text =
                                 $"Loading... {symbol} : {blockCount} blocks / {byteCount / 1024} Kb");
                     }));
+
+                if (ResolveExchange(cache) is not { } exchangeId)
+                    return;
+
+                cache.Exchange = exchangeId.ToString();
+                _caches[exchangeId] = cache;
+                _selectedExchange = exchangeId;
+                AvailableExchangesBox.SelectedItem = exchangeId;
                 VisualizeCachedData();
             }
             finally
@@ -297,7 +407,7 @@ public partial class CacheManagerControl :INotifyPropertyChanged
         {
             var dialog = new OpenFolderDialog
             {
-                Title = "Select folder to save cache data."
+                Title = $"Select folder to save cache data ({_selectedExchange})."
             };
 
             try
@@ -308,7 +418,9 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                 Processing = true;
                 var reportCounter = 0;
 
-                await Task.Run(() => _cache.Save(dialog.FolderName,
+                var cache = GetCache(_selectedExchange);
+
+                await Task.Run(() => cache.Save(dialog.FolderName,
                     (symbol, blockCount, byteCount) =>
                     {
                         if (reportCounter++ % 9 == 0)

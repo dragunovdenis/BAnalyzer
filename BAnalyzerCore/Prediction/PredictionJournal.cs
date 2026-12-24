@@ -110,7 +110,7 @@ public sealed record ResolvedPrediction
     /// <summary>The prediction.</summary>
     [DataMember] public LivePrediction Prediction { get; init; }
 
-    /// <summary>Actual log-return of the predicted candle (NaN if the candle is missing on the exchange).</summary>
+    /// <summary>Actual log-return of the predicted candle (NaN if the candle is missing on the exchange or the prediction has expired).</summary>
     [DataMember] public double ActualReturn { get; init; }
 
     /// <summary>Label of the candle: 1 - up, 0 - down, 0.5 - tie, NaN - undefined.</summary>

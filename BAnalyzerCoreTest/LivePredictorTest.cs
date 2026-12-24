@@ -37,10 +37,13 @@ public class LivePredictorTest
     {
         public bool Fail { get; set; }
 
+        public DateTime LastFrom { get; private set; }
+
         public Task<(IReadOnlyList<KLine> Candles, bool Success)> GetClosedCandlesAsync(DateTime from, DateTime now,
             CancellationToken cancellationToken)
         {
             exchange.Now = now;
+            LastFrom = from;
             IReadOnlyList<KLine> candles = exchange.Expected(from).Where(x => x.CloseTime < now).ToArray();
             return Task.FromResult((candles, !Fail));
         }
@@ -154,6 +157,33 @@ public class LivePredictorTest
 
         // Assert
         Assert.IsTrue(third.Message.StartsWith("Failed to bring the data up to date"), third.Message);
+    }
+
+    [TestMethod]
+    public async Task ExpiredPredictionsAreResolvedWithUndefinedLabels()
+    {
+        // Arrange
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var start = Listing.AddHours(100).AddMinutes(30);
+        var time = new ManualTimeProvider(start);
+        var source = new FakeCandleSource(new FakeKLineExchange(Listing, start));
+        var journal = CreateJournal(model);
+        await using var predictor = new LivePredictor(model, source, journal, time, historyCandles: 200);
+        var first = await predictor.UpdateAsync(CancellationToken.None);
+
+        // Act: the application was not running for a long time.
+        time.UtcNow = start.AddHours(LivePredictor.MaxResolveLookbackCandles + 1);
+        var second = await predictor.UpdateAsync(CancellationToken.None);
+
+        // Assert
+        Assert.HasCount(1, second.Resolved);
+        Assert.AreEqual(first.Prediction, second.Resolved[0].Prediction);
+        Assert.IsTrue(double.IsNaN(second.Resolved[0].Label));
+        Assert.IsNull(second.Resolved[0].Correct);
+        Assert.AreEqual(time.UtcNow.AddHours(-200), source.LastFrom, "Expired predictions must not extend the history");
+        Assert.IsNull(journal.GetLiveReport());
+        Assert.HasCount(1, CreateJournal(model).Pending);
     }
 
     [TestMethod]

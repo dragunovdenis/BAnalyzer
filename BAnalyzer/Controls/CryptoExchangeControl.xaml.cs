@@ -488,7 +488,9 @@ public partial class CryptoExchangeControl : INotifyPropertyChanged,
         _client = client;
         AvailableTimeIntervals = new ObservableCollection<TimeGranularity>(client.Granularities);
         Exchanges = new ObservableCollection<ExchangeId>(client.Exchanges);
-        Symbols = new ObservableCollection<string>(client.Symbols);
+        // The selected symbol might be absent if one of the exchanges is not available at the moment.
+        Symbols = new ObservableCollection<string>(settings.ExchangeDescriptor is null or "" ? client.Symbols :
+            client.Symbols.Union([settings.ExchangeDescriptor]));
 
         InitializeComponent();
 

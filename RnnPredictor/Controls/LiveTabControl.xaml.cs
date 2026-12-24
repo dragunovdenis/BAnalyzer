@@ -461,7 +461,8 @@ public partial class LiveTabControl : INotifyPropertyChanged
         ShowPrediction(_current);
         RefreshJournal();
 
-        var resolved = update.Resolved.Count > 0 ? $" {update.Resolved.Count} prediction(s) scored." : "";
+        var scoredCount = update.Resolved.Count(x => !double.IsNaN(x.Label));
+        var resolved = scoredCount > 0 ? $" {scoredCount} prediction(s) scored." : "";
         StatusText = $"{update.TimeUtc.ToLocalTime():HH:mm:ss}: " +
                      (update.Message ?? (update.IsNew ? "new prediction made." : "the current candle is already predicted.")) + resolved +
                      (IsLive ? " Live mode is on." : "");
@@ -551,9 +552,12 @@ public partial class LiveTabControl : INotifyPropertyChanged
         JournalRows = pending.Select(ToRow).Concat(resolved.Select(ToRow)).OrderByDescending(x => x.Key).Select(x => x.Row).ToArray();
 
         var live = _journal.GetLiveReport();
+        var scoredCount = live?.SampleCount ?? 0;
+        var notScoredText = resolved.Count > scoredCount
+            ? $", {resolved.Count - scoredCount:N0} not scored (candle missing or too old)" : "";
         LiveMetricsText = live == null
-            ? $"No scored live predictions yet ({pending.Count} pending)."
-            : $"{resolved.Count:N0} scored ({live.TieCount:N0} flat), {pending.Count} pending. Accuracy {ReportFormatter.Interval(live.Accuracy)} " +
+            ? $"No scored live predictions yet ({pending.Count} pending{notScoredText})."
+            : $"{scoredCount:N0} scored ({live.TieCount:N0} flat){notScoredText}, {pending.Count} pending. Accuracy {ReportFormatter.Interval(live.Accuracy)} " +
               $"vs. {ReportFormatter.Percent(info.TestReport?.Accuracy?.Value ?? double.NaN)} on the test period; " +
               $"log-loss {ReportFormatter.Number(live.LogLoss)} (base rate {ReportFormatter.Number(live.BaselineLogLoss)}), " +
               $"Brier {ReportFormatter.Number(live.Brier)}.";
@@ -579,7 +583,7 @@ public partial class LiveTabControl : INotifyPropertyChanged
         {
             true => "✔ correct",
             false => "✘ wrong",
-            null => double.IsNaN(resolved.Label) ? "candle missing" : "flat",
+            null => double.IsNaN(resolved.Label) ? "not scored" : "flat",
         };
 
         return (key, row with

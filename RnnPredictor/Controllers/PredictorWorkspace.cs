@@ -98,7 +98,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
 
     private bool _isConnected;
 
-    /// <summary>"True" if the exchanges are available.</summary>
+    /// <summary>"True" if at least one of the exchanges is available.</summary>
     public bool IsConnected
     {
         get => _isConnected;
@@ -107,7 +107,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
 
     private string _connectionError;
 
-    /// <summary>Description of the last connection failure or "null".</summary>
+    /// <summary>Description of the last connection failure (possibly, of a single exchange) or "null".</summary>
     public string ConnectionError
     {
         get => _connectionError;
@@ -115,11 +115,24 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Exchanges that could not be reached with the corresponding error messages.
+    /// </summary>
+    private readonly Dictionary<ExchangeId, string> _unavailableExchanges = new();
+
+    /// <summary>
+    /// Updates <see cref="ConnectionError"/> according to the availability of the exchanges.
+    /// </summary>
+    private void UpdateConnectionError() => ConnectionError = _unavailableExchanges.Count == 0 ? null :
+        string.Join(" ", _unavailableExchanges.Select(x => $"{x.Key} is not available: {x.Value}"));
+
+    /// <summary>
     /// Connects to the exchanges (retrieves symbols and granularities) and restores the selection.
+    /// If some of the exchanges are not available, the other ones can be used;
+    /// calling the method again retries only the unavailable ones.
     /// </summary>
     public async Task ConnectAsync()
     {
-        if (IsConnecting || IsConnected)
+        if (IsConnecting || IsConnected && ConnectionError == null)
             return;
 
         IsConnecting = true;
@@ -127,12 +140,24 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
 
         try
         {
+            if (IsConnected)
+            {
+                await RetryUnavailableExchangesAsync();
+                return;
+            }
+
             _exchanges = await Task.Run(() => new MultiExchange());
+
+            foreach (var (exchange, error) in _exchanges.Failures)
+                _unavailableExchanges[exchange] = error;
+
             Granularities = _exchanges.Granularities.Where(x => !x.IsMonth).ToArray();
             IsConnected = true;
 
             await SelectAsync(new PredictionTarget(Settings.Exchange, Settings.Symbol,
                 Granularities.FirstOrDefault(x => x.Seconds == Settings.GranularitySeconds), Settings.AuxiliarySymbol));
+
+            UpdateConnectionError();
         }
         catch (Exception e)
         {
@@ -141,6 +166,45 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         finally
         {
             IsConnecting = false;
+        }
+    }
+
+    /// <summary>
+    /// Tries to reach the unavailable exchanges again.
+    /// </summary>
+    private async Task RetryUnavailableExchangesAsync()
+    {
+        var selectedWasUnavailable = _unavailableExchanges.ContainsKey(SelectedExchange);
+
+        foreach (var exchange in _unavailableExchanges.Keys.ToArray())
+            await LoadSymbolsAsync(exchange);
+
+        // The actual symbols of the selected exchange have to replace the provisional ones.
+        if (selectedWasUnavailable && !_unavailableExchanges.ContainsKey(SelectedExchange))
+            await OnExchangeChangedAsync();
+
+        UpdateConnectionError();
+    }
+
+    /// <summary>
+    /// Returns symbols of the given exchange or "null" if the exchange is not available.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> LoadSymbolsAsync(ExchangeId exchange)
+    {
+        if (_symbolsPerExchange.TryGetValue(exchange, out var symbols))
+            return symbols;
+
+        try
+        {
+            symbols = (await _exchanges[exchange].GetSymbolsAsync()).Where(x => x.EndsWith("USDT")).Order().ToArray();
+            _symbolsPerExchange[exchange] = symbols;
+            _unavailableExchanges.Remove(exchange);
+            return symbols;
+        }
+        catch (Exception e)
+        {
+            _unavailableExchanges[exchange] = e.Message;
+            return null;
         }
     }
 
@@ -345,20 +409,14 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
 
         var exchange = SelectedExchange;
 
-        if (!_symbolsPerExchange.TryGetValue(exchange, out var symbols))
-        {
-            try
-            {
-                symbols = (await _exchanges[exchange].GetSymbolsAsync()).Where(x => x.EndsWith("USDT"))
-                    .Order().ToArray();
-            }
-            catch (Exception)
-            {
-                symbols = _exchanges.Symbols.Order().ToArray();
-            }
+        // While the exchange is not available the symbols of the other ones are offered together with
+        // the currently selected ones, so that the selection does not get lost.
+        var symbols = await LoadSymbolsAsync(exchange) ??
+            _exchanges.Symbols.Concat(new[] { SelectedSymbol, _selectedAuxiliary }.Where(x => !string.IsNullOrEmpty(x)))
+                .Distinct().Order().ToArray();
 
-            _symbolsPerExchange[exchange] = symbols;
-        }
+        if (!IsConnecting)
+            UpdateConnectionError();
 
         if (exchange != SelectedExchange)
             return;
