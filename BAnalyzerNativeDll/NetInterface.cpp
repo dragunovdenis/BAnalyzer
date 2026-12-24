@@ -129,9 +129,10 @@ int RnnGetDepth(const RNN* net_ptr)
 bool RnnEvaluate(const RNN* net_ptr, const int size, const double* input,
 	const GetArrayCallBack get_result_callback)
 {
+	thread_local DeepLearning::LazyVector<double> output{};
+
 	return check_net(net_ptr) && execute_safe([&]()
 	{
-		thread_local DeepLearning::LazyVector<double> output{};
 		net_ptr->evaluate(size, input, output);
 		get_result_callback(static_cast<int>(output.size()), output.begin());
 	});
