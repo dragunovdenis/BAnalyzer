@@ -44,7 +44,18 @@ public class RnnTest
             "Unexpected size of the output item of the instantiated RNN");
     }
 
-    private static Random _rnd = new();
+    /// <summary>
+    /// Seed of the random data and of the trained nets; makes the outcome of the training tests reproducible.
+    /// </summary>
+    private const int Seed = 1;
+
+    private static Random _rnd;
+
+    /// <summary>
+    /// Every test gets the same random data in each run, regardless of the order of the tests.
+    /// </summary>
+    [TestInitialize]
+    public void Initialize() => _rnd = new Random(Seed);
 
     /// <summary>
     /// Returns a randomly generated collection that can serve as an input or output of the "standard" RNN.
@@ -118,7 +129,7 @@ public class RnnTest
     {
         // Arrange
         var itemSize = 5;
-        var net = new Rnn(Depth, [5, 5]);
+        using var net = new Rnn(Depth, [itemSize, itemSize], new RnnOptions([RnnActivation.Sigmoid], Seed: Seed));
         var trainingIterations = 15000;
         var batchItemCount = 10;
 
