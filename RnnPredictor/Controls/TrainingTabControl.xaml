@@ -21,6 +21,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:local="clr-namespace:RnnPredictor.Controls"
+             xmlns:utils="clr-namespace:RnnPredictor.Utils"
              mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1000" Name="Ui">
     <UserControl.Resources>
         <Style x:Key="ParameterBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource InputBoxStyle}">
@@ -40,6 +42,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,10,0">
             <Grid Width="290">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
@@ -63,71 +66,88 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <RowDefinition Height="Auto"/> <!-- 16: buttons -->
                 </Grid.RowDefinitions>
 
-                <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="Hyper-parameters" Style="{StaticResource SectionHeaderStyle}"/>
+                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="Hyper-parameters" Style="{StaticResource SectionHeaderStyle}"/>
 
                 <TextBlock Grid.Row="1" Text="Depth (candles)" Style="{StaticResource LabelStyle}"
                            ToolTip="Number of past candles the net sees to predict the next one"/>
                 <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=DepthText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="1" Grid.Column="2" Topic="{x:Static utils:HelpTopics.Depth}"/>
 
                 <TextBlock Grid.Row="2" Text="Hidden layers" Style="{StaticResource LabelStyle}"
                            ToolTip="Sizes of the recurrent hidden layers, e.g. &quot;32&quot; or &quot;32,16&quot;"/>
                 <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=HiddenLayersText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="2" Grid.Column="2" Topic="{x:Static utils:HelpTopics.HiddenLayers}"/>
 
                 <TextBlock Grid.Row="3" Text="Learning rate" Style="{StaticResource LabelStyle}"
                            ToolTip="Initial learning rate; halved when the validation loss stops improving"/>
                 <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=LearningRateText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="3" Grid.Column="2" Topic="{x:Static utils:HelpTopics.LearningRate}"/>
 
                 <TextBlock Grid.Row="4" Text="Batch size" Style="{StaticResource LabelStyle}"/>
                 <TextBox Grid.Row="4" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=BatchSizeText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="4" Grid.Column="2" Topic="{x:Static utils:HelpTopics.BatchSize}"/>
 
                 <TextBlock Grid.Row="5" Text="Max epochs" Style="{StaticResource LabelStyle}"/>
                 <TextBox Grid.Row="5" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=MaxEpochsText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="5" Grid.Column="2" Topic="{x:Static utils:HelpTopics.MaxEpochs}"/>
 
                 <TextBlock Grid.Row="6" Text="Early-stop patience" Style="{StaticResource LabelStyle}"
                            ToolTip="Number of epochs without improvement on validation after which training stops"/>
                 <TextBox Grid.Row="6" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=EarlyStopText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="6" Grid.Column="2" Topic="{x:Static utils:HelpTopics.EarlyStopPatience}"/>
 
                 <TextBlock Grid.Row="7" Text="L2 regularization" Style="{StaticResource LabelStyle}"/>
                 <TextBox Grid.Row="7" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=L2Text, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="7" Grid.Column="2" Topic="{x:Static utils:HelpTopics.L2}"/>
 
                 <TextBlock Grid.Row="8" Text="Tie threshold δ" Style="{StaticResource LabelStyle}"
                            ToolTip="Next-candle log-returns within [-δ, δ] are labeled as ties (0.5)"/>
                 <TextBox Grid.Row="8" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=TieThresholdText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="8" Grid.Column="2" Topic="{x:Static utils:HelpTopics.TieThreshold}"/>
 
                 <TextBlock Grid.Row="9" Text="Train fraction" Style="{StaticResource LabelStyle}"/>
                 <TextBox Grid.Row="9" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=TrainFractionText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="9" Grid.Column="2" Topic="{x:Static utils:HelpTopics.TrainFraction}"/>
 
                 <TextBlock Grid.Row="10" Text="Validation fraction" Style="{StaticResource LabelStyle}"
                            ToolTip="The rest (minus the embargo) is used for testing"/>
                 <TextBox Grid.Row="10" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=ValidationFractionText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="10" Grid.Column="2" Topic="{x:Static utils:HelpTopics.ValidationFraction}"/>
 
                 <TextBlock Grid.Row="11" Text="Seed" Style="{StaticResource LabelStyle}"/>
                 <TextBox Grid.Row="11" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=SeedText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="11" Grid.Column="2" Topic="{x:Static utils:HelpTopics.Seed}"/>
 
-                <TextBlock Grid.Row="12" Grid.ColumnSpan="2" Text="Optional features" Style="{StaticResource SectionHeaderStyle}"/>
-                <CheckBox Grid.Row="13" Grid.ColumnSpan="2" Margin="3" Style="{StaticResource CheckBoxStyle}"
-                          Content="Taker buy imbalance (Binance only)"
-                          IsChecked="{Binding ElementName=Ui, Path=UseTakerImbalance}"
-                          IsEnabled="{Binding ElementName=Ui, Path=IsTakerImbalanceEnabled}"/>
-                <CheckBox Grid.Row="14" Grid.ColumnSpan="2" Margin="3" Style="{StaticResource CheckBoxStyle}"
-                          Content="Hour / day of week (intraday only)"
-                          IsChecked="{Binding ElementName=Ui, Path=UseCalendar}"
-                          IsEnabled="{Binding ElementName=Ui, Path=IsCalendarEnabled}"/>
+                <TextBlock Grid.Row="12" Grid.ColumnSpan="3" Text="Optional features" Style="{StaticResource SectionHeaderStyle}"/>
+                <StackPanel Grid.Row="13" Grid.ColumnSpan="3" Orientation="Horizontal">
+                    <CheckBox Margin="3" Style="{StaticResource CheckBoxStyle}"
+                              Content="Taker buy imbalance (Binance only)"
+                              IsChecked="{Binding ElementName=Ui, Path=UseTakerImbalance}"
+                              IsEnabled="{Binding ElementName=Ui, Path=IsTakerImbalanceEnabled}"/>
+                    <local:HelpButton Topic="{x:Static utils:HelpTopics.TakerImbalance}"/>
+                </StackPanel>
+                <StackPanel Grid.Row="14" Grid.ColumnSpan="3" Orientation="Horizontal">
+                    <CheckBox Margin="3" Style="{StaticResource CheckBoxStyle}"
+                              Content="Hour / day of week (intraday only)"
+                              IsChecked="{Binding ElementName=Ui, Path=UseCalendar}"
+                              IsEnabled="{Binding ElementName=Ui, Path=IsCalendarEnabled}"/>
+                    <local:HelpButton Topic="{x:Static utils:HelpTopics.Calendar}"/>
+                </StackPanel>
 
-                <TextBlock Grid.Row="15" Grid.ColumnSpan="2" Style="{StaticResource InfoTextStyle}" FontWeight="Bold"
+                <TextBlock Grid.Row="15" Grid.ColumnSpan="3" Style="{StaticResource InfoTextStyle}" FontWeight="Bold"
                            Text="{Binding ElementName=Ui, Path=InputError}"/>
-                <StackPanel Grid.Row="16" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,5,0,0">
+                <StackPanel Grid.Row="16" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,5,0,0">
                     <Button Content="Train" Style="{StaticResource ActionButtonStyle}" Click="Train_OnClick"
                             IsEnabled="{Binding ElementName=Ui, Path=CanTrain}"
                             ToolTip="Train a new net on the cached history of the selected symbol and granularity"/>
@@ -155,7 +175,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <wpf:WpfPlot Grid.Column="0" x:Name="LossPlot" Margin="0,0,3,0"/>
+                <local:HelpButton Grid.Column="0" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.LossChart}"/>
                 <wpf:WpfPlot Grid.Column="1" x:Name="AccuracyPlot" Margin="3,0,0,0"/>
+                <local:HelpButton Grid.Column="1" VerticalAlignment="Top" Margin="6,3,3,3" Topic="{x:Static utils:HelpTopics.AccuracyChart}"/>
             </Grid>
             <TextBox Grid.Row="3" Style="{StaticResource InputBoxStyle}" IsReadOnly="True" FontFamily="Consolas"
                      TextWrapping="Wrap" MinHeight="60" MaxHeight="230" VerticalScrollBarVisibility="Auto"

@@ -21,6 +21,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:RnnPredictor.Controls"
+        xmlns:utils="clr-namespace:RnnPredictor.Utils"
         mc:Ignorable="d" WindowStyle="None" Title="RnnPredictor"
         Height="800" Width="1150" MinHeight="500" MinWidth="800" Name="Ui" Icon="\Icon.ico"
         Closing="MainWindow_OnClosing" Loaded="MainWindow_OnLoaded">
@@ -83,23 +84,28 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal"
-                                IsEnabled="{Binding ElementName=Ui, Path=Workspace.IsConnected}">
-                        <ComboBox Width="100" Style="{StaticResource SelectorStyle}" ToolTip="Exchange"
-                                  ItemsSource="{Binding ElementName=Ui, Path=Workspace.Exchanges}"
-                                  SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedExchange}"/>
-                        <ComboBox Width="130" Style="{StaticResource SelectorStyle}" ToolTip="Symbol (type to search)"
-                                  IsTextSearchEnabled="True"
-                                  ItemsSource="{Binding ElementName=Ui, Path=Workspace.Symbols}"
-                                  SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedSymbol}"/>
-                        <ComboBox Width="140" Style="{StaticResource SelectorStyle}" ToolTip="Granularity"
-                                  ItemsSource="{Binding ElementName=Ui, Path=Workspace.Granularities}"
-                                  SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedGranularity}"/>
-                        <TextBlock Text="Auxiliary coin" Style="{StaticResource LabelStyle}" Margin="15,3,3,3"/>
-                        <ComboBox Width="130" Style="{StaticResource SelectorStyle}" IsTextSearchEnabled="True"
-                                  ToolTip="Optional coin of the same exchange whose price data is fed to the net together with the data of the selected coin (e.g. BTCUSDT as context for an altcoin)"
-                                  ItemsSource="{Binding ElementName=Ui, Path=Workspace.AuxiliaryChoices}"
-                                  SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedAuxiliary}"/>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" IsEnabled="{Binding ElementName=Ui, Path=Workspace.IsConnected}">
+                            <ComboBox Width="100" Style="{StaticResource SelectorStyle}" ToolTip="Exchange"
+                                      ItemsSource="{Binding ElementName=Ui, Path=Workspace.Exchanges}"
+                                      SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedExchange}"/>
+                            <ComboBox Width="130" Style="{StaticResource SelectorStyle}" ToolTip="Symbol (type to search)"
+                                      IsTextSearchEnabled="True"
+                                      ItemsSource="{Binding ElementName=Ui, Path=Workspace.Symbols}"
+                                      SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedSymbol}"/>
+                            <ComboBox Width="140" Style="{StaticResource SelectorStyle}" ToolTip="Granularity"
+                                      ItemsSource="{Binding ElementName=Ui, Path=Workspace.Granularities}"
+                                      SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedGranularity}"/>
+                        </StackPanel>
+                        <local:HelpButton Topic="{x:Static utils:HelpTopics.Target}"/>
+                        <StackPanel Orientation="Horizontal" IsEnabled="{Binding ElementName=Ui, Path=Workspace.IsConnected}">
+                            <TextBlock Text="Auxiliary coin" Style="{StaticResource LabelStyle}" Margin="15,3,3,3"/>
+                            <ComboBox Width="130" Style="{StaticResource SelectorStyle}" IsTextSearchEnabled="True"
+                                      ToolTip="Optional coin of the same exchange whose price data is fed to the net together with the data of the selected coin (e.g. BTCUSDT as context for an altcoin)"
+                                      ItemsSource="{Binding ElementName=Ui, Path=Workspace.AuxiliaryChoices}"
+                                      SelectedItem="{Binding ElementName=Ui, Path=Workspace.SelectedAuxiliary}"/>
+                        </StackPanel>
+                        <local:HelpButton Topic="{x:Static utils:HelpTopics.AuxiliaryCoin}"/>
                     </StackPanel>
                     <TextBlock Grid.Column="1" Style="{StaticResource LabelStyle}" Margin="20,3,3,3"
                                HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"

@@ -35,6 +35,8 @@ The **Thinking** drop-down (low / medium / high) controls how much the model rea
 * **Live**: **Predict now** predicts the direction of the current candle from the closed candles before it; **Start live** does it automatically for every new candle and scores each prediction when its candle closes. The prediction card shows P(up), the predicted direction, the typical move observed in the test period at the same confidence, and the time left until the candle closes. The journal (`RnnPredictorData\Journals`) keeps all predictions of a model, and a warning appears when the live accuracy becomes significantly lower than on the test period.
 * **Models**: saved models (`RnnPredictorData\Models`) with their test metrics; **Load** makes a model active and switches to its exchange, coin and granularity.
 
+The round **?** buttons next to the hyper-parameters, metrics, charts and other elements open a short explanation: what the element means and how to choose its value or read the result.
+
 ![RnnPredictor Data](Image/RnnPredictor_data.png)
 ![RnnPredictor Training](Image/RnnPredictor_training.png)
 ![RnnPredictor Validation](Image/RnnPredictor_validation.png)

@@ -32,7 +32,7 @@ namespace RnnPredictor.Controls;
 /// <summary>
 /// A row of the metrics table.
 /// </summary>
-public sealed record MetricRow(string Metric, string Train, string Validation, string Test);
+public sealed record MetricRow(string Metric, HelpTopic Help, string Train, string Validation, string Test);
 
 /// <summary>
 /// A row of the confidence-bucket table.
@@ -315,9 +315,9 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         RedrawPlots();
     }
 
-    private static MetricRow BuildMetricRow(string name, Func<DirectionReport, string> format,
+    private static MetricRow BuildMetricRow(string name, HelpTopic help, Func<DirectionReport, string> format,
         DirectionReport train, DirectionReport validation, DirectionReport test) =>
-        new(name, format(train), format(validation), format(test));
+        new(name, help, format(train), format(validation), format(test));
 
     private static IReadOnlyList<MetricRow> BuildMetricRows(DirectionReport train, DirectionReport validation, DirectionReport test)
     {
@@ -325,21 +325,21 @@ public partial class ValidationTabControl : INotifyPropertyChanged
 
         return
         [
-            BuildMetricRow("Samples (ties)", r => $"{r.SampleCount:N0} ({r.TieCount:N0})", train, validation, test),
-            BuildMetricRow("Base rate (up)", r => ReportFormatter.Percent(r.BaseRate), train, validation, test),
-            BuildMetricRow("Accuracy [95 % CI]", r => ReportFormatter.Interval(r.Accuracy), train, validation, test),
-            BuildMetricRow("Balanced accuracy", r => ReportFormatter.Percent(r.BalancedAccuracy), train, validation, test),
-            BuildMetricRow("Majority baseline", r => ReportFormatter.Percent(r.MajorityAccuracy), train, validation, test),
-            BuildMetricRow("Persistence baseline", r => ReportFormatter.Percent(r.PersistenceAccuracy), train, validation, test),
-            BuildMetricRow("p-value vs. best baseline", r => ReportFormatter.PValue(r.PValue), train, validation, test),
-            BuildMetricRow("Log-loss", r => ReportFormatter.Number(r.LogLoss), train, validation, test),
-            BuildMetricRow("Log-loss of base rate", r => ReportFormatter.Number(r.BaselineLogLoss), train, validation, test),
-            BuildMetricRow("Log-loss skill", r => ReportFormatter.Percent(r.LogLossSkill, 2), train, validation, test),
-            BuildMetricRow("Brier skill", r => ReportFormatter.Percent(r.BrierSkill, 2), train, validation, test),
-            BuildMetricRow("AUC", r => ReportFormatter.Number(r.Auc, 3), train, validation, test),
-            BuildMetricRow("Backtest long-only *", r => $"{Return(r.Backtest.LongOnlyReturn)} ({r.Backtest.LongOnlyTrades:N0} trades)", train, validation, test),
-            BuildMetricRow("Backtest long/short *", r => $"{Return(r.Backtest.LongShortReturn)} ({r.Backtest.LongShortTrades:N0} trades)", train, validation, test),
-            BuildMetricRow("Buy and hold", r => Return(r.Backtest.BuyAndHoldReturn), train, validation, test),
+            BuildMetricRow("Samples (ties)", HelpTopics.SampleCount, r => $"{r.SampleCount:N0} ({r.TieCount:N0})", train, validation, test),
+            BuildMetricRow("Base rate (up)", HelpTopics.BaseRate, r => ReportFormatter.Percent(r.BaseRate), train, validation, test),
+            BuildMetricRow("Accuracy [95 % CI]", HelpTopics.Accuracy, r => ReportFormatter.Interval(r.Accuracy), train, validation, test),
+            BuildMetricRow("Balanced accuracy", HelpTopics.BalancedAccuracy, r => ReportFormatter.Percent(r.BalancedAccuracy), train, validation, test),
+            BuildMetricRow("Majority baseline", HelpTopics.MajorityBaseline, r => ReportFormatter.Percent(r.MajorityAccuracy), train, validation, test),
+            BuildMetricRow("Persistence baseline", HelpTopics.PersistenceBaseline, r => ReportFormatter.Percent(r.PersistenceAccuracy), train, validation, test),
+            BuildMetricRow("p-value vs. best baseline", HelpTopics.PValue, r => ReportFormatter.PValue(r.PValue), train, validation, test),
+            BuildMetricRow("Log-loss", HelpTopics.LogLoss, r => ReportFormatter.Number(r.LogLoss), train, validation, test),
+            BuildMetricRow("Log-loss of base rate", HelpTopics.BaselineLogLoss, r => ReportFormatter.Number(r.BaselineLogLoss), train, validation, test),
+            BuildMetricRow("Log-loss skill", HelpTopics.LogLossSkill, r => ReportFormatter.Percent(r.LogLossSkill, 2), train, validation, test),
+            BuildMetricRow("Brier skill", HelpTopics.BrierSkill, r => ReportFormatter.Percent(r.BrierSkill, 2), train, validation, test),
+            BuildMetricRow("AUC", HelpTopics.Auc, r => ReportFormatter.Number(r.Auc, 3), train, validation, test),
+            BuildMetricRow("Backtest long-only *", HelpTopics.BacktestLongOnly, r => $"{Return(r.Backtest.LongOnlyReturn)} ({r.Backtest.LongOnlyTrades:N0} trades)", train, validation, test),
+            BuildMetricRow("Backtest long/short *", HelpTopics.BacktestLongShort, r => $"{Return(r.Backtest.LongShortReturn)} ({r.Backtest.LongShortTrades:N0} trades)", train, validation, test),
+            BuildMetricRow("Buy and hold", HelpTopics.BuyAndHold, r => Return(r.Backtest.BuyAndHoldReturn), train, validation, test),
         ];
     }
 

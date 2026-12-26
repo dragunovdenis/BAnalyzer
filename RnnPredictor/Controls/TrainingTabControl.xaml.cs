@@ -37,6 +37,18 @@ namespace RnnPredictor.Controls;
 /// </summary>
 public partial class TrainingTabControl : INotifyPropertyChanged
 {
+    /// <summary>Maximal depth.</summary>
+    public const int MaxDepth = 10_000;
+
+    /// <summary>Maximal size of a hidden layer.</summary>
+    public const int MaxLayerSize = 4096;
+
+    /// <summary>Maximal batch size, number of epochs and early-stop patience.</summary>
+    public const int MaxCount = 100_000;
+
+    /// <summary>Maximal learning rate and L2 regularization factor.</summary>
+    public const int MaxRate = 100;
+
     private readonly List<EpochReport> _epochs = [];
     private PredictorWorkspace _workspace;
     private CancellationTokenSource _cancellation;
@@ -230,7 +242,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         try
         {
             datasetOptions = new DatasetOptions(
-                ParseInt(DepthText, "Depth", 1, 10_000),
+                ParseInt(DepthText, "Depth", 1, MaxDepth),
                 ParseDouble(TieThresholdText, "Tie threshold", 0, 1),
                 ParseDouble(TrainFractionText, "Train fraction", 0, 1),
                 ParseDouble(ValidationFractionText, "Validation fraction", 0, 1));
@@ -239,11 +251,11 @@ public partial class TrainingTabControl : INotifyPropertyChanged
             trainingOptions = _workspace.Settings.Training with
             {
                 HiddenLayers = ParseLayers(HiddenLayersText),
-                LearningRate = ParseDouble(LearningRateText, "Learning rate", 0, 100),
-                BatchSize = ParseInt(BatchSizeText, "Batch size", 1, 100_000),
-                MaxEpochs = ParseInt(MaxEpochsText, "Max epochs", 1, 100_000),
-                EarlyStopPatience = ParseInt(EarlyStopText, "Early-stop patience", 1, 100_000),
-                L2 = ParseDouble(L2Text, "L2 regularization", 0, 100),
+                LearningRate = ParseDouble(LearningRateText, "Learning rate", 0, MaxRate),
+                BatchSize = ParseInt(BatchSizeText, "Batch size", 1, MaxCount),
+                MaxEpochs = ParseInt(MaxEpochsText, "Max epochs", 1, MaxCount),
+                EarlyStopPatience = ParseInt(EarlyStopText, "Early-stop patience", 1, MaxCount),
+                L2 = ParseDouble(L2Text, "L2 regularization", 0, MaxRate),
                 Seed = ParseInt(SeedText, "Seed", int.MinValue, int.MaxValue),
             };
             trainingOptions.Validate();
@@ -283,8 +295,8 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         var parts = (text ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
         var result = parts.Select(x => int.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : -1).ToArray();
 
-        if (result.Length == 0 || result.Any(x => x < 1 || x > 4096))
-            throw new ArgumentException("Hidden layers: enter one or more sizes (1-4096) separated by commas, e.g. \"32\" or \"32,16\".");
+        if (result.Length == 0 || result.Any(x => x < 1 || x > MaxLayerSize))
+            throw new ArgumentException($"Hidden layers: enter one or more sizes (1-{MaxLayerSize}) separated by commas, e.g. \"32\" or \"32,16\".");
 
         return result;
     }

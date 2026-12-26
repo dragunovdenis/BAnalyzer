@@ -22,6 +22,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
              xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:local="clr-namespace:RnnPredictor.Controls"
+             xmlns:utils="clr-namespace:RnnPredictor.Utils"
              mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1100" Name="Ui"
              IsVisibleChanged="OnIsVisibleChanged">
     <UserControl.Resources>
@@ -74,6 +76,13 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                           ItemsSource="{Binding ElementName=Ui, Path=MetricRows}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Metric" Binding="{Binding Metric}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTemplateColumn>
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <local:HelpButton Margin="3,1" Topic="{Binding Help}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn Header="Train" Binding="{Binding Train}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Validation" Binding="{Binding Validation}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Test" Binding="{Binding Test}" ElementStyle="{StaticResource CellTextStyle}"/>
@@ -81,8 +90,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 </DataGrid>
                 <TextBlock Grid.Row="2" Style="{StaticResource InfoTextStyle}" FontSize="11" MaxWidth="600" HorizontalAlignment="Left"
                            Text="{Binding ElementName=Ui, Path=BacktestNote}"/>
-                <TextBlock Grid.Row="3" Text="Confidence buckets (test)" Style="{StaticResource SectionHeaderStyle}"
-                           ToolTip="Samples on which the model is at least as confident as the threshold: |P(up) - 0.5| ≥ threshold"/>
+                <StackPanel Grid.Row="3" Orientation="Horizontal">
+                    <TextBlock Text="Confidence buckets (test)" Style="{StaticResource SectionHeaderStyle}"
+                               ToolTip="Samples on which the model is at least as confident as the threshold: |P(up) - 0.5| ≥ threshold"/>
+                    <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.ConfidenceBuckets}"/>
+                </StackPanel>
                 <DataGrid Grid.Row="4" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
                           AutoGenerateColumns="False" HeadersVisibility="Column" VerticalAlignment="Top"
                           ColumnHeaderStyle="{StaticResource HeaderStyle}"
@@ -105,18 +117,30 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ChartCaption}"/>
+                        <DockPanel Grid.Row="0" HorizontalAlignment="Left">
+                            <local:HelpButton DockPanel.Dock="Right" Topic="{x:Static utils:HelpTopics.TestPredictions}"/>
+                            <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ChartCaption}"/>
+                        </DockPanel>
                         <ui:ExchangeChartControl Grid.Row="1" x:Name="Chart" ShowVolumePlot="False"/>
                     </Grid>
                 </TabItem>
                 <TabItem Header="Equity (test)" Style="{StaticResource TabItemStyle}">
-                    <wpf:WpfPlot x:Name="EquityPlot"/>
+                    <Grid>
+                        <wpf:WpfPlot x:Name="EquityPlot"/>
+                        <local:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Equity}"/>
+                    </Grid>
                 </TabItem>
                 <TabItem Header="Calibration (test)" Style="{StaticResource TabItemStyle}">
-                    <wpf:WpfPlot x:Name="CalibrationPlot"/>
+                    <Grid>
+                        <wpf:WpfPlot x:Name="CalibrationPlot"/>
+                        <local:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Calibration}"/>
+                    </Grid>
                 </TabItem>
                 <TabItem Header="ROC (test)" Style="{StaticResource TabItemStyle}">
-                    <wpf:WpfPlot x:Name="RocPlot"/>
+                    <Grid>
+                        <wpf:WpfPlot x:Name="RocPlot"/>
+                        <local:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Roc}"/>
+                    </Grid>
                 </TabItem>
             </TabControl>
         </Grid>

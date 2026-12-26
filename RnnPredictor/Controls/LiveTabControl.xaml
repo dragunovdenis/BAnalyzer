@@ -21,8 +21,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             xmlns:local="clr-namespace:RnnPredictor.Controls"
+             xmlns:utils="clr-namespace:RnnPredictor.Utils"
+             xmlns:converters="clr-namespace:BAnalyzer.Controls.Converters;assembly=BAnalyzerUi"
              mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1100" Name="Ui">
     <UserControl.Resources>
+        <converters:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibilityConverter"/>
         <Style x:Key="CellTextStyle" TargetType="{x:Type TextBlock}">
             <Setter Property="Margin" Value="6,2"/>
         </Style>
@@ -67,7 +71,10 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <Border BorderThickness="1" CornerRadius="4" Padding="8" Margin="3"
                             BorderBrush="{DynamicResource ForegroundColor}">
                         <StackPanel>
-                            <TextBlock Text="Prediction" Style="{StaticResource SectionHeaderStyle}" Margin="3,0,3,3"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Prediction" Style="{StaticResource SectionHeaderStyle}" Margin="3,0,3,3"/>
+                                <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Prediction}"/>
+                            </StackPanel>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=TargetText}"/>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=CountdownText}"/>
                             <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="30" FontWeight="Bold"
@@ -89,14 +96,20 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                 <TextBlock Grid.Column="2" Text="1 (up)" Style="{StaticResource TextBlockStyle}" FontSize="10"
                                            HorizontalAlignment="Right"/>
                             </Grid>
-                            <TextBlock Style="{StaticResource InfoTextStyle}" Margin="3,8,3,3"
-                                       Text="{Binding ElementName=Ui, Path=ImpliedText}"/>
+                            <DockPanel Margin="0,5,0,0" HorizontalAlignment="Left"
+                                       Visibility="{Binding ElementName=Ui, Path=ImpliedText, Converter={StaticResource EmptyStringToVisibilityConverter}}">
+                                <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.ImpliedMove}"/>
+                                <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ImpliedText}"/>
+                            </DockPanel>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ContextText}"/>
                             <TextBlock Style="{StaticResource InfoTextStyle}" FontStyle="Italic" Margin="3,8,3,3"
                                        Text="Not financial advice: next-candle direction is close to a coin flip; the numbers above are statistics of the past, not a forecast you can rely on."/>
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="Live performance" Style="{StaticResource SectionHeaderStyle}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Live performance" Style="{StaticResource SectionHeaderStyle}"/>
+                        <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.LivePerformance}"/>
+                    </StackPanel>
                     <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=LiveMetricsText}"/>
                     <TextBlock Style="{StaticResource InfoTextStyle}" FontWeight="Bold" Text="{Binding ElementName=Ui, Path=DriftText}"/>
                 </StackPanel>
@@ -112,7 +125,10 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <TextBlock Grid.Row="0" Style="{StaticResource InfoTextStyle}"
                            Text="Recent closed candles with live predictions: ▲ up / ▼ down; blue = correct, orange = wrong, gray = flat or missing candle."/>
                 <ui:ExchangeChartControl Grid.Row="1" x:Name="Chart" ShowVolumePlot="False"/>
-                <TextBlock Grid.Row="2" Text="Journal" Style="{StaticResource SectionHeaderStyle}"/>
+                <StackPanel Grid.Row="2" Orientation="Horizontal">
+                    <TextBlock Text="Journal" Style="{StaticResource SectionHeaderStyle}"/>
+                    <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Journal}"/>
+                </StackPanel>
                 <DataGrid Grid.Row="3" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
                           AutoGenerateColumns="False" HeadersVisibility="Column"
                           ColumnHeaderStyle="{StaticResource HeaderStyle}"

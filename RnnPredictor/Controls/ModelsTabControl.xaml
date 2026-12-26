@@ -20,6 +20,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:local="clr-namespace:RnnPredictor.Controls"
+             xmlns:utils="clr-namespace:RnnPredictor.Utils"
              mc:Ignorable="d" d:DesignHeight="500" d:DesignWidth="1000" Name="Ui">
     <Grid Margin="3">
         <Grid.RowDefinitions>
@@ -36,6 +38,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <Button Content="Show folder" Style="{StaticResource ActionButtonStyle}" Click="ShowFolder_OnClick"
                     ToolTip="Open the models folder in the file explorer"/>
             <Button Content="Refresh" Style="{StaticResource ActionButtonStyle}" Click="Refresh_OnClick"/>
+            <local:HelpButton Margin="10,3,3,3" Topic="{x:Static utils:HelpTopics.Models}"/>
         </StackPanel>
         <DataGrid Grid.Row="1" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
                   AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column"
