@@ -1,55 +1,159 @@
-A tool for crypto-market analysis:
-<img width="1920" height="1087" alt="image" src="https://github.com/user-attachments/assets/fbc5c8ec-daa1-42db-8c8f-276908936e68" />
+# BAnalyzer
 
-Main Menu => Tools => Asset analysis :
+[![Build and Test](https://github.com/dragunovdenis/BAnalyzer/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/dragunovdenis/BAnalyzer/actions/workflows/build-and-test.yml)
 
-<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/10b7588a-f50c-4bd5-8ee0-584af78490b8" />
+Windows tools for watching and analyzing the crypto market: live charts, a portfolio view, an AI assistant that looks up
+market data by itself, a trading simulator, and a neural network that predicts the next candle and is tested honestly.
 
-**Ollama-based AI Helper**
-Install Ollama service (https://ollama.com/download/windows), pull some models with both "tools" and "thinking" capabilities (e.g., "qwen3", "nemotron",...) and enjoy a possibility to use an **AI Helper** feature to analyze the crypto-market and build statistically backed up predictions on the future behavior of crypto assets. **Main Menu** -> **Tools** -> **AI Helper**. Use shortcut names of the coins you want to analyze in your request and AI agent will automatically fetch the data necessary for the analysis from "Binance" service. 
+Prices come from the public data of **Binance** and **Bybit**. You need no exchange account and no API key, and nothing here can
+place a real order.
 
-![AI Helper Menu](Image/AI_helper_menu.png)
-![AI Helper Request](Image/AI_helper_prompt.png)
-![AI Helper Response](Image/AI_helper_response.png)
+![Four synchronized live charts](Image/BAnalyzer_charts.png)
 
-The **Thinking** drop-down (low / medium / high) controls how much the model reasons before answering.
+## What is inside
 
-**Voice input**: if the Ollama server also has a model with "audio" capability (e.g., "lfm3-audio"), the first one is selected in the **Voice model** drop-down (choose "(none)" there to switch voice input off), and the **Microphone** drop-down lets you pick the recording device: the one you used last time, or the Windows default recording device at first. The drop-downs are hidden if there are no audio models or no microphones. A microphone button then appears next to **Send**: hold it (or hold the space bar while it is focused) and speak, then release it; a level indicator shows that the microphone picks up your voice. The recording is transcribed by the audio model and the text is placed into the input box for you to review before sending. Recordings are limited to 60 seconds. If recording fails, check that microphone access is allowed for desktop apps in Windows privacy settings. Where the models are loaded (GPU/CPU) and when they are unloaded is left up to the Ollama server. The collapsible **Ollama server** panel at the bottom of the window shows which models are loaded and how much GPU/CPU memory each of them uses.
+| Tool | What it is for | Where to find it |
+|---|---|---|
+| [Live charts](#live-charts) | Watch four coins side by side, with order books and indicators | `BAnalyzer.exe`, main window |
+| [Asset analysis](#asset-analysis) | See the value and profit of your holdings, now and over time | **Tools → Asset analysis** |
+| [AI Helper](#ai-helper) | Ask questions about the market in plain language, by text or voice | **Tools → AI helper** |
+| [Trade Simulator](#trade-simulator) | Practise buying and selling at live prices without real money | **Tools → Trade Simulator** |
+| [Cache Manager](#cache-manager) | Download price history and keep it on disk | **Tools → Cache Manager** |
+| [RnnPredictor](#rnnpredictor) | Train a neural network to predict the direction of the next candle | `RnnPredictor.exe` |
+| [RnnSearch](#rnnsearch) | Search for better network settings from the command line | `RnnSearch.exe` |
 
-**Disclaimer**: **AI Helper** is a statistics-based analysis tool, you are welcome to plan your investment activities based on its predictions but be aware of a risk that they may never come true.
+New here? Go to [Getting started](#getting-started).
 
-**Trade Simulator**
-**Main Menu** -> **Tools** -> **Trade Sim** opens a window where you can practise spot trading of USDT-quoted coins at live Binance or Bybit prices without risking real money.
-* Choose the exchange and the coin (e.g., "BTCUSDT"); the current price is refreshed every second.
-* Enter the amount either in the coin or in USDT. The field you are typing in (highlighted with a thicker border) keeps its value, and the other field is recalculated from the current price. The **Available** links fill in your whole balance.
-* **Buy** and **Sell** are market orders at the latest price, which is re-fetched when you click. The trade is rejected if the price has moved by more than 0.5 % since the quote you saw, or if you don't have enough USDT (buy) or coins (sell). The buttons are disabled while the displayed price is more than 5 seconds old.
-* A fee (0.1 % by default, adjustable in the account panel) is taken from the asset you receive.
-* Use **Deposit** / **Withdraw** to change your USDT balance. The account panel shows all your holdings and their current value in USDT; click a holding to switch to its market. The history panel lists the trades of the selected coin.
-* The account (balances, fee and trade history) is saved to `trade-sim.xml` next to `settings.xml` after every change, so you continue where you left off. **Reset…** clears the account after confirmation.
+## Live charts
 
-**RnnPredictor**
-`RnnPredictor.exe` (built next to `BAnalyzer.exe`) is a separate application that trains a recurrent neural network to predict the **direction of the next candle** (up or down) of a USDT-quoted coin on Binance or Bybit, measures honestly how good the prediction is, and applies the network to the live market. Choose the exchange, the coin and the candle size (granularity) at the top of the window, optionally an **auxiliary coin** of the same exchange (e.g. BTCUSDT as context for an altcoin) whose price and volume data is fed to the network together with the data of the selected coin, then follow the tabs from left to right:
-* **Data**: choose how much history to use (the last N candles or since a date), see how many training samples it gives, and press **Download / Update**. Only the missing candles are downloaded, and the history is kept in `RnnPredictorData\Cache` next to the executable (a regular cache folder that the Cache Manager of BAnalyzer can open).
-* **Training**: set the depth (how many past candles the network sees), the hidden layers and the other hyper-parameters, and press **Train**. The history is split chronologically into training, validation and test periods; the learning curves are updated after each epoch, and **Stop** keeps the best network found so far. Save the model with an optional note.
-* **Search**: looks for better hyper-parameters. Enter the ranges to try and press **Start**: many networks are trained and compared on several periods of the history, new candidates near the best ones are tried, and finally the winner and the current settings are compared on the newest part of the history, which the search has not seen. The verdict often is *no reliable difference*. The model of the winner is saved, and **Copy to Training tab** takes over the hyper-parameters. A stopped search can be continued later. The command-line program `RnnSearch.exe` does the same without the user interface; run it without arguments to see the options.
-* **Validation**: the model's accuracy, log-loss and AUC on the three periods side by side with naive baselines (always predicting the more frequent direction, or repeating the last candle's direction) and a p-value that tells whether the model is better than them. The last column repeats the test metrics with the confidence corrected every month by the recent outcomes. Also a calibration diagram, a ROC curve, accuracy by confidence, an informational backtest and a chart of the test predictions (blue = correct, orange = wrong).
-* **Live**: **Predict now** predicts the direction of the current candle from the closed candles before it; **Start live** does it automatically for every new candle and scores each prediction when its candle closes. The prediction card shows P(up), P(up) corrected for the recent over- or underconfidence of the model, the predicted direction, the typical move observed in the test period at the same confidence, and the time left until the candle closes. The journal (`RnnPredictorData\Journals`) keeps all predictions of a model, and a warning appears when the live accuracy becomes significantly lower than on the test period.
-* **Models**: saved models (`RnnPredictorData\Models`) with their test metrics; **Load** makes a model active and switches to its exchange, coin and granularity.
+The main window shows four charts, each with its own exchange, coin and candle size (from one minute to one month). Prices are
+refreshed every second.
 
-The round **?** buttons next to the hyper-parameters, metrics, charts and other elements open a short explanation: what the element means and how to choose its value or read the result.
+* Drag a chart to go back in time; hover over a candle to see its prices and volume.
+* Turn on **Edit → Synchronize intervals** to move all the charts together and see the same moment on each of them.
+* Highlight spikes or sudden changes in price and volume.
+* Open the **Orders** tab to see the current order book.
+* Switch between dark and light mode in the **View** menu.
 
-![RnnPredictor Data](Image/RnnPredictor_data.png)
-![RnnPredictor Training](Image/RnnPredictor_training.png)
-![RnnPredictor Validation](Image/RnnPredictor_validation.png)
-![RnnPredictor Live](Image/RnnPredictor_live.png)
+| Indicators | Order book |
+|---|---|
+| ![Chart with highlighted spikes](Image/BAnalyzer_indicators.png) | ![Order book](Image/BAnalyzer_orders.png) |
 
-Note that the next-candle direction of liquid coins is close to a coin flip: a model that is right 51–53 % of the time is typical, and the Validation tab often says that a model is *not distinguishable from the naive baselines*. See `docs/rnn-predictor-design.md` for the details of the features, the training and the evaluation.
+[More about the charts](docs/guide/charts.md)
 
-**Disclaimer**: RnnPredictor is a statistical experiment, not investment advice.
+## Asset analysis
 
+Enter the coins you hold and what you paid for them. The window shows the value and profit of each coin, and a candlestick chart
+of the total value or profit of the coins you tick. The entries stay on your computer.
 
+![Value of a sample portfolio](Image/BAnalyzer_asset_analysis.png)
 
+[More about asset analysis](docs/guide/asset-analysis.md)
 
+## AI Helper
 
+Ask, for example, *"Give me a technical analysis on BTC"*. The assistant fetches the candles, order books and 24-hour statistics it
+needs from Binance, and explains its answer. The language model runs on your own [Ollama](https://ollama.com) server, on this
+computer or another one.
 
+* Choose the model and how much it should think before answering.
+* Read its reasoning and see which market data it used.
+* Ask by voice if you have a speech model.
+* Copy an answer or save it as text.
 
+![Answer of the AI Helper](Image/AI_helper_response.png)
+
+[How to set up and use the AI Helper](docs/guide/ai-helper.md)
+
+## Trade Simulator
+
+Practise spot trading with pretend money at live prices. Deposit any amount of USDT, buy and sell coins with a realistic fee, and
+follow your balance and trade history. Everything is saved, so you can continue later.
+
+![Trade Simulator](Image/BAnalyzer_trade_simulator.png)
+
+[More about the Trade Simulator](docs/guide/trade-simulator.md)
+
+## Cache Manager
+
+Download the complete price history of the coins you choose, see what you have, and save it to a folder.
+
+![Cache Manager](Image/BAnalyzer_cache_manager.png)
+
+[More about the Cache Manager](docs/guide/cache-manager.md)
+
+## RnnPredictor
+
+A separate application that trains a recurrent neural network (RNN) to answer one question: **will the current candle close higher or
+lower than the previous one?** It takes you from the data to live predictions, one tab after the other:
+
+| Tab | What you do there |
+|---|---|
+| **Data** | Download the history of a coin |
+| **Training** | Train a network and watch it learn |
+| **Search** | Let the program look for better settings |
+| **Validation** | See whether the network is really better than simple guessing |
+| **Live** | Predict the current candle and keep score |
+| **Models** | Save networks and load them again |
+
+You don't have to be an expert: the round **?** buttons explain every setting and every number.
+
+![Validation of a network](Image/RnnPredictor_validation.png)
+
+| Search for better settings | Live predictions |
+|---|---|
+| ![Search tab](Image/RnnPredictor_search.png) | ![Live tab](Image/RnnPredictor_live.png) |
+
+> [!NOTE]
+> The direction of the next candle is close to a coin flip. A network that is right 51–53 % of the time is typical, and often it is
+> no better than guessing. The program tells you so instead of hiding it.
+
+[Step-by-step guide to RnnPredictor](docs/guide/rnn-predictor.md)
+
+## RnnSearch
+
+The search of RnnPredictor as a command-line program, for long runs. It can be stopped with Ctrl+C and continued later, and
+RnnPredictor shows its results.
+
+```powershell
+.\RnnSearch.exe --symbol SOLUSDT --aux BTCUSDT --granularity 1h
+```
+
+[Options and examples](docs/guide/rnn-search.md)
+
+## Getting started
+
+There is no installer; build the programs from the source code.
+
+**You need**
+
+* 64-bit Windows 10 (version 2004) or later, and a processor with AVX2 (most of those made since 2013)
+* Visual Studio 2026 with the workloads **.NET desktop development** (with .NET 10) and **Desktop development with C++**
+* an internet connection for the market data
+
+**Steps**
+
+1. Clone the repository and open `BAnalyzer.sln` in Visual Studio.
+2. Select the configuration **Release** and the platform **x64**, then build the solution. The packages are downloaded automatically.
+3. Start `BAnalyzer.exe` or `RnnPredictor.exe` from the folder `x64\Release`.
+
+[Building from the command line, tests and project structure](docs/guide/building.md)
+
+## Documentation
+
+**User guide:** [Charts](docs/guide/charts.md) · [Asset analysis](docs/guide/asset-analysis.md) ·
+[AI Helper](docs/guide/ai-helper.md) · [Trade Simulator](docs/guide/trade-simulator.md) ·
+[Cache Manager](docs/guide/cache-manager.md) · [RnnPredictor](docs/guide/rnn-predictor.md) · [RnnSearch](docs/guide/rnn-search.md)
+
+**For developers:** [Building and project structure](docs/guide/building.md) ·
+[Design of RnnPredictor](docs/rnn-predictor-design.md) ·
+[Design and results of the hyper-parameter search](docs/rnn-hyperparameter-search-design.md)
+
+## Disclaimer
+
+These tools are for analysis and learning, not investment advice. The answers of the AI Helper and the predictions of RnnPredictor
+are based on statistics and may be wrong. You trade at your own risk.
+
+## License
+
+[MIT](LICENSE)
