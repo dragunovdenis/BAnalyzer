@@ -639,7 +639,7 @@ public partial class LiveTabControl : INotifyPropertyChanged
         }
 
         Chart.SetAnnotations(annotations);
-        Chart.UpdatePlots(new ChartData(candles, [], [], 0, span.TotalDays * VisibleChartCandles));
+        Chart.UpdatePlots(new ChartData(candles, [], [], 0, span.TotalDays * VisibleChartCandles) { EndsWithNewest = true });
     }
 
     #endregion

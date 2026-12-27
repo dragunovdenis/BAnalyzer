@@ -441,15 +441,8 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
         if (_chartData == null)
             return notRegularizedTimeFrameEnd;
 
-        var result = notRegularizedTimeFrameEnd;
-
-        if (result < _chartData.MinStickTime + _chartData.TimeFrameDurationOad)
-            result = _chartData.MinStickTime + _chartData.TimeFrameDurationOad;
-
-        if (result >= _chartData.MaxStickTime)
-            result = _chartData.MaxStickTimeIsNow ? double.PositiveInfinity : _chartData.MaxStickTime;
-
-        return result;
+        return TimeFrameLimits.LimitEnd(notRegularizedTimeFrameEnd, _chartData.TimeFrameDurationOad,
+            _chartData.MinStickTime, _chartData.MaxStickTime, _chartData.EndsWithNewest || _chartData.MaxStickTimeIsNow);
     }
 
     /// <summary>

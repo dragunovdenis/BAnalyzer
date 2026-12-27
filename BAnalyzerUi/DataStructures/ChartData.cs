@@ -68,6 +68,13 @@ public class ChartData
     public bool MaxStickTimeIsNow { get; }
 
     /// <summary>
+    /// Set to "true" if the data always reaches up to the newest candle-stick its owner has, however old that is.
+    /// A chart that shows the end of such data follows the candle-sticks added later. Leave it "false" if only
+    /// a part of the history around the visible time frame is loaded.
+    /// </summary>
+    public bool EndsWithNewest { get; init; }
+
+    /// <summary>
     /// Converter.
     /// </summary>
     public static IList<double> ToTradeVolumes(IList<KLine> candleStickData) =>

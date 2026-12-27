@@ -376,7 +376,8 @@ public partial class DataTabControl : INotifyPropertyChanged
     private void ShowOnChart(KLine[] candles, TimeGranularity granularity)
     {
         HasChartData = candles is { Length: > 0 };
-        Chart.UpdatePlots(HasChartData ? new ChartData(candles, [], [], 0, granularity.Span.TotalDays * VisibleChartCandles) : null);
+        Chart.UpdatePlots(HasChartData ?
+            new ChartData(candles, [], [], 0, granularity.Span.TotalDays * VisibleChartCandles) { EndsWithNewest = true } : null);
     }
 
     private string _summaryText;

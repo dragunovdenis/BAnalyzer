@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="..\RnnSearch\Arguments.cs" Link="RnnSearch\Arguments.cs" />
+    <Compile Include="..\BAnalyzerUi\Utils\TimeFrameLimits.cs" Link="BAnalyzerUi\TimeFrameLimits.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -415,7 +415,8 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         ChartCaption = $"Last {test.Count - first:N0} test predictions: ▲ up / ▼ down; blue = correct, orange = wrong, " +
                        "gray = flat candle. Hover a candle for details; drag to scroll.";
         Chart.SetAnnotations(annotations);
-        Chart.UpdatePlots(shown.Length > 0 ? new ChartData(shown, [], [], 0, info.Granularity.Span.TotalDays * VisibleChartCandles) : null);
+        Chart.UpdatePlots(shown.Length > 0 ? new ChartData(shown, [], [], 0, info.Granularity.Span.TotalDays * VisibleChartCandles)
+            { EndsWithNewest = true } : null);
     }
 
     #endregion
