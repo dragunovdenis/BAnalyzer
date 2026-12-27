@@ -88,6 +88,14 @@ public sealed record LivePrediction
     /// <summary>Predicted probability that the candle closes higher than the previous one.</summary>
     [DataMember] public double PUp { get; init; }
 
+    /// <summary>
+    /// <see cref="PUp"/> with the confidence corrected by the recent outcomes ("null" if no correction was available).
+    /// </summary>
+    [DataMember] public double? CorrectedPUp { get; init; }
+
+    /// <summary>Slope of the correction (see <see cref="ConfidenceCorrection"/>) or "null".</summary>
+    [DataMember] public double? CorrectionSlope { get; init; }
+
     /// <summary>Close price of the last candle known at the time of the prediction.</summary>
     [DataMember] public double CloseAtPrediction { get; init; }
 
@@ -284,14 +292,29 @@ public sealed class PredictionJournal
     /// <summary>
     /// Evaluation of the resolved predictions with defined labels ("null" if there are none).
     /// </summary>
-    public DirectionReport GetLiveReport()
+    public DirectionReport GetLiveReport() => Evaluate(Resolved, x => x.PUp);
+
+    /// <summary>
+    /// Evaluations of the raw and of the corrected probabilities of the same resolved predictions, namely of those having
+    /// a corrected probability and a defined label ("null" if there are none).
+    /// </summary>
+    public (DirectionReport Raw, DirectionReport Corrected) GetCorrectionReports()
     {
-        var resolved = Resolved.Where(x => !double.IsNaN(x.Label)).ToArray();
+        var resolved = Resolved.Where(x => x.Prediction.CorrectedPUp.HasValue).ToArray();
+        return (Evaluate(resolved, x => x.PUp), Evaluate(resolved, x => x.CorrectedPUp.GetValueOrDefault()));
+    }
+
+    /// <summary>
+    /// Evaluates the given probabilities of the given predictions ("null" if none of them has a defined label).
+    /// </summary>
+    private static DirectionReport Evaluate(IEnumerable<ResolvedPrediction> predictions, Func<LivePrediction, double> getPUp)
+    {
+        var resolved = predictions.Where(x => !double.IsNaN(x.Label)).ToArray();
 
         if (resolved.Length == 0)
             return null;
 
-        return DirectionEvaluator.Evaluate(resolved.Select(x => x.Prediction.PUp).ToArray(), resolved.Select(x => x.Label).ToArray(),
+        return DirectionEvaluator.Evaluate(resolved.Select(x => getPUp(x.Prediction)).ToArray(), resolved.Select(x => x.Label).ToArray(),
             resolved.Select(x => x.ActualReturn).ToArray(), resolved.Select(x => x.Prediction.LastReturn).ToArray());
     }
 

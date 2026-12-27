@@ -24,9 +24,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
              xmlns:local="clr-namespace:RnnPredictor.Controls"
              xmlns:utils="clr-namespace:RnnPredictor.Utils"
+             xmlns:converters="clr-namespace:BAnalyzer.Controls.Converters;assembly=BAnalyzerUi"
              mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1100" Name="Ui"
              IsVisibleChanged="OnIsVisibleChanged">
     <UserControl.Resources>
+        <converters:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibilityConverter"/>
         <Style x:Key="CellTextStyle" TargetType="{x:Type TextBlock}">
             <Setter Property="Margin" Value="6,2"/>
         </Style>
@@ -57,7 +59,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
         <Grid Grid.Row="2" Margin="0,5,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" MaxWidth="620"/>
+                <ColumnDefinition Width="Auto" MaxWidth="780"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
@@ -86,10 +88,19 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         <DataGridTextColumn Header="Train" Binding="{Binding Train}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Validation" Binding="{Binding Validation}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Test" Binding="{Binding Test}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Test, corrected" Binding="{Binding Corrected}" ElementStyle="{StaticResource CellTextStyle}"/>
                     </DataGrid.Columns>
                 </DataGrid>
-                <TextBlock Grid.Row="2" Style="{StaticResource InfoTextStyle}" FontSize="11" MaxWidth="600" HorizontalAlignment="Left"
-                           Text="{Binding ElementName=Ui, Path=BacktestNote}"/>
+                <StackPanel Grid.Row="2">
+                    <DockPanel HorizontalAlignment="Left"
+                               Visibility="{Binding ElementName=Ui, Path=CorrectionNote, Converter={StaticResource EmptyStringToVisibilityConverter}}">
+                        <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.CorrectedProbability}"/>
+                        <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="11" MaxWidth="600"
+                                   Text="{Binding ElementName=Ui, Path=CorrectionNote}"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="11" MaxWidth="600" HorizontalAlignment="Left"
+                               Text="{Binding ElementName=Ui, Path=BacktestNote}"/>
+                </StackPanel>
                 <StackPanel Grid.Row="3" Orientation="Horizontal">
                     <TextBlock Text="Confidence buckets (test)" Style="{StaticResource SectionHeaderStyle}"
                                ToolTip="Samples on which the model is at least as confident as the threshold: |P(up) - 0.5| ≥ threshold"/>

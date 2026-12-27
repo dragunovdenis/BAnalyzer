@@ -32,7 +32,7 @@ namespace RnnPredictor.Controls;
 /// <summary>
 /// A row of the metrics table.
 /// </summary>
-public sealed record MetricRow(string Metric, HelpTopic Help, string Train, string Validation, string Test);
+public sealed record MetricRow(string Metric, HelpTopic Help, string Train, string Validation, string Test, string Corrected);
 
 /// <summary>
 /// A row of the confidence-bucket table.
@@ -54,7 +54,8 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     private PredictorWorkspace _workspace;
     private bool _isStale = true;
     private int _version;
-    private (ActiveModel Model, RangeEvaluation Train, RangeEvaluation Validation, RangeEvaluation Test) _last;
+    private (ActiveModel Model, RangeEvaluation Train, RangeEvaluation Validation, RangeEvaluation Test,
+        CorrectedEvaluation Corrected) _last;
 
     /// <summary>
     /// Constructor.
@@ -155,6 +156,15 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         private set => SetField(ref _bucketRows, value);
     }
 
+    private string _correctionNote;
+
+    /// <summary>Description of the confidence correction.</summary>
+    public string CorrectionNote
+    {
+        get => _correctionNote;
+        private set => SetField(ref _correctionNote, value);
+    }
+
     private string _backtestNote;
 
     /// <summary>Explanation of the backtest rows.</summary>
@@ -216,6 +226,7 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         StatusText = status;
         MetricRows = [];
         BucketRows = [];
+        CorrectionNote = "";
         BacktestNote = "";
         ChartCaption = "";
         Chart.SetAnnotations([]);
@@ -250,7 +261,7 @@ public partial class ValidationTabControl : INotifyPropertyChanged
             var model = active.Model;
             var info = model.Info;
 
-            var (train, validation, test) = await Task.Run(() =>
+            var (train, validation, test, corrected) = await Task.Run(() =>
             {
                 var target = PredictionTarget.FromModel(info) ??
                              throw new InvalidOperationException($"Unsupported exchange \"{info.Exchange}\".");
@@ -263,14 +274,16 @@ public partial class ValidationTabControl : INotifyPropertyChanged
                     return ModelEvaluator.Evaluate(model, candles, segment.Begin, segment.End, auxiliaryCandles);
                 }
 
-                return (EvaluateSegment(info.Train), EvaluateSegment(info.Validation), EvaluateSegment(info.Test));
+                var validationResult = EvaluateSegment(info.Validation);
+                var testResult = EvaluateSegment(info.Test);
+                return (EvaluateSegment(info.Train), validationResult, testResult, CorrectedEvaluation.Create(validationResult, testResult));
             });
 
             if (version != _version)
                 return;
 
-            _last = (active, train, validation, test);
-            Show(info, train, validation, test);
+            _last = (active, train, validation, test, corrected);
+            Show(info, train, validation, test, corrected);
         }
         catch (Exception exception)
         {
@@ -287,7 +300,8 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     /// <summary>
     /// Displays the given evaluation results.
     /// </summary>
-    private void Show(PredictorModelInfo info, RangeEvaluation train, RangeEvaluation validation, RangeEvaluation test)
+    private void Show(PredictorModelInfo info, RangeEvaluation train, RangeEvaluation validation, RangeEvaluation test,
+        CorrectedEvaluation corrected)
     {
         UpdateModelText();
 
@@ -304,42 +318,57 @@ public partial class ValidationTabControl : INotifyPropertyChanged
             : "";
 
         StatusText = $"Test {info.Test.Begin:yyyy-MM-dd} – {info.Test.End:yyyy-MM-dd} UTC: {ReportFormatter.Verdict(test.Report)}{mismatch}";
-        MetricRows = BuildMetricRows(train.Report, validation.Report, test.Report);
+        MetricRows = BuildMetricRows(train.Report, validation.Report, test.Report, corrected?.Report);
         BucketRows = test.Report.ConfidenceBuckets.Select(ToBucketRow).ToArray();
+        CorrectionNote = DescribeCorrection(info, corrected);
         var backtest = test.Report.Backtest;
         BacktestNote = $"* Informational backtest on closed candles: long when P(up) > {ReportFormatter.Percent(backtest.Threshold, 0)}, " +
                        $"short (long/short only) when P(up) < {ReportFormatter.Percent(1 - backtest.Threshold, 0)}, " +
                        $"{ReportFormatter.Percent(backtest.Fee, 2)} fee per side. Not investment advice.";
 
-        ShowChart(info, test);
+        ShowChart(info, test, corrected);
         RedrawPlots();
     }
 
-    private static MetricRow BuildMetricRow(string name, HelpTopic help, Func<DirectionReport, string> format,
-        DirectionReport train, DirectionReport validation, DirectionReport test) =>
-        new(name, help, format(train), format(validation), format(test));
+    private static string DescribeCorrection(PredictorModelInfo info, CorrectedEvaluation corrected)
+    {
+        if (corrected == null)
+            return "Test, corrected: not available, because " + (ConfidenceCorrection.IsAvailable(info.Granularity)
+                ? $"the validation and test periods have too few candles (at least {ConfidenceCorrection.MinSampleCount:N0} are needed before the corrected ones)."
+                : "a year has too few candles of this length to judge the confidence.");
 
-    private static IReadOnlyList<MetricRow> BuildMetricRows(DirectionReport train, DirectionReport validation, DirectionReport test)
+        var min = corrected.Corrections.Min(x => x.Slope);
+        var max = corrected.Corrections.Max(x => x.Slope);
+        return "Test, corrected: the confidence is rescaled every month using only the outcomes known by then. " +
+               $"Factor {ReportFormatter.Number(min, 2)} – {ReportFormatter.Number(max, 2)} (below 1: the model is too confident).";
+    }
+
+    private static MetricRow BuildMetricRow(string name, HelpTopic help, Func<DirectionReport, string> format,
+        DirectionReport train, DirectionReport validation, DirectionReport test, DirectionReport corrected) =>
+        new(name, help, format(train), format(validation), format(test), corrected == null ? "–" : format(corrected));
+
+    private static IReadOnlyList<MetricRow> BuildMetricRows(DirectionReport train, DirectionReport validation, DirectionReport test,
+        DirectionReport corrected)
     {
         static string Return(double logReturn) => ReportFormatter.Percent(Math.Exp(logReturn) - 1, 2);
 
         return
         [
-            BuildMetricRow("Samples (ties)", HelpTopics.SampleCount, r => $"{r.SampleCount:N0} ({r.TieCount:N0})", train, validation, test),
-            BuildMetricRow("Base rate (up)", HelpTopics.BaseRate, r => ReportFormatter.Percent(r.BaseRate), train, validation, test),
-            BuildMetricRow("Accuracy [95 % CI]", HelpTopics.Accuracy, r => ReportFormatter.Interval(r.Accuracy), train, validation, test),
-            BuildMetricRow("Balanced accuracy", HelpTopics.BalancedAccuracy, r => ReportFormatter.Percent(r.BalancedAccuracy), train, validation, test),
-            BuildMetricRow("Majority baseline", HelpTopics.MajorityBaseline, r => ReportFormatter.Percent(r.MajorityAccuracy), train, validation, test),
-            BuildMetricRow("Persistence baseline", HelpTopics.PersistenceBaseline, r => ReportFormatter.Percent(r.PersistenceAccuracy), train, validation, test),
-            BuildMetricRow("p-value vs. best baseline", HelpTopics.PValue, r => ReportFormatter.PValue(r.PValue), train, validation, test),
-            BuildMetricRow("Log-loss", HelpTopics.LogLoss, r => ReportFormatter.Number(r.LogLoss), train, validation, test),
-            BuildMetricRow("Log-loss of base rate", HelpTopics.BaselineLogLoss, r => ReportFormatter.Number(r.BaselineLogLoss), train, validation, test),
-            BuildMetricRow("Log-loss skill", HelpTopics.LogLossSkill, r => ReportFormatter.Percent(r.LogLossSkill, 2), train, validation, test),
-            BuildMetricRow("Brier skill", HelpTopics.BrierSkill, r => ReportFormatter.Percent(r.BrierSkill, 2), train, validation, test),
-            BuildMetricRow("AUC", HelpTopics.Auc, r => ReportFormatter.Number(r.Auc, 3), train, validation, test),
-            BuildMetricRow("Backtest long-only *", HelpTopics.BacktestLongOnly, r => $"{Return(r.Backtest.LongOnlyReturn)} ({r.Backtest.LongOnlyTrades:N0} trades)", train, validation, test),
-            BuildMetricRow("Backtest long/short *", HelpTopics.BacktestLongShort, r => $"{Return(r.Backtest.LongShortReturn)} ({r.Backtest.LongShortTrades:N0} trades)", train, validation, test),
-            BuildMetricRow("Buy and hold", HelpTopics.BuyAndHold, r => Return(r.Backtest.BuyAndHoldReturn), train, validation, test),
+            BuildMetricRow("Samples (ties)", HelpTopics.SampleCount, r => $"{r.SampleCount:N0} ({r.TieCount:N0})", train, validation, test, corrected),
+            BuildMetricRow("Base rate (up)", HelpTopics.BaseRate, r => ReportFormatter.Percent(r.BaseRate), train, validation, test, corrected),
+            BuildMetricRow("Accuracy [95 % CI]", HelpTopics.Accuracy, r => ReportFormatter.Interval(r.Accuracy), train, validation, test, corrected),
+            BuildMetricRow("Balanced accuracy", HelpTopics.BalancedAccuracy, r => ReportFormatter.Percent(r.BalancedAccuracy), train, validation, test, corrected),
+            BuildMetricRow("Majority baseline", HelpTopics.MajorityBaseline, r => ReportFormatter.Percent(r.MajorityAccuracy), train, validation, test, corrected),
+            BuildMetricRow("Persistence baseline", HelpTopics.PersistenceBaseline, r => ReportFormatter.Percent(r.PersistenceAccuracy), train, validation, test, corrected),
+            BuildMetricRow("p-value vs. best baseline", HelpTopics.PValue, r => ReportFormatter.PValue(r.PValue), train, validation, test, corrected),
+            BuildMetricRow("Log-loss", HelpTopics.LogLoss, r => ReportFormatter.Number(r.LogLoss), train, validation, test, corrected),
+            BuildMetricRow("Log-loss of base rate", HelpTopics.BaselineLogLoss, r => ReportFormatter.Number(r.BaselineLogLoss), train, validation, test, corrected),
+            BuildMetricRow("Log-loss skill", HelpTopics.LogLossSkill, r => ReportFormatter.Percent(r.LogLossSkill, 2), train, validation, test, corrected),
+            BuildMetricRow("Brier skill", HelpTopics.BrierSkill, r => ReportFormatter.Percent(r.BrierSkill, 2), train, validation, test, corrected),
+            BuildMetricRow("AUC", HelpTopics.Auc, r => ReportFormatter.Number(r.Auc, 3), train, validation, test, corrected),
+            BuildMetricRow("Backtest long-only *", HelpTopics.BacktestLongOnly, r => $"{Return(r.Backtest.LongOnlyReturn)} ({r.Backtest.LongOnlyTrades:N0} trades)", train, validation, test, corrected),
+            BuildMetricRow("Backtest long/short *", HelpTopics.BacktestLongShort, r => $"{Return(r.Backtest.LongShortReturn)} ({r.Backtest.LongShortTrades:N0} trades)", train, validation, test, corrected),
+            BuildMetricRow("Buy and hold", HelpTopics.BuyAndHold, r => Return(r.Backtest.BuyAndHoldReturn), train, validation, test, corrected),
         ];
     }
 
@@ -356,7 +385,7 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     /// <summary>
     /// Shows the last test predictions on the candle chart.
     /// </summary>
-    private void ShowChart(PredictorModelInfo info, RangeEvaluation test)
+    private void ShowChart(PredictorModelInfo info, RangeEvaluation test, CorrectedEvaluation corrected)
     {
         var first = Math.Max(0, test.Count - MaxChartPredictions);
         var candles = test.Candles;
@@ -376,7 +405,8 @@ public partial class ValidationTabControl : INotifyPropertyChanged
             };
 
             annotations.Add(ChartAnnotation.ForCandle(candle, up, outcome,
-                $"Predicted {(up ? "up" : "down")}, P(up) = {ReportFormatter.Percent(test.PUp[i])}: {outcomeText}"));
+                $"Predicted {(up ? "up" : "down")}, P(up) = {ReportFormatter.Percent(test.PUp[i])}" +
+                (corrected == null ? "" : $", corrected {ReportFormatter.Percent(corrected.PUp[i])}") + $": {outcomeText}"));
         }
 
         var shown = candles.Skip(test.TargetIndices[first]).Take(test.TargetIndices[^1] - test.TargetIndices[first] + 1)
@@ -399,7 +429,7 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     {
         var test = _last.Test is { Count: > 0 } ? _last.Test : null;
         DrawEquity(test);
-        DrawCalibration(test);
+        DrawCalibration(test, test == null ? null : _last.Corrected);
         DrawRoc(test);
     }
 
@@ -429,7 +459,7 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         EquityPlot.Refresh();
     }
 
-    private void DrawCalibration(RangeEvaluation test)
+    private void DrawCalibration(RangeEvaluation test, CorrectedEvaluation corrected)
     {
         var plot = PlotUtils.Prepare(CalibrationPlot, "Reliability: observed frequency of \"up\" vs. predicted P(up)",
             "Predicted P(up)", "Observed frequency of up");
@@ -437,17 +467,28 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         if (test != null)
         {
             var bins = test.Report.Calibration.Where(x => x.Count > 0).ToArray();
-            var min = Math.Min(bins.Min(x => x.MeanPredicted), bins.Min(x => x.Observed));
-            var max = Math.Max(bins.Max(x => x.MeanPredicted), bins.Max(x => x.Observed));
+            var correctedBins = corrected?.Report.Calibration.Where(x => x.Count > 0).ToArray() ?? [];
+            var values = bins.Concat(correctedBins).SelectMany(x => new[] { x.MeanPredicted, x.Observed }).ToArray();
+            var (min, max) = (values.Min(), values.Max());
             var diagonal = plot.Add.Line(min, min, max, max);
             diagonal.Color = ScottPlotPalette.ForegroundColor.WithAlpha(0.6);
             diagonal.LinePattern = LinePattern.Dashed;
             diagonal.LegendText = "Perfect calibration";
 
-            var points = plot.Add.Scatter(bins.Select(x => x.MeanPredicted).ToArray(), bins.Select(x => x.Observed).ToArray(), Colors.DodgerBlue);
-            points.MarkerSize = 8;
-            points.LineWidth = 0;
-            points.LegendText = $"Bins of width 0.1 ({string.Join(", ", bins.Select(x => x.Count.ToString("N0")))} samples)";
+            void AddPoints(CalibrationBin[] shownBins, Color color, MarkerShape shape, string name)
+            {
+                var points = plot.Add.Scatter(shownBins.Select(x => x.MeanPredicted).ToArray(), shownBins.Select(x => x.Observed).ToArray(), color);
+                points.MarkerSize = 8;
+                points.MarkerShape = shape;
+                points.LineWidth = 0;
+                points.LegendText = $"{name}, bins of width 0.1 ({string.Join(", ", shownBins.Select(x => x.Count.ToString("N0")))} samples)";
+            }
+
+            AddPoints(bins, Colors.DodgerBlue, MarkerShape.FilledCircle, "Raw");
+
+            if (correctedBins.Length > 0)
+                AddPoints(correctedBins, Colors.Orange, MarkerShape.FilledDiamond, "Corrected");
+
             plot.ShowLegend(Alignment.UpperLeft);
             plot.Axes.AutoScale();
         }

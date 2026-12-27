@@ -429,7 +429,8 @@ public static class HelpTopics
             "• On the diagonal: the probabilities are right.\n" +
             "• Flatter than the diagonal: the model is too confident.\n" +
             "• Steeper than the diagonal: it is too cautious.\n" +
-            "Groups with few samples (see the legend) can be far off by chance."));
+            "Groups with few samples (see the legend) can be far off by chance.\n" +
+            "Blue shows the raw probabilities, orange the corrected ones: they should be closer to the diagonal."));
 
     /// <summary>ROC chart.</summary>
     public static HelpTopic Roc { get; } = new("ROC curve (test)",
@@ -438,6 +439,27 @@ public static class HelpTopics
         new HelpSection(Read,
             "The further the curve bends above the diagonal, the better the model tells the candles apart. On the diagonal it is " +
             "guessing. The area under the curve is the AUC."));
+
+    #endregion
+
+    #region Live and Validation tabs: confidence correction
+
+    /// <summary>Corrected probability.</summary>
+    public static HelpTopic CorrectedProbability { get; } = new("Corrected probability",
+        "Models are often too confident on candles newer than their training: when they say 60 %, the price may rise in only 54 % of the cases. " +
+        "The correction measures this on the recent predictions and moves P(up) towards 50 % accordingly (or away from it, if the model is too " +
+        "cautious). It never changes the predicted direction, so the accuracy stays the same.",
+        new HelpSection("How it is computed", Text(
+            $"The confidence is multiplied by one factor, which is refitted every {ConfidenceCorrection.RefitInterval.TotalDays:0} days to the outcomes of the last 12 months. ") + Text(
+            $"The training period is not used, and at most the last {ConfidenceCorrection.MaxSampleCount:#,0} candles count. ") +
+            "On the Validation tab every month of the test period is corrected with the outcomes known at its beginning, as it would have been live."),
+        new HelpSection(Read,
+            "Use the corrected value to judge how likely the direction is. If it is always close to 50 %, the recent predictions of the model " +
+            "were hardly better than a guess, however confident the raw value looks. For the same reason the backtest of the corrected probabilities " +
+            "often makes few trades or none."),
+        new HelpSection("Not available", Text(
+            $"At least {ConfidenceCorrection.MinSampleCount:#,0} predicted candles after the training period are needed in a year, so candles longer than {Math.Floor((ConfidenceCorrection.Window / ConfidenceCorrection.MinSampleCount).TotalHours):0} hours have no correction. ") +
+            "It is also missing if the history could not be downloaded, and for predictions made before this function existed."));
 
     #endregion
 
@@ -450,7 +472,7 @@ public static class HelpTopics
         "change while the candle is forming.",
         new HelpSection(Read,
             "The further P(up) is from 50 %, the more confident the model is. 51 % is practically \"don't know\". " +
-            "How far such confidence can be trusted is shown by the confidence buckets on the Validation tab."));
+            "How far such confidence can be trusted is shown by the corrected probability below it and by the confidence buckets on the Validation tab."));
 
     /// <summary>Typical move.</summary>
     public static HelpTopic ImpliedMove { get; } = new("Typical move",
@@ -467,7 +489,7 @@ public static class HelpTopics
         "Accuracy, log-loss and Brier score mean the same as on the Validation tab; pending predictions are still waiting for their candle to close.",
         new HelpSection(Read,
             "Compare the live accuracy with the one of the test period. The range in brackets is wide at first and shrinks as predictions are added.\n" +
-            "For the log-loss and the Brier score lower is better."),
+            "For the log-loss and the Brier score lower is better. The corrected probabilities are compared with the raw ones on the same predictions."),
         new HelpSection("Drift warning", Text(
             $"Appears when at least {PredictionJournal.MinDriftTrials} non-flat predictions have been scored and the whole range of the live accuracy is below the test accuracy. ") +
             "The market has probably changed since the training: train a new model on recent data."));
@@ -479,6 +501,7 @@ public static class HelpTopics
             "• Candle: when the predicted candle opened.\n" +
             "• Predicted: when the prediction was made.\n" +
             "• P(up) and Side: the predicted probability and direction.\n" +
+            "• Corrected: P(up) with the confidence corrected by recent outcomes.\n" +
             "• Previous close: the price the move is measured from.\n" +
             "• Actual move: the change from the previous close to the close of the candle.\n" +
             "• Outcome: correct, wrong, flat (within the tie threshold), pending (not closed yet) or not scored (the candle is missing or too old)."));

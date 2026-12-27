@@ -81,9 +81,14 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                        Text="{Binding ElementName=Ui, Path=DirectionText}"/>
                             <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="16"
                                        Text="{Binding ElementName=Ui, Path=ProbabilityText}"/>
+                            <DockPanel HorizontalAlignment="Left"
+                                       Visibility="{Binding ElementName=Ui, Path=CorrectedText, Converter={StaticResource EmptyStringToVisibilityConverter}}">
+                                <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.CorrectedProbability}"/>
+                                <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="16" Text="{Binding ElementName=Ui, Path=CorrectedText}"/>
+                            </DockPanel>
                             <ProgressBar Style="{StaticResource ProgressStyle}" Height="14"
                                          Value="{Binding ElementName=Ui, Path=PUpValue, Mode=OneWay}"
-                                         ToolTip="Predicted probability that the candle closes higher than the previous one"/>
+                                         ToolTip="Predicted (raw) probability that the candle closes higher than the previous one"/>
                             <Grid Margin="3,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -137,6 +142,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         <DataGridTextColumn Header="Candle (local)" Binding="{Binding Candle}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Predicted" Binding="{Binding Made}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="P(up)" Binding="{Binding PUp}" ElementStyle="{StaticResource CellTextStyle}"/>
+                        <DataGridTextColumn Header="Corrected" Binding="{Binding Corrected}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Side" Binding="{Binding Side}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Previous close" Binding="{Binding PreviousClose}" ElementStyle="{StaticResource CellTextStyle}"/>
                         <DataGridTextColumn Header="Actual move" Binding="{Binding Actual}" ElementStyle="{StaticResource CellTextStyle}"/>

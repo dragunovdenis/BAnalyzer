@@ -94,6 +94,8 @@ public sealed class LivePredictor : IAsyncDisposable
     private Task _loop;
     private Task _stopTask = Task.CompletedTask;
     private DateTime _nextUpdateUtc = DateTime.MinValue;
+    private ConfidenceCorrection _correction;
+    private DateTime _nextCorrectionUtc = DateTime.MinValue;
     private bool _disposed;
 
     /// <summary>
@@ -183,6 +185,7 @@ public sealed class LivePredictor : IAsyncDisposable
                 return failed;
             }
 
+            await UpdateCorrectionAsync(now, cancellationToken).ConfigureAwait(false);
             var resolved = Resolve(candles, expirationTime, now);
             var (prediction, isNew, message) = Predict(candles, auxiliaryCandles, now);
 
@@ -201,6 +204,44 @@ public sealed class LivePredictor : IAsyncDisposable
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Fits the confidence correction to the recent outcomes if it is time to do so. The outcomes are obtained by applying
+    /// the model to the history that follows its training period. If the history can't be brought up to date, the
+    /// previous correction (if any) stays and the next update tries again: predictions do not depend on it.
+    /// </summary>
+    private async Task UpdateCorrectionAsync(DateTime now, CancellationToken cancellationToken)
+    {
+        var info = _model.Info;
+
+        if (now < _nextCorrectionUtc || info.Validation == null || !ConfidenceCorrection.IsAvailable(info.Granularity))
+            return;
+
+        var span = info.Granularity.Span;
+        var firstTarget = (now - ConfidenceCorrection.Window).Max(now - span * ConfidenceCorrection.MaxSampleCount)
+            .Max(info.Validation.Begin);
+
+        if ((now - firstTarget) / span >= ConfidenceCorrection.MinSampleCount)
+        {
+            var from = firstTarget - span * (info.RequiredCandles + 1);
+            var (candles, success) = await _source.GetClosedCandlesAsync(from, now, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<KLine> auxiliaryCandles = null;
+
+            if (success && _auxiliarySource != null)
+                (auxiliaryCandles, success) = await _auxiliarySource.GetClosedCandlesAsync(from, now, cancellationToken)
+                    .ConfigureAwait(false);
+
+            if (!success)
+                return;
+
+            // The first part of the update may have completed synchronously on the thread of the caller.
+            _correction = await Task.Run(() => ConfidenceCorrection.FitBefore(now,
+                ModelEvaluator.Evaluate(_model, candles, firstTarget, now, auxiliaryCandles)), cancellationToken).ConfigureAwait(false);
+        }
+
+        // Enough outcomes may accumulate soon if the candles are short.
+        _nextCorrectionUtc = now + (_correction == null ? TimeSpan.FromDays(1) : ConfidenceCorrection.RefitInterval);
     }
 
     /// <summary>
@@ -275,6 +316,8 @@ public sealed class LivePredictor : IAsyncDisposable
             ForCandleOpenUtc = target,
             MadeUtc = now,
             PUp = pUp.Value,
+            CorrectedPUp = _correction?.Apply(pUp.Value),
+            CorrectionSlope = _correction?.Slope,
             CloseAtPrediction = last.ClosePrice,
             LastReturn = Math.Log(last.ClosePrice / candles[^2].ClosePrice),
             Implied = ImpliedMove.FromBuckets(_model.Info.TestReport?.ConfidenceBuckets, pUp.Value),

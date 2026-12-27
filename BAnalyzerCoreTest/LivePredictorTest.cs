@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Xml.Linq;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 
@@ -37,15 +38,19 @@ public class LivePredictorTest
     {
         public bool Fail { get; set; }
 
-        public DateTime LastFrom { get; private set; }
+        /// <summary>Requests of older candles fail.</summary>
+        public DateTime FailBefore { get; set; }
+
+        /// <summary>Begins of the requested ranges.</summary>
+        public List<DateTime> Requests { get; } = [];
 
         public Task<(IReadOnlyList<KLine> Candles, bool Success)> GetClosedCandlesAsync(DateTime from, DateTime now,
             CancellationToken cancellationToken)
         {
             exchange.Now = now;
-            LastFrom = from;
+            Requests.Add(from);
             IReadOnlyList<KLine> candles = exchange.Expected(from).Where(x => x.CloseTime < now).ToArray();
-            return Task.FromResult((candles, !Fail));
+            return Task.FromResult((candles, !Fail && from >= FailBefore));
         }
     }
 
@@ -181,7 +186,7 @@ public class LivePredictorTest
         Assert.AreEqual(first.Prediction, second.Resolved[0].Prediction);
         Assert.IsTrue(double.IsNaN(second.Resolved[0].Label));
         Assert.IsNull(second.Resolved[0].Correct);
-        Assert.AreEqual(time.UtcNow.AddHours(-200), source.LastFrom, "Expired predictions must not extend the history");
+        Assert.AreEqual(time.UtcNow.AddHours(-200), source.Requests[1], "Expired predictions must not extend the history");
         Assert.IsNull(journal.GetLiveReport());
         Assert.HasCount(1, CreateJournal(model).Pending);
     }
@@ -251,6 +256,107 @@ public class LivePredictorTest
         var auxiliaryClosed = auxiliaryExchange.Expected(Listing.AddHours(-500)).Where(x => x.CloseTime < start).ToList();
         Assert.AreEqual(model.PredictNext(closed, auxiliaryClosed).Value, second.Prediction.PUp, 1e-12);
         Assert.Throws<ArgumentException>(() => new LivePredictor(model, new FakeCandleSource(targetExchange), journal, time));
+    }
+
+    [TestMethod]
+    public async Task ConfidenceIsCorrectedByTheOutcomesAfterTheTrainingPeriod()
+    {
+        // Arrange: more than enough outcomes since the beginning of the validation period.
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var start = new DateTime(2026, 7, 1, 0, 30, 0, DateTimeKind.Utc);
+        var exchange = new FakeKLineExchange(Listing, start);
+        var time = new ManualTimeProvider(start);
+        var source = new FakeCandleSource(exchange);
+        var journal = CreateJournal(model);
+        await using var predictor = new LivePredictor(model, source, journal, time);
+
+        // Act
+        var first = (await predictor.UpdateAsync(CancellationToken.None)).Prediction;
+
+        // Assert
+        var closed = exchange.Expected(Listing).Where(x => x.CloseTime < start).ToArray();
+        var outcomes = ModelEvaluator.Evaluate(model, closed, model.Info.Validation.Begin, start);
+        var expected = ConfidenceCorrection.FitBefore(start, outcomes);
+        Assert.IsGreaterThan(ConfidenceCorrection.MinSampleCount, expected.SampleCount);
+        Assert.AreEqual(model.PredictNext(closed).Value, first.PUp, 1e-12);
+        Assert.AreEqual(expected.Slope, first.CorrectionSlope.Value, 1e-9);
+        Assert.AreEqual(expected.Apply(first.PUp), first.CorrectedPUp.Value, 1e-9);
+        Assert.HasCount(2, source.Requests);
+        Assert.AreEqual(model.Info.Validation.Begin - TimeSpan.FromHours(model.Info.RequiredCandles + 1), source.Requests[1]);
+
+        // Act: the same correction is used until the next refit.
+        time.UtcNow = start.AddHours(1);
+        var second = (await predictor.UpdateAsync(CancellationToken.None)).Prediction;
+        var requestCount = source.Requests.Count;
+        time.UtcNow = start + ConfidenceCorrection.RefitInterval;
+        var third = (await predictor.UpdateAsync(CancellationToken.None)).Prediction;
+
+        // Assert
+        Assert.AreEqual(3, requestCount);
+        Assert.AreEqual(first.CorrectionSlope, second.CorrectionSlope);
+        Assert.HasCount(5, source.Requests);
+        Assert.IsNotNull(third.CorrectedPUp);
+
+        var (raw, corrected) = journal.GetCorrectionReports();
+        Assert.AreEqual(2, raw.SampleCount);
+        Assert.AreEqual(raw.Accuracy, corrected.Accuracy);
+        Assert.AreEqual((DirectionEvaluator.CrossEntropy(first.CorrectedPUp.Value, 1) + DirectionEvaluator.CrossEntropy(second.CorrectedPUp.Value, 1)) / 2,
+            corrected.LogLoss, 1e-12);
+        Assert.AreEqual(journal.Resolved[0], CreateJournal(model).Resolved[0]);
+    }
+
+    [TestMethod]
+    public async Task PredictionsAreMadeWithoutCorrectionIfItsHistoryIsNotAvailable()
+    {
+        // Arrange
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var start = new DateTime(2026, 7, 1, 0, 30, 0, DateTimeKind.Utc);
+        var time = new ManualTimeProvider(start);
+        var source = new FakeCandleSource(new FakeKLineExchange(Listing, start)) { FailBefore = start.AddHours(-1_000) };
+        await using var predictor = new LivePredictor(model, source, CreateJournal(model), time);
+
+        // Act
+        var first = await predictor.UpdateAsync(CancellationToken.None);
+        source.FailBefore = DateTime.MinValue;
+        time.UtcNow = start.AddHours(1);
+        var second = await predictor.UpdateAsync(CancellationToken.None);
+
+        // Assert
+        Assert.IsTrue(first.IsNew);
+        Assert.IsNull(first.Prediction.CorrectedPUp);
+        Assert.IsNull(first.Prediction.CorrectionSlope);
+        Assert.IsNotNull(second.Prediction.CorrectedPUp, "The correction has to be tried again");
+    }
+
+    [TestMethod]
+    public void JournalWithoutCorrectedProbabilitiesCanBeRead()
+    {
+        // Arrange: a journal in the format used before the correction was introduced.
+        var modelId = Guid.NewGuid();
+        var path = PredictionJournal.GetFilePath(_folder, modelId);
+        var journal = PredictionJournal.Load(path, modelId);
+
+        for (var i = 0; i < 2; i++)
+            journal.Add(new LivePrediction { ModelId = modelId, ForCandleOpenUtc = Listing.AddHours(i), PUp = 0.6, CorrectedPUp = 0.55, CorrectionSlope = 0.5 });
+
+        journal.Resolve(journal.Pending[0], 0.01, 1, Listing);
+        journal.Save();
+        var document = XDocument.Load(path);
+        var added = document.Descendants().Where(x => x.Name.LocalName is "CorrectedPUp" or "CorrectionSlope").ToArray();
+        added.Remove();
+        document.Save(path);
+
+        // Act
+        var reloaded = PredictionJournal.Load(path, modelId);
+
+        // Assert
+        Assert.HasCount(4, added);
+        Assert.AreEqual(0.6, reloaded.Pending[0].PUp);
+        Assert.IsNull(reloaded.Pending[0].CorrectedPUp);
+        Assert.AreEqual(1, reloaded.GetLiveReport().SampleCount);
+        Assert.AreEqual((null, null), reloaded.GetCorrectionReports());
     }
 
     [TestMethod]

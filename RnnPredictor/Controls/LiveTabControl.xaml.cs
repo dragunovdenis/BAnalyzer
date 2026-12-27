@@ -33,7 +33,7 @@ namespace RnnPredictor.Controls;
 /// <summary>
 /// A row of the journal table.
 /// </summary>
-public sealed record JournalRow(string Candle, string Made, string PUp, string Side, string PreviousClose, string Actual, string Outcome);
+public sealed record JournalRow(string Candle, string Made, string PUp, string Corrected, string Side, string PreviousClose, string Actual, string Outcome);
 
 /// <summary>
 /// Live tab: predictions of the active model on the latest candles and their scoring.
@@ -192,6 +192,11 @@ public partial class LiveTabControl : INotifyPropertyChanged
 
     /// <summary>Predicted probability of "up".</summary>
     public string ProbabilityText { get => _probabilityText; private set => SetField(ref _probabilityText, value); }
+
+    private string _correctedText;
+
+    /// <summary>Probability of "up" with the corrected confidence.</summary>
+    public string CorrectedText { get => _correctedText; private set => SetField(ref _correctedText, value); }
 
     private double _pUpValue = 0.5;
 
@@ -485,6 +490,7 @@ public partial class LiveTabControl : INotifyPropertyChanged
             CountdownText = "";
             DirectionText = "–";
             ProbabilityText = "";
+            CorrectedText = "";
             PUpValue = 0.5;
             ImpliedText = "";
             ContextText = info == null ? "" : DescribeModelQuality(info);
@@ -497,6 +503,9 @@ public partial class LiveTabControl : INotifyPropertyChanged
                      $"predicted at {prediction.MadeUtc.ToLocalTime():HH:mm:ss} from the closed candles before it.";
         DirectionText = prediction.PredictsUp ? "▲ UP" : "▼ DOWN";
         ProbabilityText = $"P(up) = {ReportFormatter.Percent(prediction.PUp)}";
+        CorrectedText = prediction.CorrectedPUp is { } corrected
+            ? $"Corrected P(up) = {ReportFormatter.Percent(corrected)}"
+            : "Corrected P(up): not available";
         PUpValue = prediction.PUp;
         ImpliedText = DescribeImpliedMove(prediction);
         ContextText = DescribeModelQuality(info);
@@ -562,6 +571,10 @@ public partial class LiveTabControl : INotifyPropertyChanged
               $"log-loss {ReportFormatter.Number(live.LogLoss)} (base rate {ReportFormatter.Number(live.BaselineLogLoss)}), " +
               $"Brier {ReportFormatter.Number(live.Brier)}.";
 
+        if (_journal.GetCorrectionReports() is { Raw: { } raw, Corrected: { } corrected })
+            LiveMetricsText += $"\nCorrected probabilities ({corrected.SampleCount:N0} scored): log-loss {ReportFormatter.Number(corrected.LogLoss)} " +
+                               $"vs. {ReportFormatter.Number(raw.LogLoss)} raw, Brier {ReportFormatter.Number(corrected.Brier)} vs. {ReportFormatter.Number(raw.Brier)} raw.";
+
         DriftText = PredictionJournal.IsDrifting(live, info.TestReport)
             ? "⚠ Drift: the live accuracy is significantly below the test accuracy; the model may no longer fit the market."
             : live != null && live.Accuracy.Trials < PredictionJournal.MinDriftTrials
@@ -574,6 +587,7 @@ public partial class LiveTabControl : INotifyPropertyChanged
     private static (DateTime Key, JournalRow Row) ToRow(LivePrediction prediction) =>
         (prediction.ForCandleOpenUtc, new JournalRow(prediction.ForCandleOpenUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
             prediction.MadeUtc.ToLocalTime().ToString("MM-dd HH:mm:ss"), ReportFormatter.Percent(prediction.PUp),
+            prediction.CorrectedPUp is { } corrected ? ReportFormatter.Percent(corrected) : "–",
             prediction.PredictsUp ? "▲ up" : "▼ down", ReportFormatter.Price(prediction.CloseAtPrediction), "", "pending"));
 
     private static (DateTime Key, JournalRow Row) ToRow(ResolvedPrediction resolved)
@@ -620,7 +634,8 @@ public partial class LiveTabControl : INotifyPropertyChanged
             var up = resolved.Prediction.PredictsUp;
             var outcome = resolved.Correct switch { true => AnnotationOutcome.Hit, false => AnnotationOutcome.Miss, null => AnnotationOutcome.Tie };
             annotations.Add(ChartAnnotation.ForCandle(candle, up, outcome,
-                $"Predicted {(up ? "up" : "down")}, P(up) = {ReportFormatter.Percent(resolved.Prediction.PUp)}"));
+                $"Predicted {(up ? "up" : "down")}, P(up) = {ReportFormatter.Percent(resolved.Prediction.PUp)}" +
+                (resolved.Prediction.CorrectedPUp is { } corrected ? $", corrected {ReportFormatter.Percent(corrected)}" : "")));
         }
 
         Chart.SetAnnotations(annotations);

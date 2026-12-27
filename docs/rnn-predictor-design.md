@@ -490,6 +490,21 @@ no position sizing.
 
 Train / validation / test accuracy and log-loss side by side.
 
+#### 5.6.6 Confidence correction (`ConfidenceCorrection`)
+
+Models are too confident on candles newer than their training
+([search design](rnn-hyperparameter-search-design.md), §2.5). `ConfidenceCorrection` multiplies the log-odds by one
+factor, `P' = sigmoid(slope · logit(P))`, so 50 % stays 50 % and the predicted direction (hence the accuracy) never
+changes.
+
+* **Fit:** the slope with the minimal log-loss on the outcomes of the last 365 days (ties count as half), at most the
+  last 50 000 candles, limited to [0.01, 2]. Fewer than 2 000 outcomes → no correction (candles longer than 4 hours
+  never have enough). The training period is never used: there every model looks well calibrated.
+* **Validation:** `CorrectedEvaluation.Create(validation, test)` corrects the test period as it would have been done
+  live: refitted every 30 days, only to outcomes known by then. Candles before the first possible fit keep the raw value.
+  If there are too few outcomes, the next attempt follows after 30 days (live: after one day), which matters only for short histories.
+* **Live:** see §5.7.
+
 ### 5.7 `LivePredictor` and `PredictionJournal`
 
 ```csharp
@@ -510,8 +525,8 @@ public sealed class LivePredictor : IAsyncDisposable
 
 public sealed record LiveUpdate(LivePrediction Prediction, bool IsNew, IReadOnlyList<ResolvedPrediction> Resolved,
     IReadOnlyList<KLine> Candles, string Message, DateTime TimeUtc);
-[DataContract] public sealed record LivePrediction { ModelId, ForCandleOpenUtc, MadeUtc, PUp, CloseAtPrediction,
-    LastReturn, ImpliedMove Implied }
+[DataContract] public sealed record LivePrediction { ModelId, ForCandleOpenUtc, MadeUtc, PUp,
+    double? CorrectedPUp, double? CorrectionSlope, CloseAtPrediction, LastReturn, ImpliedMove Implied }
 [DataContract] public sealed record ResolvedPrediction { LivePrediction Prediction, ActualReturn, Label, ResolvedUtc;
     bool? Correct /* null for ties, missing candles and expired predictions */ }
 ```
@@ -522,6 +537,12 @@ public sealed record LiveUpdate(LivePrediction Prediction, bool IsNew, IReadOnly
   an undefined label) → predict the candle following the last **closed** candle with
   `PredictorModel.PredictNext`, unless it is already in the journal (each candle is predicted exactly
   once) or it has closed already (the exchange has not published the latest candle yet).
+* Confidence correction (§5.6.6): on the first update and then every 30 days (daily while there are too few outcomes) the
+  predictor applies the model to the history since the beginning of its validation period and refits the slope. If that
+  history can't be brought up to date, predictions are made with the previous correction or without one, and the next
+  update tries again. `CorrectedPUp` and `CorrectionSlope` are stored in the journal; they are "null" in older journals.
+  `GetCorrectionReports()` compares raw and corrected probabilities on the same resolved predictions. The implied move
+  is still looked up by the raw `P(up)`, because the buckets are built from raw probabilities.
 * Pending predictions older than `MaxResolveLookbackCandles` (5 000) candles have expired: they are resolved with
   an undefined label and do not affect the live metrics.
 * Live loop: a `PeriodicTimer` (5 s, on the injected `TimeProvider`) runs an update when the predicted
@@ -651,18 +672,20 @@ download; if the cache differs from the training data, a note is shown):
 
 * Metrics table for train / validation / test, side by side with baselines (§5.6.1), Wilson CIs and
   p-value; a one-line verdict, e.g. "Not distinguishable from the best naive baseline (50.5 %), p = 0.31".
-* Reliability diagram, confidence-bucket table, ROC curve (`DirectionEvaluator.RocCurve`).
+* Column "Test, corrected": the same metrics for the corrected probabilities (§5.6.6), with the range of the fitted slopes
+  below the table (or the reason why there is no correction). Buckets, equity and ROC use the raw probabilities.
+* Reliability diagram (raw and corrected), confidence-bucket table, ROC curve (`DirectionEvaluator.RocCurve`).
 * Chart of the last 500 test predictions with hit/miss markers and the informational backtest equity
   curves.
 
 ### 7.4 Live tab
 
 * **Prediction card:** the predicted (currently forming) candle's open/close time and countdown,
-  `P(up)` as a gauge, predicted side, implied move and price band from §5.6.3, and the model's test
+  `P(up)` as a gauge, corrected `P(up)`, predicted side, implied move and price band from §5.6.3, and the model's test
   accuracy and verdict for context. Always shows "Not financial advice".
 * **Predict now** (one-shot) and **Start/Stop live**.
-* Journal grid (newest first): candle, time of the prediction, `P(up)`, predicted side, previous close,
-  actual move, outcome; running live metrics with CI and the drift flag.
+* Journal grid (newest first): candle, time of the prediction, raw and corrected `P(up)`, predicted side, previous close,
+  actual move, outcome; running live metrics with CI, raw vs. corrected log-loss and Brier score, and the drift flag.
 * Chart of the last 200 closed candles with markers of the scored live predictions.
 
 ### 7.5 Models tab
@@ -712,6 +735,7 @@ symbol and granularity.
 | Features | hand-computed values for each feature; invalid / zero-price / unclosed candles invalidate the right windows |
 | Dataset | **window ↔ label alignment** (the most likely bug), tie labelling, embargo sizes, normaliser fitted on train only, chronological order |
 | Metrics | accuracy / Wilson CI / binomial p / log-loss / Brier / AUC / buckets on small hand-made inputs |
+| Confidence correction | recovers a known slope; never flips the direction; uses only known outcomes of the last year; the test period is corrected without look-ahead; live refit, retry after a failed download, journals without the new fields |
 | Trainer | learns a synthetic predictable series (e.g. strictly alternating up/down) to > 95 % accuracy; identical loss curves for the same seed; cancellation returns the best snapshot |
 | Model store | save → list → load round trip; precision mismatch refused; corrupted file handled |
 | Live | with a manual `TimeProvider` and a fake `ICandleSource`: predicts once per new closed candle, never on a forming candle, resolves correctly (also missing candles), gaps prevent predictions, journal round trip, drift flag, implied-move bucket choice, live loop start/stop |
