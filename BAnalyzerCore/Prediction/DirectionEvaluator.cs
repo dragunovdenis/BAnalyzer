@@ -373,7 +373,7 @@ public static class DirectionEvaluator
         if (positiveCount == 0 || negativeCount == 0)
             return double.NaN;
 
-        return (positiveRankSum - positiveCount * (positiveCount + 1) / 2.0) / ((double)positiveCount * negativeCount);
+        return (positiveRankSum - positiveCount * (positiveCount + 1.0) / 2) / ((double)positiveCount * negativeCount);
     }
 
     /// <summary>

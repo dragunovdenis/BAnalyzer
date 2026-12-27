@@ -125,6 +125,18 @@ public class DirectionEvaluatorTest
     }
 
     [TestMethod]
+    public void AucIsCorrectForManySamples()
+    {
+        // Arrange: the square of the number of positives does not fit into an integer.
+        const int count = 200_000;
+        var scores = Enumerable.Range(0, count).Select(i => (double)i).ToArray();
+
+        // Act / Assert
+        Assert.AreEqual(1.0, DirectionEvaluator.Auc(scores, scores.Select(x => x >= count / 2).ToArray()), 1e-9);
+        Assert.AreEqual(0.5, DirectionEvaluator.Auc(scores, scores.Select(x => x % 2 == 0).ToArray()), 1e-4);
+    }
+
+    [TestMethod]
     public void RocCurveIsConsistentWithAuc()
     {
         // Arrange (rounded scores produce ties)
