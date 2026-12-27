@@ -20,6 +20,7 @@ using BAnalyzer.DataStructures;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
+using BAnalyzerCore.Prediction.Search;
 using RnnPredictor.DataStructures;
 using RnnPredictor.Utils;
 
@@ -68,6 +69,9 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     /// <summary>Model store.</summary>
     public PredictorModelStore Models { get; }
 
+    /// <summary>Store of the hyper-parameter searches.</summary>
+    public SearchStore Searches { get; }
+
     /// <summary>
     /// Constructor.
     /// </summary>
@@ -80,6 +84,7 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         Settings = RnnPredictorSettings.Load(SettingsFilePath);
         History = new HistoryStore(Path.Combine(dataFolder, "Cache"));
         Models = new PredictorModelStore(ModelsFolder);
+        Searches = new SearchStore(Path.Combine(dataFolder, "Searches"));
         _selectedExchange = Settings.Exchange;
         _selectedSymbol = Settings.Symbol;
         _selectedAuxiliary = Settings.AuxiliarySymbol;
@@ -541,6 +546,15 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     public void NotifyDatasetSettingsChanged() => DatasetSettingsChanged?.Invoke(this, EventArgs.Empty);
 
     #endregion
+
+    private bool _isComputing;
+
+    /// <summary>"True" while a training or a hyper-parameter search is running (only one of them can run at a time).</summary>
+    public bool IsComputing
+    {
+        get => _isComputing;
+        set => SetField(ref _isComputing, value);
+    }
 
     #region Models
 

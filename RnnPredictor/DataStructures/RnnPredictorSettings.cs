@@ -20,9 +20,20 @@ using System.Runtime.Serialization;
 using System.Xml;
 using BAnalyzer.DataStructures;
 using BAnalyzerCore.Prediction;
+using BAnalyzerCore.Prediction.Search;
 using BAnalyzerCore.Utils;
 
 namespace RnnPredictor.DataStructures;
+
+/// <summary>
+/// How thorough a hyper-parameter search is.
+/// </summary>
+public enum SearchEffort
+{
+    Quick,
+    Normal,
+    Thorough,
+}
 
 /// <summary>
 /// Persistent settings of the application.
@@ -72,6 +83,18 @@ public sealed class RnnPredictorSettings
     /// <summary>Training hyper-parameters.</summary>
     [DataMember] public TrainingOptions Training { get; set; }
 
+    /// <summary>Space of the hyper-parameter search (without the feature sets, which depend on the coin).</summary>
+    [DataMember] public SearchSpace SearchSpace { get; set; }
+
+    /// <summary>Optional features the hyper-parameter search switches on and off.</summary>
+    [DataMember] public FeatureSet SearchFeatures { get; set; }
+
+    /// <summary>How thorough the hyper-parameter search is.</summary>
+    [DataMember] public SearchEffort SearchEffort { get; set; }
+
+    /// <summary>Number of parallel trainings of the hyper-parameter search.</summary>
+    [DataMember] public int SearchThreads { get; set; }
+
     /// <summary>Width of the main window.</summary>
     [DataMember] public double WindowWidth { get; set; }
 
@@ -102,12 +125,16 @@ public sealed class RnnPredictorSettings
         UseSinceDate = false;
         HistoryCandles = 200_000;
         SinceDate = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        Depth = 48;
+        Depth = PredictionConstants.DefaultDepth;
         TieThreshold = 0;
         TrainFraction = 0.7;
         ValidationFraction = 0.15;
         FeatureSet = FeatureSet.Core;
         Training = new TrainingOptions();
+        SearchSpace = new SearchSpace();
+        SearchFeatures = FeatureSet.TakerImbalance | FeatureSet.Calendar;
+        SearchEffort = SearchEffort.Normal;
+        SearchThreads = Math.Max(1, Environment.ProcessorCount / 2);
         WindowWidth = 1150;
         WindowHeight = 800;
         WindowMaximized = false;
@@ -158,6 +185,25 @@ public sealed class RnnPredictorSettings
         {
             Training = defaults.Training;
         }
+
+        try
+        {
+            if (SearchSpace?.Depth == null || SearchSpace.LayerSize == null || SearchSpace.LearningRate == null ||
+                SearchSpace.BatchSizes == null || SearchSpace.L2 == null)
+                throw new ArgumentException("Incomplete search space");
+
+            SearchSpace.Validate();
+        }
+        catch (ArgumentException)
+        {
+            SearchSpace = defaults.SearchSpace;
+        }
+
+        if (!Enum.IsDefined(SearchEffort))
+            SearchEffort = defaults.SearchEffort;
+
+        if (SearchThreads < 1 || SearchThreads > Environment.ProcessorCount)
+            SearchThreads = defaults.SearchThreads;
 
         if (!(WindowWidth > 200) || !(WindowHeight > 200))
             (WindowWidth, WindowHeight) = (defaults.WindowWidth, defaults.WindowHeight);

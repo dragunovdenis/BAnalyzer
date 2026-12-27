@@ -34,7 +34,8 @@ RnnPredictor is a standalone desktop application in the BAnalyzer solution that:
   the direction probability via empirical bucket statistics, §5.6.3.)
 * Multi-symbol inputs beyond one auxiliary coin (§12). Kept open in §11.
 * Automatic trading or integration with the Trade Simulator.
-* Hyper-parameter search. The user tunes manually; every run is saved with its metrics.
+* Hyper-parameter search. The user tunes manually; every run is saved with its metrics. (A search has been added
+  since: the Search tab and the `RnnSearch` tool, see [rnn-hyperparameter-search-design.md](rnn-hyperparameter-search-design.md).)
 * Investment advice. The UI states this plainly next to every prediction.
 
 ### 1.3 A note on expectations
@@ -386,11 +387,11 @@ not copies.
 ```csharp
 [DataContract] public sealed record TrainingOptions   // init-only properties with these defaults
 {
-    int[] HiddenLayers = [32];
-    double LearningRate = 0.05;  // gradient is batch-averaged natively
+    int[] HiddenLayers = [2];
+    double LearningRate = 0.26;  // gradient is batch-averaged natively
     double LearningRateDecay = 0.5; int DecayPatience = 2;
     int BatchSize = 32; int MaxEpochs = 50; int EarlyStopPatience = 6;
-    double L2 = 0.0; double GradientClip = 5.0; int Seed = 12345;
+    double L2 = 0.00015; double GradientClip = 5.0; int Seed = 12345;
     int MonitorSampleLimit = 20_000;
 }
 
@@ -421,6 +422,9 @@ Algorithm:
    never the last weights.
 6. Run on a dedicated long-running thread (`TaskCreationOptions.LongRunning`); all native calls for
    this `Rnn` stay on that thread.
+
+The default depth (8), layers, learning rate and L2 were chosen by the hyper-parameter search of 2026-12-27
+([rnn-hyperparameter-search-design.md](rnn-hyperparameter-search-design.md), §2.6); before, they were 48, `[32]`, 0.05 and 0.
 
 Rough cost: `D = 48`, `F = 5`, `H = 32` ≈ 0.4 MFLOP per sample forward + backward → 100 k samples ≈
 tens of seconds per epoch single-threaded. Acceptable for v1; native parallel gradients are listed in §11.
@@ -610,6 +614,7 @@ x64\<Config>\RnnPredictorData\
     Cache\ByBit\<SYMBOL>\<gran>\...
     Models\*.rnnmodel
     Journals\<modelId>.xml
+    Searches\*.rnnsearch                hyper-parameter searches (finished or interrupted)
 ```
 
 Solution: add both projects to `BAnalyzer.sln` with mappings for all six configurations. CI needs no
@@ -623,6 +628,7 @@ flowchart TB
   RnnPredictor[RnnPredictor exe] --> BAnalyzerUi
   BAnalyzerUi --> BAnalyzerCore
   RnnPredictor --> BAnalyzerCore
+  RnnSearch[RnnSearch exe] --> BAnalyzerCore
   BAnalyzerCore -. P/Invoke .-> BAnalyzerNativeDll
   BAnalyzerNativeDll --> BAnalyzerNative
   BAnalyzerNative --> DL[DeepLearningOpenCpp NuGet]
@@ -653,7 +659,7 @@ is not available, the other one can be used, and **Retry** tries to reach the un
 
 ### 7.2 Training tab
 
-* Hyper-parameters: depth `D` (default 48), hidden layers (e.g. `32` or `32,16`), learning rate,
+* Hyper-parameters: depth `D` (default 8), hidden layers (default `2`; e.g. `32,16` for two layers), learning rate,
   batch size, max epochs, early-stop patience, L2, tie threshold δ, split fractions, seed, optional
   features (taker imbalance only for Binance, calendar only below 1 day). Inputs are validated as
   typed and stored in the settings.
@@ -663,6 +669,9 @@ is not available, the other one can be used, and **Retry** tries to reach the un
   (Train metrics use the monitoring subset, `TrainingOptions.MonitorSampleLimit`.)
 * On completion: train / validation / test summaries with verdicts; the model becomes the active
   one; **Save model** (with an optional note).
+
+The Search tab, which looks for better hyper-parameters, is described in
+[rnn-hyperparameter-search-design.md](rnn-hyperparameter-search-design.md) (§7).
 
 ### 7.3 Validation tab
 

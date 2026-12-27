@@ -56,6 +56,7 @@ public partial class MainWindow : INotifyPropertyChanged
         Workspace.PropertyChanged += Workspace_OnPropertyChanged;
         DataTab.Initialize(Workspace);
         TrainingTab.Initialize(Workspace);
+        SearchTab.Initialize(Workspace, TrainingTab.Apply);
         ValidationTab.Initialize(Workspace);
         LiveTab.Initialize(Workspace);
         ModelsTab.Initialize(Workspace);
@@ -76,6 +77,7 @@ public partial class MainWindow : INotifyPropertyChanged
             AppThemeController.ApplyTheme(value);
             DataTab.ApplyTheme(value);
             TrainingTab.ApplyTheme();
+            SearchTab.ApplyTheme();
             ValidationTab.ApplyTheme(value);
             LiveTab.ApplyTheme(value);
             OnPropertyChanged();
@@ -161,12 +163,19 @@ public partial class MainWindow : INotifyPropertyChanged
             return;
         }
 
+        if (!_exitConfirmed && SearchTab.IsSearching && MessageBox.Show(this, "A hyper-parameter search is in progress. Stop it and exit? " +
+                "It can be continued later.", "RnnPredictor", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         _exitConfirmed = true;
         TrainingTab.Stop();
 
-        if (DataTab.IsDownloading || LiveTab.HasPredictor)
+        if (DataTab.IsDownloading || SearchTab.IsSearching || LiveTab.HasPredictor)
         {
-            // Downloads and live updates persist the cache when they finish; wait for them before exiting.
+            // Downloads, searches and live updates persist their data when they finish; wait for them before exiting.
             e.Cancel = true;
             _closingAfterCleanup = true;
             IsEnabled = false;
@@ -174,6 +183,7 @@ public partial class MainWindow : INotifyPropertyChanged
             try
             {
                 await DataTab.StopDownloadAsync();
+                await SearchTab.StopAsync();
                 await LiveTab.ShutdownAsync();
             }
             catch (Exception exception)

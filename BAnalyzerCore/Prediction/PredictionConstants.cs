@@ -26,4 +26,9 @@ public static class PredictionConstants
     /// Namespace of the persisted data contracts.
     /// </summary>
     public const string DataContractNamespace = "BAnalyzer.RnnPredictor";
+
+    /// <summary>
+    /// Default number of candles in a sample (found together with the defaults of <see cref="TrainingOptions"/>, see there).
+    /// </summary>
+    public const int DefaultDepth = 8;
 }

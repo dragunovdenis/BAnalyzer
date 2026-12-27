@@ -23,14 +23,18 @@ namespace BAnalyzerCore.Prediction;
 /// <summary>
 /// Hyper-parameters of RNN training.
 /// </summary>
+/// <remarks>
+/// The default layers, learning rate, batch size and L2 have won the hyper-parameter search on SOLUSDT with BTCUSDT
+/// as the auxiliary coin (see "docs/rnn-hyperparameter-search-design.md", 2.6).
+/// </remarks>
 [DataContract(Namespace = PredictionConstants.DataContractNamespace)]
 public sealed record TrainingOptions
 {
     /// <summary>Sizes of the hidden layers.</summary>
-    [DataMember] public int[] HiddenLayers { get; init; } = [32];
+    [DataMember] public int[] HiddenLayers { get; init; } = [2];
 
     /// <summary>Initial learning rate (the gradient is averaged over a batch).</summary>
-    [DataMember] public double LearningRate { get; init; } = 0.05;
+    [DataMember] public double LearningRate { get; init; } = 0.26;
 
     /// <summary>Factor the learning rate is multiplied by when validation loss stops improving.</summary>
     [DataMember] public double LearningRateDecay { get; init; } = 0.5;
@@ -48,7 +52,7 @@ public sealed record TrainingOptions
     [DataMember] public int EarlyStopPatience { get; init; } = 6;
 
     /// <summary>L2 regularization factor.</summary>
-    [DataMember] public double L2 { get; init; }
+    [DataMember] public double L2 { get; init; } = 0.00015;
 
     /// <summary>Gradient clipping threshold (non-positive value disables clipping).</summary>
     [DataMember] public double GradientClip { get; init; } = 5.0;

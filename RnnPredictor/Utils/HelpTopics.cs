@@ -17,6 +17,7 @@
 
 using System.Globalization;
 using BAnalyzerCore.Prediction;
+using BAnalyzerCore.Prediction.Search;
 using RnnPredictor.Controllers;
 using RnnPredictor.Controls;
 using RnnPredictor.DataStructures;
@@ -112,7 +113,7 @@ public static class HelpTopics
             "because each one needs a longer stretch of history without gaps.\n" +
             "Lower: faster training, but only short patterns can be found."),
         new HelpSection(Values, Text(
-            $"Default: {Defaults.Depth} (two days of 1-hour candles). Allowed: 1 to {TrainingTabControl.MaxDepth:N0}. Typical: 24 to 100.")));
+            $"Default: {Defaults.Depth} candles. Allowed: 1 to {TrainingTabControl.MaxDepth:N0}. Typical: 8 to 50. In searches on SOLUSDT, more candles did not help with 1-hour candles and made little difference with 15-minute ones.")));
 
     /// <summary>Hidden layers.</summary>
     public static HelpTopic HiddenLayers { get; } = new("Hidden layers",
@@ -123,9 +124,9 @@ public static class HelpTopics
             "More or bigger layers: the net can learn more complex patterns, but it trains slower and memorizes the training data " +
             "more easily (overfitting).\n" +
             "Fewer or smaller layers: faster and less prone to overfitting, but may miss patterns.\n" +
-            "Price data is very noisy, so start small and enlarge the net only if the validation results improve."),
+            "Price data is very noisy, so start small and enlarge the net only if the validation results improve. In searches on several coins, the smallest nets were usually the best ones."),
         new HelpSection(Values, Text(
-            $"Default: {string.Join(",", Training.HiddenLayers)}. Allowed: 1 to {TrainingTabControl.MaxLayerSize:N0} neurons per layer. Typical: one or two layers of 16 to 64.")));
+            $"Default: {string.Join(",", Training.HiddenLayers)}. Allowed: 1 to {TrainingTabControl.MaxLayerSize:N0} neurons per layer. Typical: one layer of 2 to 32.")));
 
     /// <summary>Learning rate.</summary>
     public static HelpTopic LearningRate { get; } = new("Learning rate",
@@ -136,7 +137,7 @@ public static class HelpTopics
         new HelpSection("Good to know", Text(
             $"This is only the initial value. It is multiplied by {Training.LearningRateDecay} after every {Training.DecayPatience} epochs in a row without a better validation log-loss.")),
         new HelpSection(Values, Text(
-            $"Default: {Training.LearningRate}. Allowed: above 0, up to {TrainingTabControl.MaxRate}. Typical: 0.01 to 0.1.")));
+            $"Default: {Training.LearningRate}. Allowed: above 0, up to {TrainingTabControl.MaxRate}. Typical: 0.05 to 0.5 for a few neurons, 0.01 to 0.1 for bigger nets.")));
 
     /// <summary>Batch size.</summary>
     public static HelpTopic BatchSize { get; } = new("Batch size",
@@ -176,7 +177,7 @@ public static class HelpTopics
             "Too high: the net cannot learn anything, and all its predictions stay close to the same value.\n" +
             "0 turns it off."),
         new HelpSection(Values, Text(
-            $"Default: {Training.L2}. Allowed: 0 to {TrainingTabControl.MaxRate}. Typical: 0.00001 to 0.001.")));
+            $"Default: {Training.L2}. Allowed: 0 to {TrainingTabControl.MaxRate}. Typical: 0.00001 to 0.01.")));
 
     /// <summary>Tie threshold.</summary>
     public static HelpTopic TieThreshold { get; } = new("Tie threshold δ",
@@ -264,6 +265,74 @@ public static class HelpTopics
             "Only the part above the dashed line is an achievement. The curve is usually jumpy, because a tiny change of a " +
             "probability around 50 % flips a prediction. This is why the best epoch is chosen by the log-loss and may not be the " +
             "one with the highest accuracy."));
+
+    #endregion
+
+    #region Search tab
+
+    /// <summary>The search as a whole.</summary>
+    public static HelpTopic Search { get; } = new("Search for hyper-parameters",
+        "Trains many nets with different hyper-parameters and finds those that predict best. The current settings of the Training tab take part " +
+        "in the search and are what the winner is compared with. The coin, the granularity, the auxiliary coin and the history are those selected " +
+        "above and on the Data tab.",
+        new HelpSection("How it works",
+            "1. Many random candidates are trained on one period of the history.\n" +
+            "2. The best of them are trained on the other periods as well.\n" +
+            "3. New candidates close to the best ones are tried.\n" +
+            "4. The finalists are trained several times to separate quality from luck.\n" +
+            "5. The winner and the current settings are compared on the newest part of the history, which the search has not seen."),
+        new HelpSection("Good to know",
+            "The next candle is hard to predict, so the best of many candidates is partly a lucky one. \"No reliable difference\" is a normal result. " +
+            "Max epochs and Early-stop patience are taken from the Training tab: large values make the search slow."));
+
+    /// <summary>Ranges.</summary>
+    public static HelpTopic SearchRanges { get; } = new("Ranges to try",
+        "For each hyper-parameter, enter the smallest and the largest value to try, e.g. 6-48. A single number fixes the parameter. " +
+        "What the parameters mean is explained on the Training tab.",
+        new HelpSection(Choose,
+            "Start with the defaults. If the winner lies at the edge of a range, extend the range and search again. " +
+            "Large depths and many neurons make the search much slower and have rarely been better."));
+
+    /// <summary>Thoroughness.</summary>
+    public static HelpTopic SearchEffort { get; } = new("Thoroughness", Text(
+        $"How many candidates are tried in the first round: Quick {SearchOptions.Quick.CandidateCount}, Normal {SearchOptions.Normal.CandidateCount}, Thorough {SearchOptions.Thorough.CandidateCount}. ") +
+        "A more thorough search also repeats more trainings, so its decisions depend less on luck.",
+        new HelpSection("How long it takes",
+            "It depends on the number of candles and on the computer. For five years of hourly candles, Quick and Normal take minutes and Thorough " +
+            "a good part of an hour. 15-minute candles take at least four times longer. The search can be stopped and continued later."),
+        new HelpSection("Threads",
+            "The number of nets trained at the same time. The default is half of the logical processors, which leaves the computer usable."));
+
+    /// <summary>Ranking.</summary>
+    public static HelpTopic SearchRanking { get; } = new("Ranking",
+        "The candidates tried so far, the best first. Those examined more thoroughly are on top, because their scores are more reliable.",
+        new HelpSection("Columns",
+            "• Skill: by how much the predicted probabilities are better than a constant answer, with the confidence corrected as on the Live tab.\n" +
+            "• vs. current: the difference in skill from the current settings, ± its standard error.\n" +
+            "• Examined: partly (not on all the periods), fully (on all of them) or repeatedly (on all of them, several times)."),
+        new HelpSection(Read,
+            "A difference smaller than about twice its error may be luck. The winner is not always the first by skill: among the candidates that " +
+            "are practically equal, the smallest net wins.\n" +
+            "\"Copy to Training tab\" fills in the selected row there."));
+
+    /// <summary>Chart.</summary>
+    public static HelpTopic SearchChart { get; } = new("Skill of the candidates",
+        "Each point is a candidate: its skill against the hyper-parameter selected above.",
+        new HelpSection(Read,
+            "Look at the cloud, not at single points: if it rises towards one side, that side is better. A flat cloud means that the parameter " +
+            "does not matter much. Points examined on all periods are more reliable than the pale ones. " +
+            "Candidates that are far worse than the others lie below the visible part."));
+
+    /// <summary>Verdict.</summary>
+    public static HelpTopic SearchVerdict { get; } = new("Verdict",
+        "The final exam. The winner and the current settings are each trained several times and compared on the newest part of the history, " +
+        "which was not used in the search.",
+        new HelpSection(Read,
+            "The range in brackets shows where the true difference probably lies. Only if all of it is above 0 is the winner called better."),
+        new HelpSection("Good to know",
+            "Each search that uses the same period weakens its verdict, because sooner or later something wins by luck. New candles make it " +
+            "reliable again.\n" +
+            "The model of the winner is saved. Of its trainings, the one with the best validation result is taken."));
 
     #endregion
 

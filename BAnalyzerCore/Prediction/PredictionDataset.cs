@@ -284,31 +284,85 @@ public static class DatasetBuilder
     {
         ValidateArguments(candles, extractor, options);
 
-        var featureCount = extractor.FeatureCount;
         var features = extractor.Extract(candles, auxiliaryCandles, out var valid);
         var returns = ComputeReturns(candles);
         var labels = ComputeLabels(returns, options.TieThreshold);
-        var depth = options.Depth;
-        var samples = FindSamples(valid, labels, depth, out var skipped);
+        var samples = FindSamples(valid, labels, options.Depth, out var skipped);
         var (train, validation, test) = Split(samples, options, extractor);
         var embargoed = samples.Count - train.Length - validation.Length - test.Length;
 
         if (train.Length == 0 || validation.Length == 0 || test.Length == 0)
             throw new InvalidOperationException(
-                $"Not enough data: {samples.Count} valid samples of depth {depth} " +
+                $"Not enough data: {samples.Count} valid samples of depth {options.Depth} " +
                 $"({skipped} windows skipped) cannot be split into non-empty train, validation and test segments.");
 
-        var trainRows = new SortedSet<int>();
+        return Create(candles, features, labels, returns, extractor.FeatureCount, options, skipped, embargoed,
+            train, validation, test);
+    }
+
+    /// <summary>
+    /// Builds a dataset with explicitly given segments (the split fractions of <paramref name="options"/> are ignored).
+    /// A sample is identified by the index of the last candle of its window; all the samples must be valid
+    /// (see <see cref="FindCommonSamples"/>). It is up to the caller to separate the segments with an embargo.
+    /// </summary>
+    internal static PredictionDataset Build(IReadOnlyList<KLine> candles, FeatureExtractor extractor, DatasetOptions options,
+        IReadOnlyList<KLine> auxiliaryCandles, int[] train, int[] validation, int[] test)
+    {
+        ValidateArguments(candles, extractor, options);
+
+        if (train.Length == 0 || validation.Length == 0 || test.Length == 0)
+            throw new ArgumentException("The segments must be non-empty");
+
+        var features = extractor.Extract(candles, auxiliaryCandles, out var valid);
+        var returns = ComputeReturns(candles);
+        var labels = ComputeLabels(returns, options.TieThreshold);
+        var samples = FindSamples(valid, labels, options.Depth, out var skipped).ToHashSet();
+
+        if (!train.Concat(validation).Concat(test).All(samples.Contains))
+            throw new ArgumentException("Some of the samples are not valid");
+
+        return Create(candles, features, labels, returns, extractor.FeatureCount, options, skipped, embargoedSamples: 0,
+            train, validation, test);
+    }
+
+    /// <summary>
+    /// Returns the samples (indices of the last candles of the windows) of the given depth that are valid
+    /// for each of the given extractors.
+    /// </summary>
+    internal static int[] FindCommonSamples(IReadOnlyList<KLine> candles, IReadOnlyCollection<FeatureExtractor> extractors,
+        int depth, IReadOnlyList<KLine> auxiliaryCandles)
+    {
+        var valid = Enumerable.Repeat(true, candles.Count).ToArray();
+
+        foreach (var extractor in extractors)
+        {
+            extractor.Extract(candles, extractor.HasAuxiliary ? auxiliaryCandles : null, out var extractorValid);
+
+            for (var i = 0; i < valid.Length; i++)
+                valid[i] &= extractorValid[i];
+        }
+
+        return FindSamples(valid, ComputeLabels(ComputeReturns(candles), 0), depth, out _).ToArray();
+    }
+
+    /// <summary>
+    /// Normalizes the given features (in place) and assembles a dataset.
+    /// </summary>
+    private static PredictionDataset Create(IReadOnlyList<KLine> candles, double[] features, double[] labels, double[] returns,
+        int featureCount, DatasetOptions options, int skippedWindows, int embargoedSamples,
+        int[] train, int[] validation, int[] test)
+    {
+        var isTrainRow = new bool[candles.Count];
 
         foreach (var t in train)
-            for (var row = t - depth + 1; row <= t; row++)
-                trainRows.Add(row);
+            isTrainRow.AsSpan(t - options.Depth + 1, options.Depth).Fill(true);
 
-        var normalizer = FeatureNormalizer.Fit(features, featureCount, trainRows);
+        var normalizer = FeatureNormalizer.Fit(features, featureCount,
+            Enumerable.Range(0, isTrainRow.Length).Where(row => isTrainRow[row]).ToArray());
         normalizer.Apply(features);
 
         return new PredictionDataset(features, labels, returns, candles.Select(x => x.OpenTime).ToArray(),
-            featureCount, options, normalizer, skipped, embargoed, train, validation, test);
+            featureCount, options, normalizer, skippedWindows, embargoedSamples, train, validation, test);
     }
 
     /// <summary>
@@ -433,8 +487,7 @@ public static class DatasetBuilder
         var trainCount = (int)(samples.Count * options.TrainFraction);
         var validationCount = (int)(samples.Count * options.ValidationFraction);
 
-        // A sample ending at "t" uses candles "t - depth + 1 - warmUp .. t + 1".
-        var embargo = options.Depth + extractor.WarmUp + 1;
+        var embargo = GetEmbargo(options.Depth, extractor);
         var train = samples.GetRange(0, trainCount).ToArray();
         var validation = ApplyEmbargo(samples.GetRange(trainCount, validationCount), train, embargo);
         var test = ApplyEmbargo(samples.GetRange(trainCount + validationCount,
@@ -444,9 +497,15 @@ public static class DatasetBuilder
     }
 
     /// <summary>
+    /// Returns the minimal distance between the samples of different segments:
+    /// a sample ending at "t" uses candles "t - depth + 1 - warmUp .. t + 1".
+    /// </summary>
+    internal static int GetEmbargo(int depth, FeatureExtractor extractor) => depth + extractor.WarmUp + 1;
+
+    /// <summary>
     /// Returns the given samples without those that share candles with the samples of the previous segment.
     /// </summary>
-    private static int[] ApplyEmbargo(List<int> samples, int[] previousSegment, int embargo)
+    internal static int[] ApplyEmbargo(IReadOnlyCollection<int> samples, int[] previousSegment, int embargo)
     {
         if (previousSegment.Length == 0)
             return samples.ToArray();

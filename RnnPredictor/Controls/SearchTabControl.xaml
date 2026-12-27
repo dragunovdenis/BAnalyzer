@@ -1,0 +1,197 @@
+﻿<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="RnnPredictor.Controls.SearchTabControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:local="clr-namespace:RnnPredictor.Controls"
+             xmlns:utils="clr-namespace:RnnPredictor.Utils"
+             xmlns:converters="clr-namespace:BAnalyzer.Controls.Converters;assembly=BAnalyzerUi"
+             mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="1100" Name="Ui"
+             IsVisibleChanged="OnIsVisibleChanged">
+    <UserControl.Resources>
+        <converters:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibilityConverter"/>
+        <Style x:Key="ParameterBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource InputBoxStyle}">
+            <Setter Property="Width" Value="120"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="IsEnabled" Value="{Binding ElementName=Ui, Path=CanEdit}"/>
+        </Style>
+        <Style x:Key="CellTextStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Margin" Value="6,2"/>
+        </Style>
+        <Style x:Key="HeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource BackgroundAltColor}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+            <Setter Property="Padding" Value="6,3"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="3">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- What to try -->
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,10,0">
+            <Grid Width="320">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Orientation="Horizontal">
+                    <TextBlock Text="What to try" Style="{StaticResource SectionHeaderStyle}"/>
+                    <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Search}"/>
+                </StackPanel>
+                <TextBlock Grid.Row="1" Text="Depth (candles)" Style="{StaticResource LabelStyle}" ToolTip="Range of depths, e.g. &quot;6-48&quot;"/>
+                <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=DepthText, UpdateSourceTrigger=PropertyChanged}"/>
+                <local:HelpButton Grid.Row="1" Grid.Column="2" Topic="{x:Static utils:HelpTopics.SearchRanges}"/>
+                <TextBlock Grid.Row="2" Text="Neurons per layer" Style="{StaticResource LabelStyle}" ToolTip="Range of sizes of a hidden layer"/>
+                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=LayerSizeText, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Grid.Row="3" Text="Hidden layers, at most" Style="{StaticResource LabelStyle}"/>
+                <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=MaxLayersText, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Grid.Row="4" Text="Learning rate" Style="{StaticResource LabelStyle}" ToolTip="Range of learning rates"/>
+                <TextBox Grid.Row="4" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=LearningRateText, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Grid.Row="5" Text="Batch sizes" Style="{StaticResource LabelStyle}" ToolTip="Batch sizes to choose from, separated by commas"/>
+                <TextBox Grid.Row="5" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=BatchSizesText, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Grid.Row="6" Text="L2 regularization" Style="{StaticResource LabelStyle}" ToolTip="A range also tries 0; a single number (0 is allowed) fixes the factor"/>
+                <TextBox Grid.Row="6" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=L2Text, UpdateSourceTrigger=PropertyChanged}"/>
+                <CheckBox Grid.Row="7" Grid.ColumnSpan="3" Margin="3" Style="{StaticResource CheckBoxStyle}"
+                          Content="Taker buy imbalance on / off"
+                          IsChecked="{Binding ElementName=Ui, Path=TryTakerImbalance}"
+                          IsEnabled="{Binding ElementName=Ui, Path=IsTakerImbalanceEnabled}"/>
+                <CheckBox Grid.Row="8" Grid.ColumnSpan="3" Margin="3" Style="{StaticResource CheckBoxStyle}"
+                          Content="Hour / day of week on / off"
+                          IsChecked="{Binding ElementName=Ui, Path=TryCalendar}"
+                          IsEnabled="{Binding ElementName=Ui, Path=IsCalendarEnabled}"/>
+
+                <TextBlock Grid.Row="9" Text="Thoroughness" Style="{StaticResource LabelStyle}"/>
+                <ComboBox Grid.Row="9" Grid.Column="1" Style="{StaticResource SelectorStyle}" Width="120"
+                          ItemsSource="{Binding ElementName=Ui, Path=Efforts}" SelectedItem="{Binding ElementName=Ui, Path=Effort}"
+                          IsEnabled="{Binding ElementName=Ui, Path=CanEdit}"/>
+                <local:HelpButton Grid.Row="9" Grid.Column="2" Topic="{x:Static utils:HelpTopics.SearchEffort}"/>
+                <TextBlock Grid.Row="10" Text="Threads" Style="{StaticResource LabelStyle}" ToolTip="Number of nets trained at the same time"/>
+                <TextBox Grid.Row="10" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
+                         Text="{Binding ElementName=Ui, Path=ThreadsText, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Grid.Row="11" Grid.ColumnSpan="3" Style="{StaticResource InfoTextStyle}" FontWeight="Bold"
+                           Text="{Binding ElementName=Ui, Path=InputError}"/>
+                <StackPanel Grid.Row="12" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,5,0,0">
+                    <Button Content="Start" Style="{StaticResource ActionButtonStyle}" Click="Start_OnClick"
+                            IsEnabled="{Binding ElementName=Ui, Path=CanStart}"
+                            ToolTip="Search for better hyper-parameters than those on the Training tab"/>
+                    <Button Content="Stop" Style="{StaticResource ActionButtonStyle}" Click="Stop_OnClick"
+                            IsEnabled="{Binding ElementName=Ui, Path=IsSearching, Mode=OneWay}"
+                            ToolTip="Stop the search; it can be continued later"/>
+                </StackPanel>
+
+                <TextBlock Grid.Row="13" Grid.ColumnSpan="3" Text="Stored searches" Style="{StaticResource SectionHeaderStyle}"/>
+                <ComboBox Grid.Row="14" Grid.ColumnSpan="3" Style="{StaticResource SelectorStyle}"
+                          ItemsSource="{Binding ElementName=Ui, Path=Searches}" SelectedItem="{Binding ElementName=Ui, Path=SelectedSearch}"
+                          IsEnabled="{Binding ElementName=Ui, Path=CanEdit}"/>
+                <StackPanel Grid.Row="15" Grid.ColumnSpan="3" Orientation="Horizontal">
+                    <Button Content="Continue" Style="{StaticResource ActionButtonStyle}" Click="Continue_OnClick"
+                            IsEnabled="{Binding ElementName=Ui, Path=CanContinue}" ToolTip="Continue the shown search if it is not finished"/>
+                    <Button Content="Delete" Style="{StaticResource ActionButtonStyle}" Click="Delete_OnClick"
+                            IsEnabled="{Binding ElementName=Ui, Path=CanDelete}" ToolTip="Delete the shown search"/>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- Results -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/> <!-- 0: status -->
+                <RowDefinition Height="Auto"/> <!-- 1: progress -->
+                <RowDefinition Height="Auto"/> <!-- 2: verdict -->
+                <RowDefinition Height="Auto"/> <!-- 3: ranking header -->
+                <RowDefinition Height="*"/>    <!-- 4: ranking -->
+                <RowDefinition Height="*"/>    <!-- 5: plot -->
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=StatusText}"/>
+            <ProgressBar Grid.Row="1" Style="{StaticResource ProgressStyle}" Value="{Binding ElementName=Ui, Path=ProgressValue, Mode=OneWay}"/>
+            <DockPanel Grid.Row="2" HorizontalAlignment="Left"
+                       Visibility="{Binding ElementName=Ui, Path=VerdictText, Converter={StaticResource EmptyStringToVisibilityConverter}}">
+                <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.SearchVerdict}"/>
+                <TextBlock Style="{StaticResource InfoTextStyle}" FontWeight="Bold" Text="{Binding ElementName=Ui, Path=VerdictText}"/>
+            </DockPanel>
+            <DockPanel Grid.Row="3" LastChildFill="False">
+                <TextBlock Text="Ranking" Style="{StaticResource SectionHeaderStyle}"/>
+                <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.SearchRanking}"/>
+                <Button DockPanel.Dock="Right" Content="Copy to Training tab" Style="{StaticResource ActionButtonStyle}" Click="Copy_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanCopy}"
+                        ToolTip="Fill in the hyper-parameters of the selected row on the Training tab"/>
+            </DockPanel>
+            <DataGrid Grid.Row="4" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True" SelectionMode="Single"
+                      AutoGenerateColumns="False" HeadersVisibility="Column" ColumnHeaderStyle="{StaticResource HeaderStyle}"
+                      ItemsSource="{Binding ElementName=Ui, Path=Rows}" SelectedItem="{Binding ElementName=Ui, Path=SelectedRow}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="" Binding="{Binding Mark, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Skill" Binding="{Binding Skill, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="vs. current" Binding="{Binding Difference, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Depth" Binding="{Binding Depth, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Hidden" Binding="{Binding Hidden, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Rate" Binding="{Binding LearningRate, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Batch" Binding="{Binding BatchSize, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="L2" Binding="{Binding L2, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Features" Binding="{Binding Features, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                    <DataGridTextColumn Header="Examined" Binding="{Binding Stage, Mode=OneWay}" ElementStyle="{StaticResource CellTextStyle}"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <Grid Grid.Row="5" MinHeight="200">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal">
+                    <TextBlock Text="Skill against" Style="{StaticResource LabelStyle}"/>
+                    <ComboBox Style="{StaticResource SelectorStyle}" Width="260" ItemsSource="{Binding ElementName=Ui, Path=Axes}"
+                              SelectedItem="{Binding ElementName=Ui, Path=SelectedAxis}"/>
+                    <local:HelpButton Topic="{x:Static utils:HelpTopics.SearchChart}"/>
+                </StackPanel>
+                <wpf:WpfPlot Grid.Row="1" x:Name="SkillPlot"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

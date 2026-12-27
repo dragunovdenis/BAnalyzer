@@ -24,6 +24,7 @@ using System.Text;
 using System.Windows;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Prediction;
+using BAnalyzerCore.Prediction.Search;
 using RnnPredictor.Controllers;
 using RnnPredictor.DataStructures;
 using RnnPredictor.Utils;
@@ -97,6 +98,8 @@ public partial class TrainingTabControl : INotifyPropertyChanged
                 OnPropertyChanged(nameof(IsCalendarEnabled));
                 OnPropertyChanged(nameof(CanTrain));
             }
+            else if (e.PropertyName is nameof(PredictorWorkspace.IsComputing))
+                OnPropertyChanged(nameof(CanTrain));
         };
 
         StatusText = "Download the history on the Data tab, adjust the hyper-parameters and press \"Train\".";
@@ -196,6 +199,21 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         _workspace.NotifyDatasetSettingsChanged();
     }
 
+    /// <summary>
+    /// Fills in the given hyper-parameters.
+    /// </summary>
+    public void Apply(Candidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        DepthText = Format(candidate.Depth);
+        HiddenLayersText = string.Join(",", candidate.Training.HiddenLayers);
+        LearningRateText = Format(candidate.Training.LearningRate);
+        BatchSizeText = Format(candidate.Training.BatchSize);
+        L2Text = Format(candidate.Training.L2);
+        UseTakerImbalance = candidate.Features.HasFlag(FeatureSet.TakerImbalance);
+        UseCalendar = candidate.Features.HasFlag(FeatureSet.Calendar);
+    }
+
     private string _inputError;
 
     /// <summary>Description of an invalid input or "null".</summary>
@@ -272,7 +290,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         }
     }
 
-    private static int ParseInt(string text, string name, int min, int max)
+    internal static int ParseInt(string text, string name, int min, int max)
     {
         if (!int.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value) ||
             value < min || value > max)
@@ -281,7 +299,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         return value;
     }
 
-    private static double ParseDouble(string text, string name, double min, double max)
+    internal static double ParseDouble(string text, string name, double min, double max)
     {
         if (!double.TryParse(text?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
             !(value >= min && value <= max))
@@ -316,6 +334,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
             if (!SetField(ref _isTraining, value))
                 return;
 
+            _workspace.IsComputing = value;
             OnPropertyChanged(nameof(CanTrain));
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(IsTakerImbalanceEnabled));
@@ -324,7 +343,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
     }
 
     /// <summary>"True" if training can be started.</summary>
-    public bool CanTrain => _workspace is { Target.IsValid: true } && !IsTraining && InputError == null;
+    public bool CanTrain => _workspace is { Target.IsValid: true, IsComputing: false } && !IsTraining && InputError == null;
 
     private string _statusText;
 

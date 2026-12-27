@@ -121,6 +121,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <TabItem Header="Training" Style="{StaticResource TabItemStyle}">
                         <local:TrainingTabControl x:Name="TrainingTab"/>
                     </TabItem>
+                    <TabItem Header="Search" Style="{StaticResource TabItemStyle}">
+                        <local:SearchTabControl x:Name="SearchTab"/>
+                    </TabItem>
                     <TabItem Header="Validation" Style="{StaticResource TabItemStyle}">
                         <local:ValidationTabControl x:Name="ValidationTab"/>
                     </TabItem>
