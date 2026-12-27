@@ -47,7 +47,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                           IsTextSearchEnabled="True" IsEditable="True" SelectedIndex="0" Margin="2"
                           SelectionChanged="AssetBox_OnSelectionChanged">
                 </ComboBox>
-                <TextBlock Grid.Column="1" Grid.Row="0" Text="Amount, USDT" HorizontalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Grid.Row="0" Text="Amount" HorizontalAlignment="Center"/>
                 <TextBox HorizontalAlignment="Stretch" Text="0" Grid.Column="1" Grid.Row="1" Name="AssetAmountBox"
                                          Style="{StaticResource TextBoxStyle}" Margin="2"
                          KeyDown="AssetBox_OnKeyDown"/>

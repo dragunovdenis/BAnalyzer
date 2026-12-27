@@ -63,7 +63,7 @@ internal sealed class Arguments
           --seed <n>             seed of the search; 1
           --raw                  score the raw probabilities instead of the corrected ones
         Other
-          --threads <n>          parallel trainings; the number of physical cores by default
+          --threads <n>          parallel trainings; half of the logical processors by default
           --data <folder>        data folder of the app; RnnPredictorData next to the program by default
           --no-download          use only the cached candles
           --no-model             do not save the model of the winner

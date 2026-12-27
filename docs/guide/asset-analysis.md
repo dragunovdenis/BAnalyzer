@@ -11,7 +11,7 @@
 ## Enter your coins
 
 1. Select a coin under **Symbol**.
-2. Under **Amount**, enter *how many coins* you have, e.g. `0.1` for 0.1 BTC (even though the label says USDT).
+2. Under **Amount**, enter *how many coins* you have, e.g. `0.1` for 0.1 BTC.
 3. Under **Investment**, enter how much you paid for them in USDT.
 4. Press **OK** or Enter.
 
