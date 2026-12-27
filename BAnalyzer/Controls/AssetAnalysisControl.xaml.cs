@@ -426,10 +426,11 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
 
         await Task.WhenAll(assets.Select(async (asset, assetId) =>
         {
+            // The price is requested for every asset because the table of assets shows the cached prices.
+            var price = await client.GetPriceAsync(asset.Symbol, 500);
+
             if (!asset.Selected)
                 return Task.CompletedTask;
-
-            var price = await client.GetPriceAsync(asset.Symbol, 500);
 
             var priceExpanded = price?.Price ?? double.NaN;
             values[assetId] = asset.Value(priceExpanded);
