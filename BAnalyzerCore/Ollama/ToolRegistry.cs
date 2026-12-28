@@ -292,7 +292,11 @@ public static class ToolArguments
         var text = value.ToString("F" + decimals.ToString(c), c);
 
         // The trailing zeros of a fraction carry no information.
-        return text.Contains('.') ? text.TrimEnd('0').TrimEnd('.') : text;
+        if (text.Contains('.'))
+            text = text.TrimEnd('0').TrimEnd('.');
+
+        // A value too small for the decimals at hand must not turn into a "negative zero".
+        return text == "-0" ? "0" : text;
     }
 
     /// <summary>

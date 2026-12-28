@@ -407,7 +407,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
         var client = exchange[ExchangeId.Binance];
         var toolExecutor = new ToolRegistry(new CandleTool(client),
-            new OrderBookTool(client), new MarketStatsTool(client));
+            new OrderBookTool(client), new MarketStatsTool(client), new IndicatorTool(client));
 
         _agent = new AiAgent(ollamaClient, toolExecutor, SystemPrompt, new StatusObserver(this));
 

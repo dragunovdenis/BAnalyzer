@@ -29,6 +29,14 @@ The model decides which data it needs and gets it from **Binance**:
 * candles of any size, up to 2,000 at a time
 * the order book, up to 50 orders on each side
 * the statistics of the last 24 hours
+* technical indicators for candles of any size, each with the reading that its usual rule gives:
+  * three trend rules, which read "bullish", "bearish" or "neutral": the price against its moving average of 20 candles, that
+    average against the one of 50 candles, and MACD against its signal line
+  * two overbought/oversold rules, which read "overbought", "oversold" or "neutral": Bollinger Bands and RSI
+
+The indicators are calculated by BAnalyzer from the closed candles, so they do not depend on the arithmetic of the model. They are
+shown with five significant digits. The readings are mechanical rules applied to past prices, not forecasts; a strong trend is
+usually "bullish" and "overbought" at the same time.
 
 The answer lists the data that was used, and **Reasoning** shows how the model came to its conclusions. You can ask follow-up questions,
 because the model remembers the conversation until you press **Clear context**. **Terminate** stops an answer. An answer can be copied or

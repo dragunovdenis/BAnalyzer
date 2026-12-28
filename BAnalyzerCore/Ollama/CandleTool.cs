@@ -101,7 +101,9 @@ public sealed class CandleTool : ITool
             "Call it whenever the conversation requires actual market data, choosing the granularity " +
             "and the number of candles that suit the question: for example 24 candles of \"1h\" for the " +
             "last day, 30 candles of \"1d\" for the last month, or 52 candles of \"1w\" for the last year. " +
-            "The tool can be called for any trading pair, including the ones the user has not mentioned.",
+            "The tool can be called for any trading pair, including the ones the user has not mentioned. " +
+            $"Use \"{IndicatorTool.ToolName}\" instead when it is the standard technical indicators (moving " +
+            "averages, MACD, Bollinger Bands, RSI) that are needed rather than the candles themselves.",
             [
                 new ToolParameter(SymbolParameterName, "string",
                     "Trading pair to retrieve the data for, for example \"BTCUSDT\" or \"ETHUSDT\"."),

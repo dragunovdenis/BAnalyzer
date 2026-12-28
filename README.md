@@ -53,7 +53,7 @@ of the total value or profit of the coins you tick. The entries stay on your com
 ## AI Helper
 
 Ask, for example, *"Give me a technical analysis on BTC"*. The assistant fetches the candles, order books and 24-hour statistics it
-needs from Binance, and explains its answer. The language model runs on your own [Ollama](https://ollama.com) server, on this
+needs from Binance, has technical indicators calculated from them, and explains its answer. The language model runs on your own [Ollama](https://ollama.com) server, on this
 computer or another one.
 
 * Choose the model and how much it should think before answering.

@@ -327,6 +327,7 @@ public class CandleToolTest
     [DataRow(1234.56, 4, "1235")]
     [DataRow(0.0, 5, "0")]
     [DataRow(-12.3456, 4, "-12.35")]
+    [DataRow(-1e-20, 5, "0")]
     public void FormatSignificant_NeverUsesTheScientificNotation(double value, int digits, string expected)
     {
         ToolArguments.FormatSignificant(value, digits).Should().Be(expected);
