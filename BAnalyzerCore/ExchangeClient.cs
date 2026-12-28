@@ -33,6 +33,13 @@ public class ExchangeClient<C> : IClientCached
     private readonly IClient _client = new C();
 
     /// <summary>
+    /// The source of the current (UTC) time. Can be substituted in tests, so
+    /// that what depends on the moment a k-line closes can be checked
+    /// without waiting for it.
+    /// </summary>
+    internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>
     /// Constructor.
     /// </summary>
     public virtual void Dispose() => _client.Dispose();
@@ -58,6 +65,8 @@ public class ExchangeClient<C> : IClientCached
     /// which is centered around the given time interval
     /// represented with its begin-end points and which can be
     /// retrieved via a single call from Binance server.
+    /// If the given interval itself is more than a single call can deliver,
+    /// the most recent part of it that a single call can deliver is returned.
     /// </summary>
     private TimeInterval GetDefaultInterval(DateTime timeBegin,
         DateTime timeEnd, DateTime localNow, TimeGranularity granularity)
@@ -70,7 +79,13 @@ public class ExchangeClient<C> : IClientCached
         var kLinesSpare = _client.MaxKLinesPerTime - kLinesRequested;
 
         if (kLinesSpare < 0)
-            throw new InvalidOperationException("Too large time interval requested");
+        {
+            // The rest is going to be retrieved by the requests that follow:
+            // each of them extends what is cached by then further back in time
+            // (see GetKLinesAsync).
+            return new TimeInterval(
+                timeEnd.Subtract(kLineSpan * (_client.MaxKLinesPerTime - 1)).Max(_client.MinTime), timeEnd);
+        }
 
         var kLinesToAddToTheEnd = Math.Min((int)((localNow - timeEnd).Duration() / kLineSpan), kLinesSpare / 2);
         var kLinesToAddToTheBegin = kLinesSpare - kLinesToAddToTheEnd;
@@ -111,24 +126,556 @@ public class ExchangeClient<C> : IClientCached
     private Cache.Cache _cache = new();
 
     /// <summary>
+    /// Keeps track of the cached k-lines that were still forming when they
+    /// were retrieved from the exchange.
+    /// </summary>
+    /// <remarks>
+    /// Such a k-line holds a price from the middle of its interval. While it
+    /// is forming, that is all there is to know. Once it has closed, it must
+    /// be retrieved anew, or else the cache would pass the stale price off as
+    /// the closing one forever: nothing else corrects it, because the
+    /// requests that fill the cache in go on from where the cached data ends.
+    /// <para/>
+    /// Whether a k-line has closed is not for the clock of this computer to
+    /// say: the clock of the exchange can be behind it. The clock is good
+    /// enough to make an attempt, but the proof is the exchange reporting the
+    /// next k-line. So the newest k-line known is retrieved once more as
+    /// soon as a newer one turns up, whatever has been done about it before.
+    /// </remarks>
+    private sealed class FormingKLines
+    {
+        /// <summary>
+        /// How long a k-line is left alone after an attempt to retrieve it
+        /// anew has failed or has brought nothing. After an empty answer the
+        /// delay doubles with every further one, up to <see cref="MaxRetryDelay"/>.
+        /// </summary>
+        public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// The longest a k-line is left alone after an empty answer.
+        /// </summary>
+        public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
+
+        /// <summary>
+        /// The number of the empty answers after which the exchange is
+        /// believed not to have the k-line (any more). With the delays above
+        /// that is about ten minutes after the first one.
+        /// </summary>
+        public const int MaxEmptyAnswers = 12;
+
+        /// <summary>
+        /// What is known about a k-line that is to be retrieved anew.
+        /// </summary>
+        private sealed class Entry
+        {
+            public DateTime CloseTime;
+            public DateTime NotBefore;
+            public int EmptyAnswers;
+            public bool InProgress;
+        }
+
+        private readonly object _lock = new();
+
+        /// <summary>
+        /// The k-lines in question, keyed by their open times.
+        /// </summary>
+        private readonly Dictionary<DateTime, Entry> _entries = new();
+
+        /// <summary>
+        /// Open time of the newest k-line the exchange has reported so far.
+        /// </summary>
+        private DateTime _newestOpenTime = DateTime.MinValue;
+
+        /// <summary>
+        /// Close time of the newest k-line the exchange has reported so far.
+        /// </summary>
+        private DateTime _newestCloseTime;
+
+        /// <summary>
+        /// Remembers the k-line with the given open and close times as one to be retrieved anew.
+        /// </summary>
+        private void Remember(DateTime openTime, DateTime closeTime)
+        {
+            if (!_entries.TryGetValue(openTime, out var entry))
+                _entries[openTime] = entry = new Entry();
+
+            entry.CloseTime = closeTime;
+            entry.NotBefore = DateTime.MinValue;
+            entry.EmptyAnswers = 0;
+        }
+
+        /// <summary>
+        /// Takes the given k-lines, retrieved with a single request at the
+        /// given moment, into account.
+        /// </summary>
+        public void Register(IEnumerable<KLine> retrieved, DateTime retrievedAt)
+        {
+            var kLines = retrieved.Where(x => x != null).OrderBy(x => x.OpenTime).ToArray();
+
+            if (kLines.Length == 0) return;
+
+            lock (_lock)
+            {
+                var last = kLines[^1];
+
+                // Whatever is followed by a newer k-line (in this answer or
+                // in an earlier one) had closed by the time it was retrieved.
+                foreach (var kLine in kLines)
+                    if (kLine != last || kLine.OpenTime < _newestOpenTime)
+                        _entries.Remove(kLine.OpenTime);
+
+                if (last.OpenTime < _newestOpenTime) return;
+
+                // The newest k-line known. All there is to go by is our clock.
+                if (last.CloseTime >= retrievedAt) Remember(last.OpenTime, last.CloseTime);
+                else _entries.Remove(last.OpenTime);
+
+                if (last.OpenTime == _newestOpenTime) return;
+
+                // The exchange has moved on, so the k-line that has been the
+                // newest one until now is closed there for sure. Unless it
+                // has come with this very answer, it is retrieved once more.
+                if (_newestOpenTime != DateTime.MinValue && kLines.All(x => x.OpenTime != _newestOpenTime))
+                    Remember(_newestOpenTime, _newestCloseTime);
+
+                _newestOpenTime = last.OpenTime;
+                _newestCloseTime = last.CloseTime;
+            }
+        }
+
+        /// <summary>
+        /// Returns the remembered k-lines (as pairs of the open and the close
+        /// times, oldest first) that have closed, belong to the given
+        /// interval and are due to be retrieved anew. They are marked as
+        /// being taken care of, so that the callers served at the same time
+        /// do not all retrieve them: each of them must be released with
+        /// <see cref="EndCorrection"/>.
+        /// </summary>
+        public IReadOnlyList<(DateTime OpenTime, DateTime CloseTime)> BeginCorrection(DateTime now,
+            DateTime timeBegin, DateTime timeEnd, int maxCount)
+        {
+            lock (_lock)
+            {
+                var due = _entries
+                    .Where(x => (x.Value.CloseTime < now || x.Key < _newestOpenTime) &&
+                                !x.Value.InProgress && x.Value.NotBefore <= now &&
+                                x.Key <= timeEnd && x.Value.CloseTime >= timeBegin)
+                    .OrderBy(x => x.Key).Take(maxCount).ToArray();
+
+                foreach (var item in due)
+                    item.Value.InProgress = true;
+
+                return due.Select(x => (x.Key, x.Value.CloseTime)).ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Releases the k-line with the given open time (see <see cref="BeginCorrection"/>).
+        /// </summary>
+        /// <param name="openTime">Open time of the k-line.</param>
+        /// <param name="now">The moment the attempt is over.</param>
+        /// <param name="answered">Whether the exchange has answered the request.</param>
+        /// <param name="found">Whether the answer contained the k-line.</param>
+        public void EndCorrection(DateTime openTime, DateTime now, bool answered, bool found)
+        {
+            lock (_lock)
+            {
+                // A k-line that has been found is final by now, unless the
+                // registration of what was found has decided otherwise.
+                if (!_entries.TryGetValue(openTime, out var entry))
+                    return;
+
+                entry.InProgress = false;
+
+                if (found) return;
+
+                if (!answered)
+                {
+                    // The exchange could not be reached, which says nothing
+                    // about the k-line: the attempts go on at a steady pace.
+                    entry.NotBefore = now + RetryDelay;
+                    return;
+                }
+
+                // A single empty answer proves nothing: right after a k-line
+                // has closed the exchange can be slow to report it.
+                if (++entry.EmptyAnswers >= MaxEmptyAnswers)
+                {
+                    _entries.Remove(openTime);
+                    return;
+                }
+
+                var delay = RetryDelay * Math.Pow(2, entry.EmptyAnswers - 1);
+
+                entry.NotBefore = now + (delay < MaxRetryDelay ? delay : MaxRetryDelay);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The k-lines to be retrieved anew once they have closed, per asset and granularity.
+    /// </summary>
+    private readonly ConcurrentDictionary<(string Symbol, TimeGranularity Granularity), FormingKLines> _formingKLines = new();
+
+    /// <summary>
+    /// What makes the callers that need more than a single request to the
+    /// exchange take turns, per asset and granularity. Otherwise each of the
+    /// callers that ask for the same data at the same time would issue the
+    /// whole series of the requests on its own.
+    /// </summary>
+    private readonly ConcurrentDictionary<(string Symbol, TimeGranularity Granularity), SemaphoreSlim> _gates = new();
+
+    /// <summary>
+    /// The largest number of the k-lines that were cached while forming to be
+    /// corrected by a single call. There is one of them at a time as a rule.
+    /// </summary>
+    private const int MaxCorrectionsPerCall = 3;
+
+    /// <summary>
+    /// The number of the requests a single call of <see cref="GetKLinesAsync"/>
+    /// can issue on top of those the amount of the requested data calls for.
+    /// One of them is what it takes to find out where the history of an asset
+    /// begins (or ends), the others are a reserve.
+    /// </summary>
+    private const int ExtraPasses = 3;
+
+    /// <summary>
+    /// The largest number of the requests the amount of the data requested
+    /// with a single call of <see cref="GetKLinesAsync"/> can call for.
+    /// Guards the exchange against a caller that asks for years of minutes.
+    /// </summary>
+    private const int MaxPassesLimit = 20;
+
+    /// <summary>
+    /// The longest period without the data (in the requests it takes to look
+    /// through it) that is still regarded as a halt of the trading and
+    /// recorded as such. Whatever follows a longer one is treated as the
+    /// beginning of the history: the k-lines of the halt are kept in the
+    /// cache, so its length must have a limit.
+    /// </summary>
+    private const int MaxHaltRequests = 20;
+
+    /// <summary>
+    /// Returns the largest number of the k-lines a halt of the trading can
+    /// last for to be recorded as such (see <see cref="MaxHaltRequests"/>).
+    /// </summary>
+    private int MaxHaltKLines => MaxHaltRequests * Math.Max(1, _client.MaxKLinesPerTime - 1);
+
+    /// <summary>
+    /// Returns the largest number of the requests it can take to retrieve the
+    /// data of the given interval.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The interval is longer than a single call is allowed to retrieve.
+    /// </exception>
+    private int GetMaxPasses(TimeGranularity granularity, DateTime timeBegin, DateTime timeEnd)
+    {
+        var begin = timeBegin.Max(_client.MinTime);
+
+        if (begin >= timeEnd)
+            return 1;
+
+        var kLinesRequested = (timeEnd - begin) / granularity.Span + 1;
+
+        // A request that extends the cache repeats the k-line it starts from.
+        var kLinesPerPass = Math.Max(1, _client.MaxKLinesPerTime - 1);
+        var passes = Math.Ceiling(kLinesRequested / kLinesPerPass);
+
+        // Refused before anything is requested: a caller that is not going to
+        // get the data must not cost the exchange a series of requests.
+        if (passes > MaxPassesLimit)
+            throw new InvalidOperationException("Too large time interval requested");
+
+        return (int)passes + ExtraPasses;
+    }
+
+    /// <summary>
+    /// Returns "true" if the cache covers the given interval as it is.
+    /// </summary>
+    private bool IsCached(string symbol, TimeGranularity granularity, DateTime timeBegin, DateTime timeEnd)
+    {
+        timeBegin = timeBegin.Max(_client.MinTime);
+
+        return timeBegin < timeEnd && _cache.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity)
+            .RetrieveRobustThreadSafe(timeBegin, timeEnd, out _) != null;
+    }
+
+    /// <summary>
+    /// Outcome of a single pass of <see cref="GetKLinesAsync"/>.
+    /// </summary>
+    /// <param name="Data">
+    /// The requested k-lines or "null" if the cache does not cover the requested interval (yet).
+    /// </param>
+    /// <param name="Success">Indicates that the exchange could be reached.</param>
+    /// <param name="Progress">
+    /// Indicates that the pass has changed what the cache lacks, so that
+    /// another one can be expected to get further. A pass that has changed
+    /// nothing is not worth repeating: the exchange has nothing else to give.
+    /// </param>
+    private readonly record struct PassResult(IList<KLine> Data, bool Success, bool Progress);
+
+    /// <summary>
+    /// What the passes of a single call of <see cref="GetKLinesAsync"/> learn
+    /// along the way and pass on to the ones that follow.
+    /// </summary>
+    private sealed class PassState
+    {
+        /// <summary>
+        /// The moment the data of the exchange ends at, if it turns out to
+        /// end before the requested interval does (the trading is halted,
+        /// the asset is delisted, or the clock of the exchange is behind
+        /// ours). There is nothing to wait for beyond it.
+        /// </summary>
+        public DateTime? DataEnd { get; set; }
+
+        /// <summary>
+        /// The moment the data is served from, if it could not be found out
+        /// whether the history of the asset begins there or merely resumes
+        /// after a long halt (the exchange did not answer the question).
+        /// The call is served with what is known; the question is asked
+        /// again by the next one.
+        /// </summary>
+        public DateTime? DataBegin { get; set; }
+    }
+
+    /// <summary>
     /// Returns "k-line" data.
     /// </summary>
+    /// <remarks>
+    /// A single request to the exchange does not always suffice. One case is
+    /// an interval that begins before the asset was listed: the first request
+    /// brings whatever history there is, and only the second one (which finds
+    /// nothing older) reveals that the history begins there. The other case is
+    /// an interval longer than what the exchange delivers at once: it is
+    /// retrieved piece by piece. The caller is not supposed to know about
+    /// either, hence the repetition.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The interval is longer than a single call is allowed to retrieve
+    /// (and the cache does not happen to cover it).
+    /// </exception>
     public async Task<(IList<KLine> Data, bool Success)> GetKLinesAsync(string symbol,
         TimeGranularity granularity, DateTime timeBegin, DateTime timeEnd,
         bool ensureLatestData)
+    {
+        int maxPasses;
+
+        try
+        {
+            maxPasses = GetMaxPasses(granularity, timeBegin, timeEnd.Min(UtcNow()));
+        }
+        catch (InvalidOperationException) when (IsCached(symbol, granularity, timeBegin, timeEnd.Min(UtcNow())))
+        {
+            // What is in the cache already costs the exchange nothing, however long it is.
+            maxPasses = 1;
+        }
+
+        var state = new PassState();
+
+        var result = await GetKLinesSinglePassAsync(symbol, granularity, timeBegin, timeEnd, ensureLatestData, state);
+
+        if (!NeedsAnotherPass(result))
+            return (result.Data, result.Success);
+
+        // The rest of the requests is issued by one caller at a time. Those
+        // that wait find the data in the cache once it is their turn.
+        var gate = _gates.GetOrAdd((symbol, granularity), _ => new SemaphoreSlim(1, 1));
+
+        await gate.WaitAsync();
+
+        try
+        {
+            for (var pass = 1; pass < maxPasses && NeedsAnotherPass(result); pass++)
+                result = await GetKLinesSinglePassAsync(symbol, granularity, timeBegin, timeEnd,
+                    ensureLatestData, state);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        return (result.Data, result.Success);
+    }
+
+    /// <summary>
+    /// Returns "true" if the given outcome of a pass calls for another pass.
+    /// </summary>
+    private static bool NeedsAnotherPass(PassResult result) => result is { Data: null, Success: true, Progress: true };
+
+    /// <summary>
+    /// Retrieves anew the k-lines of the given interval that were cached
+    /// while they were forming and have closed since (see <see cref="FormingKLines"/>).
+    /// </summary>
+    /// <remarks>
+    /// This is done on the "best effort" basis: if the exchange can't be
+    /// reached or has nothing to say, the caller is served with what is
+    /// cached, and another attempt is made later.
+    /// </remarks>
+    private async Task CorrectClosedKLinesAsync(string symbol, TimeGranularity granularity,
+        BlockGrid cacheGrid, FormingKLines forming, DateTime timeBegin, DateTime timeEnd, DateTime localNow)
+    {
+        var due = forming.BeginCorrection(localNow, timeBegin, timeEnd, MaxCorrectionsPerCall);
+        var unreachable = false;
+
+        foreach (var (openTime, closeTime) in due)
+        {
+            var answered = false;
+            var found = false;
+
+            try
+            {
+                // An exchange that has just failed to answer is not asked
+                // again within the same call: the caller is waiting.
+                if (unreachable) continue;
+
+                var result = await _client.GetKLinesAsync(symbol, granularity,
+                    startTime: openTime, endTime: closeTime, limit: null);
+
+                answered = result.Success;
+                unreachable = !answered;
+
+                var corrected = answered
+                    ? result.KLines?.Where(x => x != null && x.OpenTime == openTime).ToArray() ?? []
+                    : [];
+
+                if (corrected.Length > 0)
+                {
+                    found = true;
+                    cacheGrid.AppendThreadSafe(corrected);
+                    forming.Register(corrected, localNow);
+                }
+            }
+            finally
+            {
+                // The delay before the next attempt counts from the moment
+                // this one is over: a request can take long to fail.
+                forming.EndCorrection(openTime, UtcNow(), answered, found);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns "true" if the given intervals have the same boundaries.
+    /// </summary>
+    private static bool AreSame(TimeInterval first, TimeInterval second) =>
+        first?.Begin == second?.Begin && first?.End == second?.End;
+
+    /// <summary>
+    /// Returns the cached k-line that the given gap of the cache begins
+    /// after, provided the given k-lines (retrieved to fill the gap in) can
+    /// be anchored to it: whatever lies between that k-line and the first
+    /// retrieved one is then missing on the exchange (it was down or the
+    /// trading was halted) and is to be filled with the "invalid" k-lines
+    /// like any other gap of the kind. Without that the two parts of the
+    /// cache would never join. Returns "null" if there is nothing to anchor to.
+    /// </summary>
+    /// <remarks>
+    /// Only applicable if the answer of the exchange is complete. When there
+    /// is more than a single request delivers, what is missing from the
+    /// answer has merely not been delivered yet.
+    /// </remarks>
+    private KLine FindAnchor(IList<KLine> retrieved, TimeInterval cacheGapInterval,
+        TimeGranularity granularity, BlockGrid cacheGrid)
+    {
+        if (cacheGapInterval.IsOpenToTheLeft() || retrieved == null || retrieved.Count == 0 ||
+            retrieved.Count >= _client.MaxKLinesPerTime)
+            return null;
+
+        // A couple of spans back, because the span of a "month" is an approximation.
+        var preceding = cacheGrid.RetrieveRobustThreadSafe(
+            cacheGapInterval.Begin.Subtract(granularity.Span * 2), cacheGapInterval.Begin, out _);
+
+        return preceding?.LastOrDefault(x => x != null && !x.IsInvalid() && x.OpenTime < retrieved[0].OpenTime);
+    }
+
+    /// <summary>
+    /// Looks for the k-lines that precede the given moment, before which the
+    /// exchange has just reported to have nothing within a single request.
+    /// That is how the beginning of the history of an asset looks, but also
+    /// a halt of the trading that is longer than a single request covers.
+    /// </summary>
+    /// <returns>
+    /// The k-lines of the latest period with the data that precedes the given
+    /// moment (empty if there is none, i.e. the history does begin there, or
+    /// if it is too far back, see <see cref="MaxHaltRequests"/>), and whether
+    /// the exchange has answered at all ("false" means the question remains open).
+    /// </returns>
+    private async Task<(IList<KLine> KLines, bool Answered)> FindKLinesBeforeAsync(string symbol,
+        TimeGranularity granularity, DateTime time)
+    {
+        if (time <= _client.MinTime)
+            return ([], true);
+
+        // The cheap question first: is there anything at all? In by far the
+        // most of the cases there is not, and that is the end of it.
+        var any = await _client.GetKLinesAsync(symbol, granularity,
+            startTime: _client.MinTime, endTime: time.Subtract(GapSpan), limit: 1);
+
+        if (!any.Success)
+            return (null, false);
+
+        if (any.KLines is not { Count: > 0 })
+            return ([], true);
+
+        // There is. The search goes back in time, a request worth of k-lines
+        // at a step, so every answer is complete and its last k-line is the
+        // one the halt has begun after.
+        var span = granularity.Span * Math.Max(1, _client.MaxKLinesPerTime - 1);
+        var end = time.Subtract(GapSpan);
+
+        for (var request = 0; request < MaxHaltRequests && end > _client.MinTime; request++)
+        {
+            var begin = end.Subtract(span).Max(_client.MinTime);
+
+            var found = await _client.GetKLinesAsync(symbol, granularity, startTime: begin, endTime: end, limit: 1500);
+
+            if (!found.Success)
+                return (null, false);
+
+            if (found.KLines is { Count: > 0 })
+                return (found.KLines, true);
+
+            end = begin.Subtract(GapSpan);
+        }
+
+        return ([], true);
+    }
+
+    /// <summary>
+    /// Returns "k-line" data from the cache, having issued at most one
+    /// request to the exchange to fill the cache in (the corrections of the
+    /// k-lines that were cached while forming and the questions about the
+    /// periods without the data aside).
+    /// </summary>
+    private async Task<PassResult> GetKLinesSinglePassAsync(string symbol,
+        TimeGranularity granularity, DateTime timeBegin, DateTime timeEnd,
+        bool ensureLatestData, PassState state)
     {
         // Binance client usually has troubles retrieving
         // k-lines that are less than a few seconds "old".
         // To mitigate this issue we make our local
         // time to lag for 1 second.
-        var localNow = DateTime.UtcNow.RoundToSeconds(1);
+        var localNow = UtcNow().RoundToSeconds(1);
         timeEnd = timeEnd.Min(localNow);
         timeBegin = timeBegin.Max(_client.MinTime);
 
+        // The end of the interval as the caller sees it: what follows can
+        // shorten the interval to what the exchange actually has.
+        var requestedEnd = timeEnd;
+
+        if (state.DataEnd is { } dataEnd)
+            timeEnd = timeEnd.Min(dataEnd);
+
+        if (state.DataBegin is { } dataBegin)
+            timeBegin = timeBegin.Max(dataBegin);
+
         if (timeBegin >= timeEnd)
-            return (new List<KLine>(), true);
+            return new PassResult(new List<KLine>(), true, false);
 
         var cacheGrid = _cache.GetAssetViewThreadSafe(symbol).GetGridThreadSafe(granularity);
+        var forming = _formingKLines.GetOrAdd((symbol, granularity), _ => new FormingKLines());
+
+        await CorrectClosedKLinesAsync(symbol, granularity, cacheGrid, forming, timeBegin, timeEnd, localNow);
 
         var cachedResult = cacheGrid.RetrieveRobustThreadSafe(timeBegin, timeEnd, out var cacheGapInterval);
 
@@ -143,45 +690,191 @@ public class ExchangeClient<C> : IClientCached
                     startTime: lastKline.OpenTime, endTime: lastKline.CloseTime, limit: null);
 
                 if (!binanceResult.Success)
-                    return (new List<KLine>(), false); 
+                    return new PassResult(new List<KLine>(), false, false);
 
-                var updatedKline = binanceResult.KLines[^1];
-                cachedResult[^1] = updatedKline;
+                // An answer without the k-line (the exchange can be slow to
+                // report one that has just opened) leaves what is cached in place.
+                if (binanceResult.KLines is { Count: > 0 })
+                {
+                    var updatedKline = binanceResult.KLines[^1];
+                    cachedResult[^1] = updatedKline;
 
-                cacheGrid.AppendThreadSafe([updatedKline]);
+                    cacheGrid.AppendThreadSafe([updatedKline]);
+                    forming.Register([updatedKline], localNow);
+                }
             }
 
-            return (cachedResult, true);
+            return new PassResult(cachedResult, true, false);
         }
 
         var interval = GetTimeIntervalToRetrieveFromServer(timeBegin, timeEnd, granularity, cacheGapInterval, localNow);
+        var zeroTimeBefore = cacheGrid.ZeroTime;
 
         var kLines = await _client.GetKLinesAsync(symbol, granularity,
             startTime: interval.Begin, endTime: interval.End, limit: 1500);
 
         if (!kLines.Success)
-            return (new List<KLine>(), false);
+            return new PassResult(new List<KLine>(), false, false);
 
-        var kLinesArray = FillGapsGeneral(kLines.KLines, granularity, _client.MinTime);
+        var retrieved = kLines.KLines ?? [];
+
+        if (retrieved.Count == 0 && !cacheGapInterval.IsOpenToTheLeft() && cacheGapInterval.IsOpenToTheRight() &&
+            interval.End < timeEnd)
+        {
+            // The cache is extended forward a request worth of k-lines at a
+            // time, and this time there is nothing: the trading was halted
+            // for at least that long. Whether it has resumed since is another
+            // question, which is asked about the rest of the interval at once.
+            var beyond = await _client.GetKLinesAsync(symbol, granularity,
+                startTime: cacheGapInterval.Begin, endTime: timeEnd, limit: 1500);
+
+            if (beyond.Success && beyond.KLines is { Count: > 0 })
+                retrieved = beyond.KLines;
+        }
+
+        var retrievedCount = retrieved.Count;
+
+        // What this pass has found out apart from the k-lines themselves.
+        var learned = false;
+
+        var anchor = FindAnchor(retrieved, cacheGapInterval, granularity, cacheGrid);
+
+        if (anchor != null)
+        {
+            var holeBegin = granularity.GetNextOpenTime(anchor.OpenTime);
+            var holeEnd = retrieved[0].OpenTime;
+
+            if (holeBegin < holeEnd && (holeEnd - holeBegin) / granularity.Span > MaxHaltKLines)
+            {
+                // Too long a period to keep in the cache k-line by k-line:
+                // what follows it is treated as the beginning of the history.
+                cacheGrid.SetZeroTimePointThreadSafe(holeEnd);
+                anchor = null;
+            }
+            else if (holeBegin < holeEnd)
+            {
+                // The answer does not continue where the cache ends. Before
+                // that is recorded as a period the exchange has no data for
+                // (the record is permanent), the exchange is asked about that
+                // very period: an answer can also lack its beginning for no
+                // good reason.
+                var confirmation = await _client.GetKLinesAsync(symbol, granularity,
+                    startTime: holeBegin, endTime: holeEnd.Subtract(GapSpan), limit: null);
+
+                if (!confirmation.Success)
+                    anchor = null;
+                else if (confirmation.KLines is { Count: > 0 })
+                {
+                    // There is data after all. It is cached as it is, and the
+                    // next pass sees what is still missing.
+                    var confirmed = FillGapsGeneral(confirmation.KLines, granularity, _client.MinTime);
+
+                    if (confirmed.Length > 0)
+                    {
+                        cacheGrid.AppendThreadSafe(confirmed);
+                        forming.Register(confirmation.KLines, localNow);
+                    }
+
+                    anchor = null;
+                }
+            }
+        }
+
+        var kLinesArray = FillGapsGeneral(anchor == null ? retrieved : [anchor, .. retrieved],
+            granularity, _client.MinTime);
+
+        // The anchor itself is not written back: it comes from the cache, and
+        // in the meantime it could have been replaced there with a newer
+        // version of itself (see FormingKLines).
+        if (anchor != null && kLinesArray.Length > 0)
+            kLinesArray = kLinesArray[1..];
         
         if (kLinesArray.Length > 0)
         {
             cacheGrid.AppendThreadSafe(kLinesArray);
 
-            if (kLinesArray[0].OpenTime == interval.End)
-                cacheGrid.SetZeroTimePointThreadSafe(kLinesArray[0].OpenTime);
+            // Only what has actually been retrieved just now.
+            forming.Register(retrieved, localNow);
+
+            // A request for what precedes the cached data that brings nothing
+            // but the k-line it ends at: either the history begins there, or
+            // the trading was halted for longer than a single request covers.
+            // (A request that fills in a gap between two cached parts can
+            // bring the same without meaning anything of the kind.)
+            if (cacheGapInterval.IsOpenToTheLeft() && kLinesArray[0].OpenTime == interval.End)
+            {
+                var first = kLinesArray[0];
+                var (older, answered) = await FindKLinesBeforeAsync(symbol, granularity, interval.Begin);
+
+                if (!answered)
+                {
+                    // The question remains open. This call is served with
+                    // what there is; the next one asks again.
+                    state.DataBegin = first.OpenTime;
+                    learned = true;
+                }
+                else if (older.Count == 0)
+                    cacheGrid.SetZeroTimePointThreadSafe(first.OpenTime);
+                else
+                {
+                    // A long halt: what precedes it is cached together with
+                    // the record of the halt itself, which joins the two parts.
+                    var bridged = FillGapsGeneral([.. older, first], granularity, _client.MinTime);
+
+                    if (bridged.Length > 0)
+                    {
+                        cacheGrid.AppendThreadSafe(bridged);
+                        forming.Register(older, localNow);
+                    }
+                }
+            }
+
+            // What has just been retrieved could have revealed that a k-line
+            // cached while forming has closed (see FormingKLines).
+            await CorrectClosedKLinesAsync(symbol, granularity, cacheGrid, forming, timeBegin, timeEnd, localNow);
         }
 
-        if (kLinesArray.Length <= 1 && !cacheGapInterval.IsOpenToTheLeft())
+        // What has been learned changes the interval itself, so it is for
+        // the next pass to retrieve it.
+        if (learned)
+            return new PassResult(null, true, true);
+
+        var data = cacheGrid.RetrieveRobustThreadSafe(timeBegin, timeEnd, out var gapAfter);
+
+        if (data != null)
+            return new PassResult(data, true, false);
+
+        if (retrievedCount <= 1 && !cacheGapInterval.IsOpenToTheLeft())
         {
-            // This is a glitch of Binance client (or server)
-            // because, in fact, we have even an older data present
-            // in the cache.
-            // So, let's just return what we have.
-            return (cacheGrid.RetrieveRobustThreadSafe(timeBegin, cacheGapInterval.Begin, out _), true);
+            // The exchange has (next to) nothing to add to what is cached:
+            // it has not produced the next k-line yet (its clock is behind
+            // ours, or the trading is halted), or this is a glitch of its
+            // client or server. So, let's just return what we have.
+            return new PassResult(cacheGrid.RetrieveRobustThreadSafe(timeBegin, cacheGapInterval.Begin, out _),
+                true, false);
         }
 
-        return (cacheGrid.RetrieveRobustThreadSafe(timeBegin, timeEnd, out _), true);
+        // The request has reached the end of the interval and the answer is
+        // complete, yet the data ends earlier: there is nothing newer on the
+        // exchange. What remains is to retrieve the interval up to there.
+        if (kLinesArray.Length > 0 && interval.End >= requestedEnd && retrievedCount < _client.MaxKLinesPerTime)
+        {
+            var end = granularity.GetNextOpenTime(kLinesArray[^1].OpenTime);
+
+            if (end < timeEnd && end > timeBegin)
+            {
+                state.DataEnd = end;
+
+                return new PassResult(null, true, true);
+            }
+        }
+
+        // Another pass is only worth making if this one has changed what is
+        // missing: the gap has moved, or the beginning of the history has
+        // been found.
+        var progress = !AreSame(cacheGapInterval, gapAfter) || cacheGrid.ZeroTime != zeroTimeBefore;
+
+        return new PassResult(null, true, progress);
     }
 
     /// <summary>
