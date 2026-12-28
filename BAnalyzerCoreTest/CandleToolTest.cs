@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Globalization;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Ollama;
 using FluentAssertions;
@@ -45,6 +46,18 @@ public class CandleToolTest
             Volume = 1000.0 + i
         }).ToList();
     }
+
+    /// <summary>
+    /// Returns the rows of the table of hourly candles the given result contains.
+    /// </summary>
+    private static string[] Rows(ToolCallResult result) => result.Content.Split(Environment.NewLine)
+        .Where(x => x.StartsWith("01-0", StringComparison.Ordinal)).ToArray();
+
+    /// <summary>
+    /// Builds a request for the given number of hourly candles.
+    /// </summary>
+    private static ToolCall HourlyCall(int count) => StubToolClient.Call(
+        $$"""{"symbol":"BTCUSDT","granularity":"1h","count":{{count}}}""", CandleTool.ToolName);
 
     [TestMethod]
     public void GetDefinition_RestrictsGranularityToTheSupportedValues()
@@ -87,7 +100,7 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"btcusdt","granularity":"1d","count":10}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -110,7 +123,7 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"BTCUSDT","granularity":"1h","count":100000}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -130,14 +143,13 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"BTCUSDT","granularity":"1h","count":3}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
-        var rows = result.Content.Split(Environment.NewLine)
-            .Where(x => x.StartsWith("2025-01-01", StringComparison.Ordinal)).ToArray();
+        var rows = Rows(result);
 
         rows.Should().HaveCount(3);
-        rows[^1].Should().Contain("09:00");
+        rows[^1].Should().StartWith("01-01 09:00");
     }
 
     [TestMethod]
@@ -149,7 +161,7 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"BTCUSDT","granularity":"1h","count":"5"}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -164,7 +176,7 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"BTCUSDT","granularity":"3s","count":5}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeFalse();
@@ -180,7 +192,7 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"granularity":"1h","count":5}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeFalse();
@@ -196,7 +208,7 @@ public class CandleToolTest
         // Act
         var result = await registry.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"NOSUCHPAIR","granularity":"1h","count":5}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeFalse();
@@ -212,9 +224,190 @@ public class CandleToolTest
         // Act
         var result = await tool.ExecuteAsync(
             StubToolClient.Call("""{"symbol":"BTCUSDT","granularity":"1h","count":2}""",
-                CandleTool.ToolName), CancellationToken.None);
+                CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Content.Should().Contain("not a raw trade tape");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_RendersTheCandlesCompactly()
+    {
+        // Arrange
+        var tool = new CandleTool(new StubToolClient(CreateCandles(2)));
+
+        // Act
+        var result = await tool.ExecuteAsync(HourlyCall(2), ToolBudget.Unlimited, CancellationToken.None);
+
+        // Assert: every character of a row costs the model about a token, so
+        // there are no padded separators and no year (the header has it).
+        Rows(result).Should().Equal("01-01 00:00,100,110,90,105,1000", "01-01 01:00,101,111,91,106,1001");
+        result.Content.Should().Contain("2025-01-01 00:00").And.Contain("open,high,low,close,volume");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_LongPeriod_KeepsTheYear()
+    {
+        // Arrange: hourly candles that are a year apart can't be told apart by the month and the day.
+        var candles = CreateCandles(2);
+        candles[1] = candles[1] with { OpenTime = candles[0].OpenTime.AddYears(1) };
+
+        var tool = new CandleTool(new StubToolClient(candles));
+
+        // Act
+        var result = await tool.ExecuteAsync(HourlyCall(2), ToolBudget.Unlimited, CancellationToken.None);
+
+        // Assert
+        result.Content.Should().Contain("2025-01-01 00:00,").And.Contain("2026-01-01 00:00,");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_LimitedBudget_ReturnsTheMostRecentCandlesThatFitAndSaysSo()
+    {
+        // Arrange
+        var tool = new CandleTool(new StubToolClient(CreateCandles(200)));
+        var budget = new ToolBudget(1500);
+
+        // Act
+        var result = await tool.ExecuteAsync(HourlyCall(200), budget, CancellationToken.None);
+
+        // Assert
+        result.Success.Should().BeTrue();
+        budget.Fits(result.Content).Should().BeTrue();
+
+        var rows = Rows(result);
+
+        rows.Length.Should().BeInRange(10, 199);
+        rows[^1].Should().StartWith("01-09 07:00", "the most recent candles are the ones to keep");
+
+        // Silently returning less than was asked for would let the model draw
+        // conclusions from a series it believes to be longer than it is.
+        result.Content.Should().Contain($"only the {rows.Length} most recent candles");
+        result.Content.Should().StartWith($"BTCUSDT: {rows.Length} 1h candles");
+        result.Summary.Should().Contain("limited by the context");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_SufficientBudget_ReturnsEverythingWithoutANote()
+    {
+        // Arrange
+        var tool = new CandleTool(new StubToolClient(CreateCandles(20)));
+
+        // Act
+        var result = await tool.ExecuteAsync(HourlyCall(20), new ToolBudget(5000), CancellationToken.None);
+
+        // Assert
+        Rows(result).Should().HaveCount(20);
+        result.Content.Should().NotContain("Note:");
+        result.Summary.Should().NotContain("limited");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_NoRoomForASingleCandle_ReportsFailure()
+    {
+        // Arrange
+        var tool = new CandleTool(new StubToolClient(CreateCandles(20)));
+
+        // Act
+        var result = await tool.ExecuteAsync(HourlyCall(20), new ToolBudget(50), CancellationToken.None);
+
+        // Assert
+        result.Success.Should().BeFalse();
+        result.Content.Should().Contain("context");
+    }
+
+    [TestMethod]
+    [DataRow(104321.55, 5, "104322")]
+    [DataRow(48055.9, 5, "48056")]
+    [DataRow(1530.18, 5, "1530.2")]
+    [DataRow(100.0, 5, "100")]
+    [DataRow(0.00051234567, 5, "0.00051235")]
+    [DataRow(1.5, 5, "1.5")]
+    [DataRow(123456.7, 4, "123457")]
+    [DataRow(1234.56, 4, "1235")]
+    [DataRow(0.0, 5, "0")]
+    [DataRow(-12.3456, 4, "-12.35")]
+    public void FormatSignificant_NeverUsesTheScientificNotation(double value, int digits, string expected)
+    {
+        ToolArguments.FormatSignificant(value, digits).Should().Be(expected);
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_LargePricesAndVolumes_AreReportedInFull()
+    {
+        // Arrange: the magnitudes of a major pair, where the limit of the
+        // significant digits is shorter than the integer part.
+        var candles = CreateCandles(1).Select(x => x with
+        {
+            OpenPrice = 104321.55, HighPrice = 104999.4, LowPrice = 103870.12,
+            ClosePrice = 104500.0, Volume = 123456.7
+        }).ToList();
+
+        var tool = new CandleTool(new StubToolClient(candles));
+
+        // Act
+        var result = await tool.ExecuteAsync(HourlyCall(1), ToolBudget.Unlimited, CancellationToken.None);
+
+        // Assert: the scientific notation is both longer and less precise.
+        Rows(result).Should().Equal("01-01 00:00,104322,104999,103870,104500,123457");
+        result.Content.Should().NotContain("E+");
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_ForeignCulture_KeepsTheHeaderConsistentWithTheRows()
+    {
+        // Arrange: a culture with a calendar and a time separator of its own.
+        var original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+        try
+        {
+            var tool = new CandleTool(new StubToolClient(CreateCandles(2)));
+
+            // Act
+            var result = await tool.ExecuteAsync(HourlyCall(2), ToolBudget.Unlimited, CancellationToken.None);
+
+            // Assert: the rows leave the year out and rely on the header for it.
+            result.Content.Should().Contain("from 2025-01-01 00:00 to 2025-01-01 01:00 UTC");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_AnyBudget_IsNeverExceededAndTheHeaderTellsTheTruth()
+    {
+        // Arrange: the largest table a single call can deliver, with the
+        // numbers of the largest size.
+        var candles = CreateCandles(CandleTool.MaxCandlesPerCall).Select(x => x with
+        {
+            OpenPrice = 104321.55, HighPrice = 104999.4, LowPrice = 103870.12,
+            ClosePrice = 104500.0, Volume = 123456.7
+        }).ToList();
+
+        var tool = new CandleTool(new StubToolClient(candles));
+
+        for (var tokens = 300; tokens <= 120000; tokens += tokens < 3000 ? 7 : 1999)
+        {
+            var budget = new ToolBudget(tokens);
+
+            // Act
+            var result = await tool.ExecuteAsync(HourlyCall(CandleTool.MaxCandlesPerCall), budget,
+                CancellationToken.None);
+
+            // Assert
+            budget.Fits(result.Content).Should().BeTrue($"the budget is {tokens} tokens");
+
+            if (!result.Success) continue;
+
+            var rows = result.Content.Split(Environment.NewLine).Count(x => x.Contains(",104322,"));
+
+            result.Content.Should().StartWith($"BTCUSDT: {rows} 1h candles");
+
+            if (rows < CandleTool.MaxCandlesPerCall)
+                result.Content.Should().Contain($"only the {rows} most recent candles");
+        }
     }
 }

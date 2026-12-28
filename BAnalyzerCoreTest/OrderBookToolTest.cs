@@ -68,7 +68,7 @@ public class OrderBookToolTest
         var tool = new OrderBookTool(new StubToolClient([], orderBook: CreateBook(10)));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT","order_items_count":2}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT","order_items_count":2}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Content.Should().Contain("Top 2 bids").And.Contain("Top 2 asks");
@@ -85,7 +85,7 @@ public class OrderBookToolTest
 
         // Act
         var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT","order_items_count":100000}"""),
-            CancellationToken.None);
+            ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Content.Should().Contain($"Top {OrderBookTool.MaxLevelsPerSide} bids");
@@ -99,7 +99,7 @@ public class OrderBookToolTest
         var tool = new OrderBookTool(new StubToolClient([], orderBook: CreateBook()));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"order_items_count":5}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"order_items_count":5}"""), ToolBudget.Unlimited, CancellationToken.None);
         
         // Assert   
         result.Success.Should().BeFalse();
@@ -113,7 +113,7 @@ public class OrderBookToolTest
         var tool = new OrderBookTool(new StubToolClient([]));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"NOSUCHPAIR","order_items_count":10}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"NOSUCHPAIR","order_items_count":10}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert   
         result.Success.Should().BeFalse();

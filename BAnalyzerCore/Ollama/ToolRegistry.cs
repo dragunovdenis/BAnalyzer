@@ -41,6 +41,49 @@ public sealed record ToolCallResult(string Content, string Summary, bool Success
 }
 
 /// <summary>
+/// How much of the context window of a model the result of a tool call is
+/// allowed to occupy.
+/// </summary>
+/// <param name="MaxTokens">
+/// The largest acceptable size of the result, in tokens, or "null" if the size
+/// is not limited.
+/// </param>
+/// <remarks>
+/// The context window is the scarcest resource of a conversation: a result
+/// that does not fit is not reported as an error by the service, it silently
+/// pushes the earlier messages (or itself) out of the sight of the model.
+/// The default value of the structure stands for "not limited".
+/// </remarks>
+public readonly record struct ToolBudget(int? MaxTokens)
+{
+    /// <summary>
+    /// The budget that does not limit anything.
+    /// </summary>
+    public static ToolBudget Unlimited => default;
+
+    /// <summary>
+    /// Indicates that the size of the result is limited.
+    /// </summary>
+    public bool IsLimited => MaxTokens.HasValue;
+
+    /// <summary>
+    /// Estimates the number of tokens the given text is going to occupy.
+    /// </summary>
+    /// <remarks>
+    /// One token per character. That is what the tokenizers actually spend on
+    /// the digits and the separators the tables of market data consist of
+    /// (measured: 1.08 characters per token for a table of candles), while for
+    /// an ordinary text it errs on the safe side.
+    /// </remarks>
+    public static int EstimateTokens(string text) => text?.Length ?? 0;
+
+    /// <summary>
+    /// Returns "true" if the given text fits into the budget.
+    /// </summary>
+    public bool Fits(string text) => !IsLimited || EstimateTokens(text) <= MaxTokens.Value;
+}
+
+/// <summary>
 /// A single "tool" a model can be offered.
 /// </summary>
 /// <remarks>
@@ -58,9 +101,10 @@ public interface ITool
     ToolDefinition GetDefinition();
 
     /// <summary>
-    /// Serves the given <paramref name="call"/>.
+    /// Serves the given <paramref name="call"/>, keeping the size of the
+    /// result within the given <paramref name="budget"/>.
     /// </summary>
-    Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct);
+    Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct);
 }
 
 /// <summary>
@@ -76,9 +120,10 @@ public interface IToolExecutor
 
     /// <summary>
     /// Executes the given <paramref name="call"/> and returns the result to be
-    /// reported back to the model.
+    /// reported back to the model. The result never exceeds the given
+    /// <paramref name="budget"/>.
     /// </summary>
-    Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct);
+    Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct);
 }
 
 /// <summary>
@@ -111,7 +156,7 @@ public sealed class ToolRegistry : IToolExecutor
     /// returned record: a model must always get an answer it can react to,
     /// because an exception here would cost the user the entire conversation turn.
     /// </remarks>
-    public async Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct)
+    public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
         if (call == null)
             return ToolCallResult.Failure("The tool call is empty.", "Invalid tool call");
@@ -125,7 +170,12 @@ public sealed class ToolRegistry : IToolExecutor
 
         try
         {
-            return await tool.ExecuteAsync(call, ct).ConfigureAwait(false);
+            var result = await tool.ExecuteAsync(call, budget, ct).ConfigureAwait(false);
+
+            // The tools are supposed to respect the budget on their own (only
+            // they know how to give less without giving nonsense). This is the
+            // safety net for the ones that could not or did not.
+            return budget.Fits(result.Content) ? result : DescribeOverflow(result, budget);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -137,6 +187,17 @@ public sealed class ToolRegistry : IToolExecutor
                 "Market data request failed");
         }
     }
+
+    /// <summary>
+    /// Builds the result that replaces the given one, which is too large for
+    /// the given <paramref name="budget"/>.
+    /// </summary>
+    private static ToolCallResult DescribeOverflow(ToolCallResult result, ToolBudget budget) =>
+        ToolCallResult.Failure(
+            $"The requested data (about {ToolBudget.EstimateTokens(result.Content)} tokens) does not fit into " +
+            $"what is left of the context of the conversation (about {budget.MaxTokens} tokens), so it was " +
+            "not returned. Ask for less data or answer with the data you already have.",
+            $"{result.Summary}: does not fit into the context");
 
     /// <summary>
     /// Returns the tool with the given <paramref name="name"/> or "null" if
@@ -201,6 +262,37 @@ public static class ToolArguments
             return parsed;
 
         return null;
+    }
+
+    /// <summary>
+    /// Formats the given value with (at least) the given number of significant
+    /// digits, the way a model reads it most reliably: in the invariant
+    /// culture and never in the scientific notation.
+    /// </summary>
+    /// <remarks>
+    /// The standard "G" format does limit the significant digits, but it
+    /// switches to the scientific notation as soon as the integer part does
+    /// not fit into them ("1.0432E+05" for a price of 104321.55), which is
+    /// both longer and less precise than the number itself. Here the integer
+    /// part is always reported in full; only the fraction is rounded.
+    /// </remarks>
+    public static string FormatSignificant(double value, int digits)
+    {
+        var c = CultureInfo.InvariantCulture;
+
+        if (value == 0 || double.IsNaN(value) || double.IsInfinity(value))
+            return value.ToString(c);
+
+        // Position of the leading digit: 0 for 1..9, 2 for 100..999, -1 for 0.1..0.9.
+        var magnitude = (int)Math.Floor(Math.Log10(Math.Abs(value)));
+
+        // The "F" format accepts a limited number of decimals; a value that
+        // needs more of them is too small to matter in this context.
+        var decimals = Math.Clamp(digits - 1 - magnitude, 0, 15);
+        var text = value.ToString("F" + decimals.ToString(c), c);
+
+        // The trailing zeros of a fraction carry no information.
+        return text.Contains('.') ? text.TrimEnd('0').TrimEnd('.') : text;
     }
 
     /// <summary>

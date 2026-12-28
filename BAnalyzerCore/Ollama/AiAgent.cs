@@ -81,8 +81,11 @@ public interface IAiAgentObserver
 /// at the disposal of the model: either it can't call them or the executor
 /// has none to offer.
 /// </param>
+/// <param name="Usage">
+/// What the turn has cost or "null" if the service has not reported it.
+/// </param>
 public sealed record AiTurnResult(string Answer, string Error,
-    bool Cancelled = false, bool ToolsUnavailable = false)
+    bool Cancelled = false, bool ToolsUnavailable = false, ChatTurnUsage Usage = null)
 {
     /// <summary>
     /// Indicates that the turn has produced an answer.
@@ -203,15 +206,17 @@ public sealed class AiAgent
     }
 
     /// <summary>
-    /// Returns the tools the given <paramref name="model"/> is to be offered or
-    /// "null" if there are none to offer, be it because the model can't call
-    /// them or because the executor has nothing to expose.
+    /// Returns the tools the given <paramref name="model"/> is to be offered
+    /// ("null" if there are none to offer, be it because the model can't call
+    /// them or because the executor has nothing to expose) together with the
+    /// capabilities of the model ("null" if they could not be determined).
     /// </summary>
     /// <remarks>
     /// The capabilities are cached by <see cref="IOllamaClient"/>, so asking
     /// about the same model again costs no extra request.
     /// </remarks>
-    private async Task<IReadOnlyList<ToolDefinition>> ResolveToolsAsync(string model, CancellationToken ct)
+    private async Task<(IReadOnlyList<ToolDefinition> Tools, ModelCaps? Caps)> ResolveToolsAsync(string model,
+        CancellationToken ct)
     {
         _observer?.OnActivityChanged(AiAgentActivity.CheckingModelCapabilities, model);
 
@@ -219,7 +224,26 @@ public sealed class AiAgent
 
         var definitions = caps is { Tools: true } ? _toolExecutor.GetToolDefinitions() : null;
 
-        return definitions is { Count: > 0 } ? definitions : null;
+        return (definitions is { Count: > 0 } ? definitions : null, caps);
+    }
+
+    /// <summary>
+    /// Returns the given <paramref name="options"/> with the requested context
+    /// window reduced to what the model can actually handle.
+    /// </summary>
+    /// <remarks>
+    /// Whatever is derived from the size of the window (first of all, the
+    /// amount of the market data the model is given) must be derived from
+    /// the size the model is really run with.
+    /// </remarks>
+    private static ChatRequestOptions LimitContextWindow(ChatRequestOptions options, ModelCaps? caps)
+    {
+        options ??= new ChatRequestOptions();
+
+        if (options.ContextWindow is not { } requested || caps is not { ContextWindow: > 0 } known)
+            return options;
+
+        return requested > known.ContextWindow ? options with { ContextWindow = known.ContextWindow } : options;
     }
 
     /// <summary>
@@ -229,15 +253,16 @@ public sealed class AiAgent
     /// through <paramref name="turnObserver"/>. The turn can be interrupted
     /// with <see cref="Cancel"/> or through <paramref name="ct"/>.
     /// </summary>
-    /// <param name="thinking">
-    /// The thinking level to request (applies to every request of the turn).
+    /// <param name="options">
+    /// The settings of the turn (apply to every request of it). Can be "null".
+    /// The context window is reduced to the one of the model if it is larger.
     /// </param>
-    public Task<AiTurnResult> SendAsync(string model, string userText, ThinkingLevel? thinking,
+    public Task<AiTurnResult> SendAsync(string model, string userText, ChatRequestOptions options,
         IChatTurnObserver turnObserver, CancellationToken ct = default) => RunCancellableAsync(async token =>
     {
         // A model that can fetch the data on its own is given the means to
         // do so instead of a fixed snapshot it has not asked for.
-        var tools = await ResolveToolsAsync(model, token).ConfigureAwait(false);
+        var (tools, caps) = await ResolveToolsAsync(model, token).ConfigureAwait(false);
 
         if (tools == null)
             return new AiTurnResult(string.Empty, null, ToolsUnavailable: true);
@@ -247,11 +272,11 @@ public sealed class AiAgent
         _observer?.OnActivityChanged(AiAgentActivity.WaitingForModel, model);
 
         var result = await _turnRunner.RunAsync(model, _history, tools,
-                new ChatRequestOptions(thinking), turnObserver, token)
+                LimitContextWindow(options, caps), turnObserver, token)
             .ConfigureAwait(false);
 
         return new AiTurnResult(result.Answer, result.Error,
-            Cancelled: !result.Success && _cancelRequested);
+            Cancelled: !result.Success && _cancelRequested, Usage: result.Usage);
     }, ct);
 
     /// <summary>

@@ -58,11 +58,42 @@ public interface IChatTurnObserver
 }
 
 /// <summary>
+/// What a conversation turn has cost.
+/// </summary>
+/// <param name="ContextTokens">
+/// Number of tokens the conversation consists of once the turn is over, i.e.
+/// how much of the context window is occupied.
+/// </param>
+/// <param name="ContextWindow">
+/// Size of the context window the turn was run with, in tokens, or "null" if
+/// it was left up to the service.
+/// </param>
+/// <param name="GeneratedTokens">Number of tokens generated in the course of the turn (reasoning included).</param>
+/// <param name="GenerationDuration">Time it took to generate them.</param>
+/// <param name="CutOff">
+/// Indicates that the answer was cut short by a limit (most probably, of the
+/// context window) rather than finished by the model.
+/// </param>
+public sealed record ChatTurnUsage(int ContextTokens, int? ContextWindow, int GeneratedTokens,
+    TimeSpan GenerationDuration, bool CutOff)
+{
+    /// <summary>
+    /// Number of tokens generated per second or zero if it can't be determined.
+    /// </summary>
+    public double TokensPerSecond => GenerationDuration > TimeSpan.Zero
+        ? GeneratedTokens / GenerationDuration.TotalSeconds
+        : 0;
+}
+
+/// <summary>
 /// Outcome of a conversation turn.
 /// </summary>
 /// <param name="Answer">The answer of the model (empty if the turn failed).</param>
 /// <param name="Error">Description of the failure or "null" if there was none.</param>
-public sealed record ChatTurnResult(string Answer, string Error)
+/// <param name="Usage">
+/// What the turn has cost or "null" if the service has not reported it.
+/// </param>
+public sealed record ChatTurnResult(string Answer, string Error, ChatTurnUsage Usage = null)
 {
     /// <summary>
     /// Indicates that the turn has produced an answer.
@@ -85,12 +116,178 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
     public const int MaxToolIterations = 25;
 
     /// <summary>
+    /// The largest part of the context window a single request for the data
+    /// is allowed to occupy.
+    /// </summary>
+    public const double MaxToolShare = 0.4;
+
+    /// <summary>
+    /// The smallest amount of room (in tokens) worth serving a request for the
+    /// data with. With less than that left, the model is told to answer instead.
+    /// </summary>
+    /// <remarks>
+    /// It has to cover the smallest useful result of any tool: the header of
+    /// a table of candles alone takes about 500 tokens.
+    /// </remarks>
+    public const int MinToolTokens = 600;
+
+    /// <summary>
     /// The note that is put into the conversation once the model has exhausted
     /// its budget of the data requests.
     /// </summary>
     internal const string BudgetExhaustedNote =
         "The limit of the market data requests per message has been reached. " +
         "Answer with the data you already have.";
+
+    /// <summary>
+    /// The note that is put into the conversation instead of the requested
+    /// data once the context window has no room for it.
+    /// </summary>
+    internal const string ContextExhaustedNote =
+        "The context of the conversation is almost full, so the request was not served. " +
+        "Answer with the data you already have.";
+
+    /// <summary>
+    /// The error reported when the model has used up the room it had before
+    /// producing a single word of the answer.
+    /// </summary>
+    internal const string CutOffError =
+        "The model has reached the limit of its context before it could answer. " +
+        "Clear the context or choose a larger one.";
+
+    /// <summary>
+    /// Returns the part of the given context window (in tokens) that is kept
+    /// free of the market data, so that the model has room to reason and to answer.
+    /// </summary>
+    internal static int AnswerReserve(int contextWindow) => Math.Clamp(contextWindow / 4, 1024, 8192);
+
+    /// <summary>
+    /// Keeps track of what a turn costs, which is what the room left for the
+    /// market data is derived from.
+    /// </summary>
+    private sealed class Ledger(int? contextWindow, IReadOnlyList<ChatMessage> history)
+    {
+        /// <summary>
+        /// Size of the context window (in tokens) or "null" if it is not known.
+        /// </summary>
+        private int? _contextWindow = contextWindow is > 0 ? contextWindow : null;
+
+        /// <summary>
+        /// Size of the conversation (in tokens) as of the last response of the
+        /// model. Until there is one, it can only be estimated.
+        /// </summary>
+        private int _contextTokens = history.Sum(x => ToolBudget.EstimateTokens(x.Content));
+
+        /// <summary>
+        /// Estimated size of what has been added to the conversation since.
+        /// </summary>
+        private int _pendingTokens;
+
+        private int _generatedTokens;
+        private TimeSpan _generationDuration;
+        private bool _reported;
+
+        /// <summary>
+        /// Indicates that the last response was cut short by a limit.
+        /// </summary>
+        public bool CutOff { get; private set; }
+
+        /// <summary>
+        /// Indicates that the size of the context window is known.
+        /// </summary>
+        public bool KnowsContextWindow => _contextWindow.HasValue;
+
+        /// <summary>
+        /// Indicates that the service has been asked about the size of the
+        /// context window already (whatever the outcome).
+        /// </summary>
+        public bool ContextWindowLookedUp { get; set; }
+
+        /// <summary>
+        /// Supplies the size of the context window found out in the course of
+        /// the turn (the one the service has loaded the model with).
+        /// </summary>
+        public void SetContextWindow(int contextWindow)
+        {
+            if (contextWindow > 0) _contextWindow = contextWindow;
+        }
+
+        /// <summary>
+        /// Takes the cost of a response of the model into account.
+        /// </summary>
+        /// <param name="usage">The figures reported by the service ("null" if none).</param>
+        /// <param name="keptShare">
+        /// The part of the response (from 0 to 1) that stays in the conversation.
+        /// The reasoning does not: it is generated (and reported) together
+        /// with the rest, but it is never sent back to the model.
+        /// </param>
+        public void Register(ChatUsage usage, double keptShare)
+        {
+            // A response without the figures leaves the estimates in force.
+            if (usage == null)
+            {
+                CutOff = false;
+                return;
+            }
+
+            _reported = true;
+            _generatedTokens += usage.GeneratedTokens;
+            _generationDuration += usage.GenerationDuration;
+            CutOff = usage.IsCutOff;
+
+            var keptTokens = (int)Math.Ceiling(usage.GeneratedTokens * Math.Clamp(keptShare, 0, 1));
+
+            if (usage.PromptTokens > 0)
+            {
+                _contextTokens = usage.PromptTokens + keptTokens;
+                _pendingTokens = 0;
+            }
+            else
+            {
+                // The size of the request is missing (a service is free to
+                // leave a figure out), so what is known about the conversation
+                // so far must not be thrown away: it merely grows.
+                _pendingTokens += keptTokens;
+            }
+        }
+
+        /// <summary>
+        /// Takes a message added to the conversation (the result of a tool
+        /// call) into account.
+        /// </summary>
+        public void Register(ChatMessage message) =>
+            _pendingTokens += ToolBudget.EstimateTokens(message.Content);
+
+        /// <summary>
+        /// The room the result of the next tool call is allowed to occupy.
+        /// </summary>
+        public ToolBudget Budget
+        {
+            get
+            {
+                if (_contextWindow is not { } window)
+                    return ToolBudget.Unlimited;
+
+                var room = window - AnswerReserve(window) - _contextTokens - _pendingTokens;
+
+                return new ToolBudget(Math.Max(0, Math.Min(room, (int)(window * MaxToolShare))));
+            }
+        }
+
+        /// <summary>
+        /// Indicates that there is no room left that is worth serving a
+        /// request for the data with.
+        /// </summary>
+        public bool IsExhausted => Budget.MaxTokens < MinToolTokens;
+
+        /// <summary>
+        /// What the turn has cost so far or "null" if the service has not reported it.
+        /// </summary>
+        public ChatTurnUsage Usage => _reported
+            ? new ChatTurnUsage(_contextTokens + _pendingTokens, _contextWindow, _generatedTokens,
+                _generationDuration, CutOff)
+            : null;
+    }
 
     /// <summary>
     /// Runs a turn against the given <paramref name="history"/>, which gets
@@ -115,11 +312,18 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
         var restorePoint = history.ToList();
 
         var answer = new StringBuilder();
+        var ledger = new Ledger(options?.ContextWindow, history);
         string error = null;
 
         try
         {
-            await RunIterationsAsync(model, history, tools, options, observer, answer, ct).ConfigureAwait(false);
+            await RunIterationsAsync(model, history, tools, options, observer, answer, ledger, ct)
+                .ConfigureAwait(false);
+
+            // An answer that was cut off before it began is not a mere "empty
+            // answer": the user can do something about it.
+            if (ledger.CutOff && string.IsNullOrWhiteSpace(answer.ToString()))
+                error = CutOffError;
         }
         catch (Exception e)
         {
@@ -127,7 +331,7 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
             error = Describe(e, ct);
         }
 
-        var result = new ChatTurnResult(answer.ToString(), error);
+        var result = new ChatTurnResult(answer.ToString(), error, ledger.Usage);
 
         if (!result.Success)
         {
@@ -145,11 +349,11 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
     /// </summary>
     private async Task RunIterationsAsync(string model, List<ChatMessage> history,
         IReadOnlyList<ToolDefinition> tools, ChatRequestOptions options, IChatTurnObserver observer,
-        StringBuilder answer, CancellationToken ct)
+        StringBuilder answer, Ledger ledger, CancellationToken ct)
     {
         for (var iteration = 0; ; iteration++)
         {
-            var calls = await StreamAsync(model, history, tools, options, observer, answer, ct)
+            var calls = await StreamAsync(model, history, tools, options, observer, answer, ledger, ct)
                 .ConfigureAwait(false);
 
             // There is no dedicated "the model wants a tool" terminator in the
@@ -164,12 +368,19 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
             // its own words twice.
             history.Add(new ChatMessage(ChatRoles.Assistant, null, calls));
 
-            if (iteration >= MaxToolIterations - 1)
+            await ResolveContextWindowAsync(model, ledger, ct).ConfigureAwait(false);
+
+            var outOfIterations = iteration >= MaxToolIterations - 1;
+
+            if (outOfIterations || ledger.IsExhausted)
             {
-                // The budget is spent: nothing is executed anymore and the
-                // model is merely told why.
+                // The budget is spent (be it the number of the requests or the
+                // room in the context window): nothing is executed anymore
+                // and the model is merely told why.
+                var note = outOfIterations ? BudgetExhaustedNote : ContextExhaustedNote;
+
                 foreach (var call in calls)
-                    history.Add(new ChatMessage(ChatRoles.Tool, BudgetExhaustedNote, ToolName: call.Name));
+                    history.Add(new ChatMessage(ChatRoles.Tool, note, ToolName: call.Name));
 
                 observer.OnThinkingBreak();
 
@@ -177,12 +388,13 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
                 // model is unable to ask for anything else and has to answer.
                 // Merely telling it to stop would not do: the request that got
                 // us here proves it is willing to ignore that.
-                await StreamAsync(model, history, null, options, observer, answer, ct).ConfigureAwait(false);
+                await StreamAsync(model, history, null, options, observer, answer, ledger, ct)
+                    .ConfigureAwait(false);
 
                 return;
             }
 
-            await ExecuteCallsAsync(calls, history, observer, ct).ConfigureAwait(false);
+            await ExecuteCallsAsync(calls, history, observer, ledger, ct).ConfigureAwait(false);
 
             // What the model thinks next is a reaction to the data it has just
             // received, i.e. a new train of thought.
@@ -191,26 +403,82 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
     }
 
     /// <summary>
+    /// Finds out the size of the context window the service has loaded the
+    /// given <paramref name="model"/> with, unless the size is known already.
+    /// </summary>
+    /// <remarks>
+    /// When the size is left up to the service, it is still the service that
+    /// knows it, and by the time a model asks for the data it is loaded for
+    /// sure. Without that the data could not be limited at all, which on a
+    /// service set up with a small window means losing it without a trace.
+    /// If the service does not tell, the data stays unlimited.
+    /// </remarks>
+    private async Task ResolveContextWindowAsync(string model, Ledger ledger, CancellationToken ct)
+    {
+        if (ledger.KnowsContextWindow || ledger.ContextWindowLookedUp) return;
+
+        // Once per turn is enough: the window does not change while the
+        // model stays loaded, and a service that did not tell will not.
+        ledger.ContextWindowLookedUp = true;
+
+        var running = await client.GetRunningModelsAsync(ct).ConfigureAwait(false);
+
+        ct.ThrowIfCancellationRequested();
+
+        var loaded = running?.Models?.FirstOrDefault(x =>
+            string.Equals(x.Name, model, StringComparison.OrdinalIgnoreCase));
+
+        if (loaded?.ContextLength is > 0 and <= int.MaxValue)
+            ledger.SetContextWindow((int)loaded.ContextLength.Value);
+    }
+
+    /// <summary>
+    /// Returns the size (in characters) of the given tool calls as they are
+    /// kept in the conversation.
+    /// </summary>
+    private static int Measure(IReadOnlyList<ToolCall> calls) => calls.Sum(x =>
+        (x.Name?.Length ?? 0) +
+        (x.Arguments.ValueKind == System.Text.Json.JsonValueKind.Undefined ? 0 : x.Arguments.GetRawText().Length));
+
+    /// <summary>
     /// Streams a single response of the model, reporting it to the observer and
     /// returning the tool calls it has requested (if any).
     /// </summary>
     private async Task<IReadOnlyList<ToolCall>> StreamAsync(string model, IReadOnlyList<ChatMessage> history,
         IReadOnlyList<ToolDefinition> tools, ChatRequestOptions options, IChatTurnObserver observer,
-        StringBuilder answer, CancellationToken ct)
+        StringBuilder answer, Ledger ledger, CancellationToken ct)
     {
         var calls = new List<ToolCall>();
+        ChatUsage usage = null;
+        var thinkingLength = 0;
+        var contentLength = 0;
 
         await foreach (var chunk in client.ChatStreamAsync(model, history, tools, options, ct).ConfigureAwait(false))
         {
             if (chunk.ToolCalls != null) calls.AddRange(chunk.ToolCalls);
 
-            if (!string.IsNullOrEmpty(chunk.Thinking)) observer.OnThinking(chunk.Thinking);
+            if (chunk.Usage != null) usage = chunk.Usage;
+
+            if (!string.IsNullOrEmpty(chunk.Thinking))
+            {
+                observer.OnThinking(chunk.Thinking);
+                thinkingLength += chunk.Thinking.Length;
+            }
 
             if (string.IsNullOrEmpty(chunk.Content)) continue;
 
             observer.OnContent(chunk.Content);
             answer.Append(chunk.Content);
+            contentLength += chunk.Content.Length;
         }
+
+        // The service reports what has been generated as a single figure,
+        // while only a part of it (everything but the reasoning) stays in the
+        // conversation. The part is told by the lengths of the texts.
+        var keptLength = contentLength + Measure(calls);
+        var totalLength = keptLength + thinkingLength;
+
+        ledger.Register(usage, totalLength > 0 ? (double)keptLength / totalLength : 1);
 
         return calls;
     }
@@ -220,15 +488,23 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
     /// into the conversation.
     /// </summary>
     private async Task ExecuteCallsAsync(IReadOnlyList<ToolCall> calls, List<ChatMessage> history,
-        IChatTurnObserver observer, CancellationToken ct)
+        IChatTurnObserver observer, Ledger ledger, CancellationToken ct)
     {
         foreach (var call in calls)
         {
             observer.OnToolCallStarted();
 
-            var result = await toolExecutor.ExecuteAsync(call, ct).ConfigureAwait(false);
+            // The room shrinks with every result, so a request that comes late
+            // in a batch can find none left. It is still answered, because a
+            // model must get a reply to everything it has asked for.
+            var result = ledger.IsExhausted
+                ? ToolCallResult.Failure(ContextExhaustedNote, "No room left in the context")
+                : await toolExecutor.ExecuteAsync(call, ledger.Budget, ct).ConfigureAwait(false);
 
-            history.Add(new ChatMessage(ChatRoles.Tool, result.Content, ToolName: call.Name));
+            var message = new ChatMessage(ChatRoles.Tool, result.Content, ToolName: call.Name);
+
+            history.Add(message);
+            ledger.Register(message);
 
             // The data the model has chosen for itself is only trustworthy if
             // the choice is visible, hence it is always reported.

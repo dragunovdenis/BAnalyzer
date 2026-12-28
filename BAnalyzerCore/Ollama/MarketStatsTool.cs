@@ -61,7 +61,7 @@ public sealed class MarketStatsTool : ITool
         ]);
 
     /// <inheritdoc/>
-    public async Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct)
+    public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
         var symbol = ToolArguments.ReadString(call.Arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
 
@@ -96,7 +96,8 @@ public sealed class MarketStatsTool : ITool
 
         string Format(double value) => value.ToString("G6", c);
 
-        builder.AppendLine($"{stats.Symbol}: rolling 24-hour statistics as of {stats.TimeStamp:yyyy-MM-dd HH:mm:ss} UTC.");
+        builder.AppendLine($"{stats.Symbol}: rolling 24-hour statistics as of " +
+                           $"{stats.TimeStamp.ToString("yyyy-MM-dd HH:mm:ss", c)} UTC.");
         builder.AppendLine($"Last price: {Format(stats.LastPrice)}");
         builder.AppendLine($"Price 24h ago: {Format(stats.OpenPrice24H)}");
         builder.AppendLine($"24h high: {Format(stats.HighPrice24H)}");

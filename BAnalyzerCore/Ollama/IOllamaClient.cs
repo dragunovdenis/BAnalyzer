@@ -119,8 +119,42 @@ public sealed record ToolDefinition(string Name, string Description,
 /// collect the tool calls from all the chunks and decide what to do once the
 /// stream is over.
 /// </param>
+/// <param name="Usage">
+/// What the response has cost. Reported once, with the last chunk of a
+/// response, and "null" otherwise (or if the service does not report it).
+/// </param>
 public readonly record struct ChatChunk(string Content, string Thinking,
-    IReadOnlyList<ToolCall> ToolCalls = null);
+    IReadOnlyList<ToolCall> ToolCalls = null, ChatUsage Usage = null);
+
+/// <summary>
+/// What a single response of a model has cost, as reported by the service.
+/// </summary>
+/// <param name="DoneReason">Why the generation has stopped, for example "stop" or "length".</param>
+/// <param name="PromptTokens">Number of tokens the request (the whole conversation) consisted of.</param>
+/// <param name="GeneratedTokens">Number of tokens the model has generated (reasoning included).</param>
+/// <param name="LoadDuration">Time it took to load the model (zero if it was loaded already).</param>
+/// <param name="PromptDuration">Time it took the model to read the request.</param>
+/// <param name="GenerationDuration">Time it took the model to generate the response.</param>
+public sealed record ChatUsage(string DoneReason, int PromptTokens, int GeneratedTokens,
+    TimeSpan LoadDuration, TimeSpan PromptDuration, TimeSpan GenerationDuration)
+{
+    /// <summary>
+    /// The reason reported when a response is cut short by a limit (of the
+    /// context window or of the length of a response) rather than finished.
+    /// </summary>
+    public const string LengthReason = "length";
+
+    /// <summary>
+    /// Indicates that the response was cut short rather than finished.
+    /// </summary>
+    public bool IsCutOff => string.Equals(DoneReason, LengthReason, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Number of tokens the conversation consists of once the response is
+    /// added to it, i.e. how much of the context window is occupied.
+    /// </summary>
+    public int TotalTokens => PromptTokens + GeneratedTokens;
+}
 
 /// <summary>
 /// Capabilities of a model, as reported by the Ollama service.
@@ -149,7 +183,12 @@ public enum ThinkingLevel
 /// <param name="Thinking">
 /// The thinking level to request, or "null" to leave it up to the model.
 /// </param>
-public sealed record ChatRequestOptions(ThinkingLevel? Thinking = null);
+/// <param name="ContextWindow">
+/// Size of the context window to run the model with, in tokens, or "null" to
+/// leave it up to the service. The value must stay the same in the course of
+/// a conversation: the service reloads the model whenever it changes.
+/// </param>
+public sealed record ChatRequestOptions(ThinkingLevel? Thinking = null, int? ContextWindow = null);
 
 /// <summary>
 /// Outcome of an attempt to convert speech into text.

@@ -57,7 +57,7 @@ public class MarketStatsToolTest
         var tool = new MarketStatsTool(new StubToolClient([], marketStats: CreateStats()));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -78,7 +78,7 @@ public class MarketStatsToolTest
         var tool = new MarketStatsTool(new StubToolClient([], marketStats: CreateStats()));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert: the fraction of 0.025 must reach the model as "2.50%".
         result.Content.Should().Contain("2.50%");
@@ -92,7 +92,7 @@ public class MarketStatsToolTest
             marketStats: CreateStats(weightedAveragePrice: null, tradeCount: null)));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -106,7 +106,7 @@ public class MarketStatsToolTest
         var tool = new MarketStatsTool(new StubToolClient([], marketStats: CreateStats(tradeCount: 4321)));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Content.Should().Contain("24h number of trades").And.Contain("4321");
@@ -120,7 +120,7 @@ public class MarketStatsToolTest
         var tool = new MarketStatsTool(client);
 
         // Act
-        await tool.ExecuteAsync(Call("""{"symbol":" btcusdt "}"""), CancellationToken.None);
+        await tool.ExecuteAsync(Call("""{"symbol":" btcusdt "}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         client.LastMarketStatsSymbol.Should().Be("BTCUSDT");
@@ -133,7 +133,7 @@ public class MarketStatsToolTest
         var tool = new MarketStatsTool(new StubToolClient([], marketStats: CreateStats()));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeFalse();
@@ -147,7 +147,7 @@ public class MarketStatsToolTest
         var tool = new MarketStatsTool(new StubToolClient([]));
 
         // Act
-        var result = await tool.ExecuteAsync(Call("""{"symbol":"NOSUCHPAIR"}"""), CancellationToken.None);
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"NOSUCHPAIR"}"""), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeFalse();

@@ -36,6 +36,17 @@ saved as text.
 
 **Thinking** (low, medium, high) controls how much the model reasons before it answers. More thinking takes longer.
 
+**Context** is how much the model can keep in view at once: the conversation together with the market data it has requested. It is
+measured in tokens; a candle takes about 40 of them.
+
+* A larger context holds more data, but needs more memory. A model that no longer fits into the graphics card becomes several times
+  slower; the AI Helper warns you when that happens.
+* 32K is a good start for a graphics card with 24 GB of memory. Choose less if the model is slow, and "Server default" to use what the
+  Ollama server is configured with.
+* The model gets only as much market data as fits. If it asks for more candles than there is room for, it receives the most recent
+  ones and is told so. With "Server default" the limit is the context the server has loaded the model with.
+* The line under the selectors shows how much of the context is used. Press **Clear context** when it is nearly full.
+
 ## Ask by voice
 
 If the Ollama server has a model with the *audio* capability (e.g. `lfm3-audio`) and a microphone is connected, a microphone button appears
@@ -56,6 +67,8 @@ switch voice input off.
 | "No suitable models are available" | Download a model that supports both tools and thinking |
 | No microphone button | Download an audio model and connect a microphone |
 | Recording fails | Allow desktop apps to use the microphone: **Windows Settings → Privacy & security → Microphone** |
-| Answers are slow | Open **Ollama server** at the bottom: it shows the loaded models and whether they fit into the memory of the graphics card |
+| Answers are slow | Choose a smaller **Context**. Open **Ollama server** at the bottom: it shows the loaded models and whether they fit into the memory of the graphics card |
+| "The answer was cut off" | The context is full: press **Clear context** or choose a larger **Context** |
+| "… exceeds the available context size" | The conversation no longer fits into the context: press **Clear context** or choose a larger **Context** |
 
 > The AI Helper is a statistical analysis tool. Its predictions may never come true.

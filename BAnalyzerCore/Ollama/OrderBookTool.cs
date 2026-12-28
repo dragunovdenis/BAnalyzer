@@ -65,7 +65,7 @@ public sealed class OrderBookTool : ITool
         ]);
 
     /// <inheritdoc/>
-    public async Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct)
+    public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
         var symbol = ToolArguments.ReadString(call.Arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
 
@@ -107,7 +107,8 @@ public sealed class OrderBookTool : ITool
         var c = CultureInfo.InvariantCulture;
         var builder = new StringBuilder();
 
-        builder.AppendLine($"{symbol}: order book snapshot as of {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC.");
+        builder.AppendLine($"{symbol}: order book snapshot as of " +
+                           $"{DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", c)} UTC.");
         builder.AppendLine("This is the current state of the resting orders. It shows what the market is willing to do right now.");
 
         builder.AppendLine($"Top {Math.Min(levels, bids.Length)} bids (price | quantity):");

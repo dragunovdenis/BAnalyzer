@@ -38,7 +38,7 @@ public class ToolRegistryTest
 
         public ToolDefinition GetDefinition() => Definition;
 
-        public Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct)
+        public Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
         {
             CallCount++;
 
@@ -73,7 +73,7 @@ public class ToolRegistryTest
         var registry = new ToolRegistry(candles, book);
         
         // Act
-        var result = await registry.ExecuteAsync(Call("get_order_book"), CancellationToken.None);
+        var result = await registry.ExecuteAsync(Call("get_order_book"), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -92,7 +92,7 @@ public class ToolRegistryTest
         var registry = new ToolRegistry(candles, book);
 
         // Act
-        var result = await registry.ExecuteAsync(Call("get_the_future"), CancellationToken.None);
+        var result = await registry.ExecuteAsync(Call("get_the_future"), ToolBudget.Unlimited, CancellationToken.None);
 
         // Assert
         result.Success.Should().BeFalse();
@@ -106,7 +106,7 @@ public class ToolRegistryTest
         var registry = new ToolRegistry(new StubTool("get_candles", new InvalidOperationException("no network")));
 
         // Act
-        var result = await registry.ExecuteAsync(Call("get_candles"), CancellationToken.None);
+        var result = await registry.ExecuteAsync(Call("get_candles"), ToolBudget.Unlimited, CancellationToken.None);
         
         // Assert
         result.Success.Should().BeFalse();
@@ -120,9 +120,46 @@ public class ToolRegistryTest
         var registry = new ToolRegistry(new StubTool("get_candles"));
         
         // Act
-        var result = await registry.ExecuteAsync(null, CancellationToken.None);
+        var result = await registry.ExecuteAsync(null, ToolBudget.Unlimited, CancellationToken.None);
         
         // Assert
         result.Success.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_ResultWithinTheBudget_IsReturnedAsIs()
+    {
+        // Arrange
+        var registry = new ToolRegistry(new StubTool("get_candles"));
+
+        // Act
+        var result = await registry.ExecuteAsync(Call("get_candles"), new ToolBudget(1000), CancellationToken.None);
+
+        // Assert
+        result.Success.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_ResultBeyondTheBudget_IsReplacedWithAnExplanation()
+    {
+        // Arrange
+        var registry = new ToolRegistry(new StubTool("get_candles"));
+        var budget = new ToolBudget(5);
+
+        // Act
+        var result = await registry.ExecuteAsync(Call("get_candles"), budget, CancellationToken.None);
+
+        // Assert: a result that does not fit would silently push something
+        // out of the sight of the model, so the model is told to ask for less.
+        result.Success.Should().BeFalse();
+        result.Content.Should().Contain("does not fit").And.Contain("5 tokens");
+    }
+
+    [TestMethod]
+    public void ToolBudget_ByDefault_IsNotLimited()
+    {
+        default(ToolBudget).IsLimited.Should().BeFalse();
+        ToolBudget.Unlimited.Fits(new string('x', 1_000_000)).Should().BeTrue();
+        new ToolBudget(3).Fits("abcd").Should().BeFalse();
     }
 }

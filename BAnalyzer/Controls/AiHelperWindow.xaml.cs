@@ -70,6 +70,49 @@ public class ModelOptionVm(ModelInfo model)
 }
 
 /// <summary>
+/// A size of the context window the user can choose from.
+/// </summary>
+/// <param name="Tokens">
+/// The size, in tokens, or zero if it is left up to the Ollama service.
+/// </param>
+/// <param name="Name">The way the option is displayed.</param>
+public sealed record ContextOptionVm(int Tokens, string Name)
+{
+    /// <summary>
+    /// The size to use until the user chooses one. It is large enough for a
+    /// few hundred candles and small enough for a mid-size model to stay in
+    /// the memory of a 24 GB graphics card as a whole.
+    /// </summary>
+    public const int DefaultTokens = 32768;
+
+    /// <summary>
+    /// The options to choose from.
+    /// </summary>
+    /// <remarks>
+    /// There is nothing below 8K on purpose: the instructions and the
+    /// declarations of the tools alone take about 1.3K tokens, so a smaller
+    /// window leaves no room for the market data past the first question.
+    /// </remarks>
+    public static IReadOnlyList<ContextOptionVm> All { get; } =
+    [
+        new(8192, "8K"), new(16384, "16K"), new(DefaultTokens, "32K"),
+        new(65536, "64K"), new(131072, "128K"), new(0, "Server default")
+    ];
+
+    /// <summary>
+    /// Returns the name of the option, which is how the drop-down list displays it.
+    /// </summary>
+    public override string ToString() => Name;
+
+    /// <summary>
+    /// Formats the given number of tokens for display, for example "12.4K".
+    /// </summary>
+    public static string Format(int tokens) => tokens < 1000
+        ? tokens.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : (tokens / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
+}
+
+/// <summary>
 /// View model of a single market data request issued by a model, as it is
 /// shown in the transcript.
 /// </summary>
@@ -335,6 +378,11 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     private readonly AiAgent _agent;
 
     /// <summary>
+    /// The service the conversation is run against.
+    /// </summary>
+    private readonly IOllamaClient _ollamaClient;
+
+    /// <summary>
     /// Where the choices of the user are remembered.
     /// </summary>
     private readonly AiHelperSettings _settings;
@@ -351,6 +399,11 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             throw new ArgumentNullException(nameof(exchange));
 
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _ollamaClient = ollamaClient;
+
+        var savedContext = _settings.ContextWindow ?? ContextOptionVm.DefaultTokens;
+        _selectedContext = ContextOptions.FirstOrDefault(x => x.Tokens == savedContext) ??
+                           ContextOptions.First(x => x.Tokens == ContextOptionVm.DefaultTokens);
 
         var client = exchange[ExchangeId.Binance];
         var toolExecutor = new ToolRegistry(new CandleTool(client),
@@ -416,6 +469,45 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             OnPropertyChanged();
         }
     } = ThinkingLevel.Medium;
+
+    /// <summary>
+    /// The sizes of the context window the user can choose from.
+    /// </summary>
+    public IReadOnlyList<ContextOptionVm> ContextOptions { get; } = ContextOptionVm.All;
+
+    private ContextOptionVm _selectedContext;
+
+    /// <summary>
+    /// The size of the context window the questions are asked with.
+    /// </summary>
+    public ContextOptionVm SelectedContext
+    {
+        get => _selectedContext;
+        set
+        {
+            if (value == null || _selectedContext == value) return;
+
+            _selectedContext = value;
+            OnPropertyChanged();
+
+            _settings.ContextWindow = value.Tokens;
+        }
+    }
+
+    /// <summary>
+    /// How much of the context window the conversation occupies (empty until known).
+    /// </summary>
+    public string ContextUsageText
+    {
+        get;
+        private set
+        {
+            if (field == value) return;
+
+            field = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>
     /// Collection of the locally available models that can convert speech
@@ -728,7 +820,10 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         Status = AiHelperStatus.Busy;
 
         var model = SelectedModel;
-        var thinking = SelectedThinkingLevel;
+        var options = new ChatRequestOptions(SelectedThinkingLevel,
+            SelectedContext.Tokens > 0 ? SelectedContext.Tokens : null);
+
+        AiTurnResult result = null;
 
         try
         {
@@ -738,8 +833,13 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             var response = new ChatMessageVm(model, string.Empty, isRequest: false,
                 model, text, DateTime.Now);
 
-            var result = await _agent.SendAsync(model, text, thinking,
+            result = await _agent.SendAsync(model, text, options,
                 new TranscriptObserver(this, response, model)).ConfigureAwait(true);
+
+            // A turn that did not work out is rolled back, so its figures
+            // describe a conversation that does not exist.
+            if (result.Success)
+                ShowUsage(result.Usage);
 
             if (result.ToolsUnavailable)
             {
@@ -775,7 +875,10 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                 {
                     RemoveFromTranscript(response);
 
-                    AddToTranscript("Error", $"Failed to reach Ollama: " +
+                    // The reasons are many (the service is down, the model has
+                    // refused the request, the context is full), so the
+                    // message is shown as it is rather than blamed on the connection.
+                    AddToTranscript("Error", "The question could not be answered. " +
                                              $"{result.Error ?? "The model returned an empty answer."}",
                         isRequest: false);
                 }
@@ -791,7 +894,86 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             StatusText = null;
             Status = AiHelperStatus.Ready;
         }
+
+        // Done once the window is usable again: the check asks the service
+        // a question of its own, and the user must not be kept waiting for it.
+        if (result is { Success: true })
+            await WarnAboutTheAnswerAsync(model, options.ContextWindow, result.Usage).ConfigureAwait(true);
     }
+
+    /// <summary>
+    /// Displays how much of the context window the conversation occupies
+    /// (and how fast the last answer was generated).
+    /// </summary>
+    private void ShowUsage(ChatTurnUsage usage)
+    {
+        // A turn that has reported nothing leaves the previous figures in place.
+        if (usage == null) return;
+
+        var text = $"Context used: {ContextOptionVm.Format(usage.ContextTokens)}";
+
+        if (usage.ContextWindow is { } window)
+            text += $" of {ContextOptionVm.Format(window)}";
+
+        text += " tokens";
+
+        if (usage.TokensPerSecond > 0)
+            text += $" · last answer: {usage.TokensPerSecond:0} tokens/s";
+
+        ContextUsageText = text;
+    }
+
+    /// <summary>
+    /// The share of a model that has to reside in the video memory for the
+    /// model to be considered as running on the graphics card as a whole.
+    /// </summary>
+    private const double FullGpuShare = 0.98;
+
+    /// <summary>
+    /// Tells the user what is wrong with the way the answer has been
+    /// produced (if anything), and what can be done about it.
+    /// </summary>
+    private async Task WarnAboutTheAnswerAsync(string model, int? contextWindow, ChatTurnUsage usage)
+    {
+        if (usage is { CutOff: true })
+        {
+            BannerText = "The answer was cut off, because the model has reached the limit of its context. " +
+                         "Clear the context or choose a larger one.";
+            return;
+        }
+
+        // The warning below is given once per combination of a model and a
+        // context: repeating it after every answer would only be a nuisance,
+        // above all when a smaller context is not going to help.
+        var combination = (model, contextWindow);
+
+        if (_gpuWarningsGiven.Contains(combination)) return;
+
+        // A model that does not fit into the video memory is partly run by
+        // the CPU, which is several times slower. The usual reason is a
+        // context window that is too large, so that is what gets suggested.
+        var running = await _ollamaClient.GetRunningModelsAsync(CancellationToken.None).ConfigureAwait(true);
+        var loaded = running.Models?.FirstOrDefault(x => x.Name == model);
+
+        // A model that is not on the graphics card at all runs on a machine
+        // without one (or without a usable one), which no setting can change.
+        if (loaded is not { Size: > 0, SizeVram: > 0 } || loaded.SizeVram >= loaded.Size * FullGpuShare)
+            return;
+
+        // Another request could have been sent (and its banner shown) in the meantime.
+        if (HasBanner || Status != AiHelperStatus.Ready) return;
+
+        _gpuWarningsGiven.Add(combination);
+
+        BannerText = $"\"{model}\" runs only {100.0 * loaded.SizeVram / loaded.Size:0}% on the graphics card, " +
+                     "which makes it slow. Choose a smaller context (or a smaller model) to make it fit.";
+    }
+
+    /// <summary>
+    /// The combinations of a model and a context window the user has been
+    /// warned about (see <see cref="WarnAboutTheAnswerAsync"/>).
+    /// </summary>
+    private readonly HashSet<(string Model, int? ContextWindow)> _gpuWarningsGiven = [];
 
     /// <summary>
     /// Puts the activities reported by <see cref="AiAgent"/> into words and
@@ -946,6 +1128,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         Transcript.Clear();
 
         _agent.ClearHistory();
+        ContextUsageText = null;
 
         OnPropertyChanged(nameof(HasTranscript));
     }

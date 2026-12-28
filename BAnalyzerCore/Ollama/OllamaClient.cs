@@ -325,6 +325,9 @@ public sealed class OllamaClient : IOllamaClient
         Stream = stream,
         Tools = BuildTools(tools),
         Think = ToWireValue(options?.Thinking),
+        Options = options?.ContextWindow is > 0
+            ? new OllamaChatOptionsDto { NumCtx = options.ContextWindow }
+            : null,
         Messages = history.Select(x => new OllamaChatMessageDto
         {
             Role = x.Role,
@@ -635,15 +638,33 @@ public sealed class OllamaClient : IOllamaClient
             var content = payload.Message?.Content;
             var thinking = payload.Message?.Thinking;
             var calls = ConvertToolCalls(payload.Message?.ToolCalls);
+            var usage = payload.Done ? ConvertUsage(payload) : null;
 
-            if (!string.IsNullOrEmpty(content) || !string.IsNullOrEmpty(thinking) || calls != null)
-                yield return new ChatChunk(content, thinking, calls);
+            if (!string.IsNullOrEmpty(content) || !string.IsNullOrEmpty(thinking) || calls != null || usage != null)
+                yield return new ChatChunk(content, thinking, calls, usage);
 
             if (payload.Done) yield break;
 
             // The model is alive, so the "silence" budget starts anew.
             cts.CancelAfter(ChatTimeout);
         }
+    }
+
+    /// <summary>
+    /// Extracts what the response has cost from its last portion. Returns
+    /// "null" if the service has not reported anything of the kind.
+    /// </summary>
+    private static ChatUsage ConvertUsage(OllamaChatResponse payload)
+    {
+        if (payload.DoneReason == null && payload.PromptEvalCount == null && payload.EvalCount == null)
+            return null;
+
+        // The service reports the durations in nanoseconds, a "tick" is 100 of them.
+        static TimeSpan ToTimeSpan(long? nanoseconds) => TimeSpan.FromTicks((nanoseconds ?? 0) / 100);
+
+        return new ChatUsage(payload.DoneReason, payload.PromptEvalCount ?? 0, payload.EvalCount ?? 0,
+            ToTimeSpan(payload.LoadDuration), ToTimeSpan(payload.PromptEvalDuration),
+            ToTimeSpan(payload.EvalDuration));
     }
 
     /// <summary>

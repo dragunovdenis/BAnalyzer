@@ -24,7 +24,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         xmlns:controls="clr-namespace:BAnalyzer.Controls"
         xmlns:utils="clr-namespace:BAnalyzer.Utils"
         mc:Ignorable="d" WindowStyle="None"
-        Title="AI Helper" Width="700" Height="600" MinWidth="450" MinHeight="350"
+        Title="AI Helper" Width="780" Height="600" MinWidth="520" MinHeight="350"
         Loaded="AiHelperWindow_OnLoaded">
     <Window.Resources>
         <converters:BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
@@ -87,6 +87,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="Model:" VerticalAlignment="Center"
                            Style="{StaticResource TextBlockStyle}" Margin="0,0,6,0"/>
@@ -104,14 +106,26 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                           SelectedItem="{Binding ElementName=Ui, Path=SelectedThinkingLevel, Mode=TwoWay}"
                           IsEnabled="{Binding ElementName=Ui, Path=CanInteract}"
                           ToolTip="How much reasoning the model is asked to do before answering"/>
-                <Button Grid.Column="4" Content="Retry" Margin="6,0,0,0" Padding="8,0,8,0"
+                <TextBlock Grid.Column="4" Text="Context:" VerticalAlignment="Center"
+                           Style="{StaticResource TextBlockStyle}" Margin="10,0,6,0"/>
+                <ComboBox Grid.Column="5" Style="{StaticResource ComboBoxStyle}" MinWidth="60"
+                          ItemsSource="{Binding ElementName=Ui, Path=ContextOptions}"
+                          SelectedItem="{Binding ElementName=Ui, Path=SelectedContext, Mode=TwoWay}"
+                          IsEnabled="{Binding ElementName=Ui, Path=CanInteract}"
+                          ToolTip="How much the model can keep in view at once (in tokens): the conversation together with the market data it has requested. A larger context holds more data but needs more memory: a model that no longer fits into the graphics card becomes several times slower. Changing it makes the server reload the model."/>
+                <Button Grid.Column="6" Content="Retry" Margin="6,0,0,0" Padding="8,0,8,0"
                         Style="{StaticResource ButtonStyle}" Click="Retry_OnClick"
                         Visibility="{Binding ElementName=Ui, Path=CanRetry, Converter={StaticResource BoolToVisibility}}"/>
-                <Button Grid.Column="5" Content="Clear context" Margin="6,0,0,0" Padding="8,0,8,0"
+                <Button Grid.Column="7" Content="Clear context" Margin="6,0,0,0" Padding="8,0,8,0"
                         Style="{StaticResource ButtonStyle}" Click="ClearContext_OnClick"
                         ToolTip="Forget the conversation and start over"
                         IsEnabled="{Binding ElementName=Ui, Path=HasTranscript}"/>
             </Grid>
+
+            <!-- How much of the context window the conversation occupies -->
+            <TextBlock Text="{Binding ElementName=Ui, Path=ContextUsageText}" HorizontalAlignment="Right"
+                       Style="{StaticResource TextBlockStyle}" FontSize="10" Opacity="0.7" Margin="0,3,0,0"
+                       Visibility="{Binding ElementName=Ui, Path=ContextUsageText, Converter={StaticResource EmptyStringToVisibility}}"/>
 
             <!-- Voice model and microphone selectors (only shown if there are audio-capable models and recording devices respectively) -->
             <UniformGrid Rows="1" Margin="0,4,0,0"

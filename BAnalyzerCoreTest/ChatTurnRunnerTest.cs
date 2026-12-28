@@ -35,7 +35,16 @@ public class ChatTurnRunnerTest
     /// <summary>
     /// A single response of a model: what it says and what it asks for.
     /// </summary>
-    private sealed record Response(string Content, IReadOnlyList<ToolCall> Calls = null);
+    /// <param name="Usage">What the service reports the response has cost ("null" if nothing).</param>
+    /// <param name="Thinking">The reasoning that precedes the response ("null" if none).</param>
+    private sealed record Response(string Content, IReadOnlyList<ToolCall> Calls = null, ChatUsage Usage = null,
+        string Thinking = null);
+
+    /// <summary>
+    /// Builds a usage report of a response to a request of the given size.
+    /// </summary>
+    private static ChatUsage Usage(int promptTokens, int generatedTokens = 10, string doneReason = "stop") =>
+        new(doneReason, promptTokens, generatedTokens, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// A client that replays the pre-defined responses, one per call, and
@@ -68,8 +77,22 @@ public class ChatTurnRunnerTest
         public Task<bool> SupportsToolsAsync(string model, CancellationToken ct) =>
             throw new NotSupportedException();
 
-        public Task<RunningModelsResult> GetRunningModelsAsync(CancellationToken ct) =>
-            throw new NotSupportedException();
+        /// <summary>
+        /// What the client reports as the models the service has loaded.
+        /// </summary>
+        public RunningModelsResult Running { get; init; } = new(true, [], null);
+
+        /// <summary>
+        /// The number of times the client was asked about the loaded models.
+        /// </summary>
+        public int RunningRequests { get; private set; }
+
+        public Task<RunningModelsResult> GetRunningModelsAsync(CancellationToken ct)
+        {
+            RunningRequests++;
+
+            return Task.FromResult(Running);
+        }
 
         public Task<TranscriptionResult> TranscribeAsync(string model, byte[] wavAudio, CancellationToken ct) =>
             throw new NotSupportedException();
@@ -98,12 +121,18 @@ public class ChatTurnRunnerTest
 
             var response = responses[index];
 
+            if (response.Thinking != null)
+                yield return new ChatChunk(null, response.Thinking, null);
+
             // The content is delivered in pieces to imitate the actual streaming.
             foreach (var piece in response.Content ?? "")
                 yield return new ChatChunk(piece.ToString(), null, null);
 
             if (response.Calls != null)
                 yield return new ChatChunk(null, null, response.Calls);
+
+            if (response.Usage != null)
+                yield return new ChatChunk(null, null, null, response.Usage);
 
             await Task.CompletedTask;
         }
@@ -123,11 +152,22 @@ public class ChatTurnRunnerTest
 
         public IReadOnlyList<ToolDefinition> GetToolDefinitions() => [SomeTool()];
 
-        public Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct)
+        /// <summary>
+        /// The budgets the calls were executed with, in order.
+        /// </summary>
+        public List<ToolBudget> Budgets { get; } = [];
+
+        /// <summary>
+        /// The data every request is served with.
+        /// </summary>
+        public string Data { get; init; }
+
+        public Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
         {
             Executed.Add(call);
+            Budgets.Add(budget);
 
-            return Task.FromResult(new ToolCallResult($"Data for {call.Name}",
+            return Task.FromResult(new ToolCallResult(Data ?? $"Data for {call.Name}",
                 $"Summary of {call.Name}", success));
         }
     }
@@ -430,5 +470,311 @@ public class ChatTurnRunnerTest
         client.Options.Should().HaveCount(ChatTurnRunner.MaxToolIterations + 1)
             .And.OnlyContain(x => ReferenceEquals(x, options));
         client.OfferedTools.Last().Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_ReportsWhatTheTurnHasCost()
+    {
+        // Arrange
+        var client = new StubClient(
+            new Response("", [SomeCall()], Usage(promptTokens: 500, generatedTokens: 20)),
+            new Response("Bitcoin is up.", Usage: Usage(promptTokens: 900, generatedTokens: 60)));
+
+        // Act
+        var (result, _, _) = await RunAsync(client, options: new ChatRequestOptions(ContextWindow: 8192));
+
+        // Assert: the size of the conversation is the one of the last request
+        // together with the answer to it, whereas the generated tokens add up.
+        result.Usage.Should().NotBeNull();
+        result.Usage.ContextTokens.Should().Be(960);
+        result.Usage.ContextWindow.Should().Be(8192);
+        result.Usage.GeneratedTokens.Should().Be(80);
+        result.Usage.TokensPerSecond.Should().Be(40);
+        result.Usage.CutOff.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_ServiceReportingNoUsage_ReportsNone()
+    {
+        var (result, _, _) = await RunAsync(new StubClient(new Response("Hello there")));
+
+        result.Success.Should().BeTrue();
+        result.Usage.Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_WithoutAContextWindow_DoesNotLimitTheData()
+    {
+        // Arrange
+        var client = new StubClient(new Response("", [SomeCall()], Usage(500)), new Response("Done"));
+        var executor = new StubExecutor();
+
+        // Act
+        await RunAsync(client, executor);
+
+        // Assert
+        executor.Budgets.Should().ContainSingle().Which.IsLimited.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_LimitsTheDataToWhatIsLeftOfTheContext()
+    {
+        // Arrange: two requests in a row, the first of which is served with a
+        // considerable amount of data.
+        const int window = 10000;
+
+        var client = new StubClient(
+            new Response("", [SomeCall(), SomeCall()], Usage(promptTokens: 4990, generatedTokens: 10)),
+            new Response("Done"));
+
+        var executor = new StubExecutor { Data = new string('1', 1000) };
+
+        // Act
+        await RunAsync(client, executor, options: new ChatRequestOptions(ContextWindow: window));
+
+        // Assert: what is left is the window less the conversation so far and
+        // the room reserved for the answer; the data received in the meantime
+        // (estimated, as the service has not counted it yet) reduces it further.
+        var room = window - ChatTurnRunner.AnswerReserve(window) - 5000;
+
+        executor.Budgets.Select(x => x.MaxTokens).Should().Equal(room, room - 1000);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_NeverGivesASingleRequestMoreThanItsShareOfTheContext()
+    {
+        // Arrange
+        const int window = 100000;
+
+        var client = new StubClient(new Response("", [SomeCall()], Usage(1000)), new Response("Done"));
+        var executor = new StubExecutor();
+
+        // Act
+        await RunAsync(client, executor, options: new ChatRequestOptions(ContextWindow: window));
+
+        // Assert
+        executor.Budgets.Should().ContainSingle()
+            .Which.MaxTokens.Should().Be((int)(window * ChatTurnRunner.MaxToolShare));
+    }
+
+    [TestMethod]
+    public async Task RunAsync_ContextAlmostFull_WithholdsTheToolsAndMakesTheModelAnswer()
+    {
+        // Arrange: the conversation occupies nearly everything that is not
+        // reserved for the answer.
+        const int window = 8192;
+        var occupied = window - ChatTurnRunner.AnswerReserve(window) - ChatTurnRunner.MinToolTokens + 1;
+
+        var client = new StubClient(
+            new Response("", [SomeCall()], Usage(promptTokens: occupied, generatedTokens: 0)),
+            new Response("This is what I have."));
+
+        var executor = new StubExecutor();
+
+        // Act
+        var (result, history, _) = await RunAsync(client, executor,
+            options: new ChatRequestOptions(ContextWindow: window));
+
+        // Assert
+        result.Success.Should().BeTrue();
+        executor.Executed.Should().BeEmpty("the data would not fit anyway");
+
+        history[2].Role.Should().Be(ChatRoles.Tool);
+        history[2].Content.Should().Be(ChatTurnRunner.ContextExhaustedNote);
+
+        client.OfferedTools.Last().Should().BeNull("the model must not be able to ask again");
+    }
+
+    [TestMethod]
+    public async Task RunAsync_RoomRunningOutWithinABatch_AnswersTheRemainingRequestsWithoutServingThem()
+    {
+        // Arrange: there is room for the first request of the batch only.
+        const int window = 8192;
+        var occupied = window - ChatTurnRunner.AnswerReserve(window) - 1000;
+
+        var client = new StubClient(
+            new Response("", [SomeCall(), SomeCall()], Usage(promptTokens: occupied, generatedTokens: 0)),
+            new Response("Done"));
+
+        var executor = new StubExecutor { Data = new string('1', 900) };
+
+        // Act
+        var (result, history, observer) = await RunAsync(client, executor,
+            options: new ChatRequestOptions(ContextWindow: window));
+
+        // Assert: a model must get a reply to everything it has asked for.
+        result.Success.Should().BeTrue();
+        executor.Executed.Should().HaveCount(1);
+
+        history.Where(x => x.Role == ChatRoles.Tool).Select(x => x.Content)
+            .Should().Equal(executor.Data, ChatTurnRunner.ContextExhaustedNote);
+
+        observer.ToolCallsCompleted.Select(x => x.Success).Should().Equal(true, false);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AnswerCutOff_IsReportedWithTheAnswer()
+    {
+        var client = new StubClient(new Response("Bitcoin is", Usage: Usage(8000, doneReason: "length")));
+
+        var (result, _, _) = await RunAsync(client);
+
+        // Whatever has been said is still an answer, but the user must be
+        // able to learn that it is not a complete one.
+        result.Success.Should().BeTrue();
+        result.Usage.CutOff.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_CutOffBeforeTheAnswer_ExplainsTheFailure()
+    {
+        var client = new StubClient(new Response("", Usage: Usage(8000, doneReason: "length")));
+
+        var (result, history, _) = await RunAsync(client);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Be(ChatTurnRunner.CutOffError);
+        history.Should().HaveCount(1);
+    }
+
+    /// <summary>
+    /// Builds a report of the service having loaded the given model with the given context window.
+    /// </summary>
+    private static RunningModelsResult Loaded(string model, long contextLength) =>
+        new(true, [new RunningModel(model, 0, 0, null, contextLength)], null);
+
+    [TestMethod]
+    public async Task RunAsync_WindowLeftToTheService_LimitsTheDataToTheWindowTheModelIsLoadedWith()
+    {
+        // Arrange: nothing is requested of the service, which has loaded the
+        // model with a small window of its own.
+        const int window = 4096;
+
+        var client = new StubClient(
+            new Response("", [SomeCall()], Usage(promptTokens: 990, generatedTokens: 10)),
+            new Response("", [SomeCall()], Usage(promptTokens: 1100, generatedTokens: 10)),
+            new Response("Done", Usage: Usage(1200)))
+        {
+            Running = Loaded("some-model", window)
+        };
+
+        var executor = new StubExecutor();
+
+        // Act
+        var (result, _, _) = await RunAsync(client, executor);
+
+        // Assert: without that the data would not be limited at all, and a
+        // small window would lose it without a trace.
+        executor.Budgets[0].MaxTokens.Should().Be((int)(window * ChatTurnRunner.MaxToolShare));
+        executor.Budgets[1].IsLimited.Should().BeTrue();
+
+        result.Usage.ContextWindow.Should().Be(window);
+        client.RunningRequests.Should().Be(1, "asking once per turn is enough");
+    }
+
+    [TestMethod]
+    public async Task RunAsync_WindowGivenExplicitly_DoesNotAskTheService()
+    {
+        var client = new StubClient(new Response("", [SomeCall()], Usage(500)), new Response("Done"))
+        {
+            Running = Loaded("some-model", 4096)
+        };
+
+        var (result, _, _) = await RunAsync(client, options: new ChatRequestOptions(ContextWindow: 16384));
+
+        result.Success.Should().BeTrue();
+        client.RunningRequests.Should().Be(0);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_WindowOfAnotherModel_IsNotMistakenForTheOneInUse()
+    {
+        var client = new StubClient(new Response("", [SomeCall()], Usage(500)), new Response("Done"))
+        {
+            Running = Loaded("another-model", 4096)
+        };
+
+        var executor = new StubExecutor();
+
+        await RunAsync(client, executor);
+
+        executor.Budgets.Should().ContainSingle().Which.IsLimited.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_NonPositiveWindow_StandsForAnUnknownOne()
+    {
+        var client = new StubClient(new Response("", [SomeCall()], Usage(500)), new Response("Done"));
+        var executor = new StubExecutor();
+
+        var (result, _, _) = await RunAsync(client, executor, options: new ChatRequestOptions(ContextWindow: 0));
+
+        // The client does not send such a window, so the data must not be
+        // budgeted against it either.
+        result.Success.Should().BeTrue();
+        executor.Executed.Should().HaveCount(1);
+        executor.Budgets.Should().ContainSingle().Which.IsLimited.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_DoesNotCountTheReasoningAsAPartOfTheConversation()
+    {
+        // Arrange: the reasoning is three times as long as what is kept (the
+        // request for the data), and the service reports them as one figure.
+        const int window = 10000;
+
+        var call = SomeCall();
+        var keptLength = call.Name.Length + call.Arguments.GetRawText().Length;
+
+        var client = new StubClient(
+            new Response("", [call], Usage(promptTokens: 3000, generatedTokens: 4000),
+                Thinking: new string('t', 3 * keptLength)),
+            new Response("Done"));
+
+        var executor = new StubExecutor();
+
+        // Act
+        await RunAsync(client, executor, options: new ChatRequestOptions(ContextWindow: window));
+
+        // Assert: the reasoning is never sent back to the model, so it does
+        // not take the room of the data: a quarter of the 4000 tokens stays.
+        var room = window - ChatTurnRunner.AnswerReserve(window) - 3000 - 1000;
+
+        executor.Budgets.Should().ContainSingle().Which.MaxTokens.Should().Be(room);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_ReasoningOfTheAnswer_IsNotReportedAsOccupiedContext()
+    {
+        var client = new StubClient(new Response("Done", Usage: Usage(promptTokens: 1000, generatedTokens: 500),
+            Thinking: new string('t', 4 * "Done".Length)));
+
+        var (result, _, _) = await RunAsync(client);
+
+        result.Usage.ContextTokens.Should().Be(1100);
+        result.Usage.GeneratedTokens.Should().Be(500, "the speed is about everything that was generated");
+    }
+
+    [TestMethod]
+    public async Task RunAsync_UsageWithoutTheSizeOfTheRequest_DoesNotForgetTheConversation()
+    {
+        // Arrange: the second report lacks the size of the request (a service
+        // is free to leave a figure out).
+        const int window = 10000;
+
+        var client = new StubClient(
+            new Response("", [SomeCall()], Usage(promptTokens: 4000, generatedTokens: 10)),
+            new Response("", [SomeCall()], Usage(promptTokens: 0, generatedTokens: 10)),
+            new Response("Done"));
+
+        var executor = new StubExecutor { Data = new string('1', 500) };
+
+        // Act
+        await RunAsync(client, executor, options: new ChatRequestOptions(ContextWindow: window));
+
+        // Assert: what was known before the incomplete report stays in force.
+        var room = window - ChatTurnRunner.AnswerReserve(window) - 4010;
+
+        executor.Budgets.Select(x => x.MaxTokens).Should().Equal(room, room - 500 - 10);
     }
 }

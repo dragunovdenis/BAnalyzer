@@ -268,6 +268,16 @@ internal sealed class OllamaChatOptionsDto
     [JsonPropertyName("temperature")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Temperature { get; set; }
+
+    /// <summary>
+    /// Size of the context window the model is to be loaded with, in tokens.
+    /// Left to the service if "null", in which case the outcome depends on
+    /// the machine: anything from a few thousand tokens to the full window
+    /// of the model, which may not fit into the video memory.
+    /// </summary>
+    [JsonPropertyName("num_ctx")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? NumCtx { get; set; }
 }
 
 /// <summary>
@@ -406,6 +416,16 @@ internal sealed class OllamaChatRequest
     public object Think { get; set; }
 
     /// <summary>
+    /// Whether the service is allowed to drop the messages of a conversation
+    /// that does not fit into the context window. Always "false": the service
+    /// does it without a word (measured: an entire tool result vanishes and
+    /// the model answers as if it had never been given the data), whereas a
+    /// refused request is something the user can act upon.
+    /// </summary>
+    [JsonPropertyName("truncate")]
+    public bool Truncate { get; set; }
+
+    /// <summary>
     /// Model parameters, or "null" to use the defaults of the model.
     /// </summary>
     [JsonPropertyName("options")]
@@ -414,7 +434,8 @@ internal sealed class OllamaChatRequest
 }
 
 /// <summary>
-/// Response of the Ollama "/api/chat" end-point (non-streaming mode).
+/// Response of the Ollama "/api/chat" end-point: either the entire answer
+/// or a single portion of it, depending on the mode.
 /// </summary>
 internal sealed class OllamaChatResponse
 {
@@ -429,6 +450,43 @@ internal sealed class OllamaChatResponse
     /// </summary>
     [JsonPropertyName("done")]
     public bool Done { get; set; }
+
+    /// <summary>
+    /// Why the generation is finished, for example "stop" or "length".
+    /// Reported together with <see cref="Done"/> only.
+    /// </summary>
+    [JsonPropertyName("done_reason")]
+    public string DoneReason { get; set; }
+
+    /// <summary>
+    /// Number of tokens the request (the whole conversation) consists of.
+    /// </summary>
+    [JsonPropertyName("prompt_eval_count")]
+    public int? PromptEvalCount { get; set; }
+
+    /// <summary>
+    /// Number of tokens that have been generated.
+    /// </summary>
+    [JsonPropertyName("eval_count")]
+    public int? EvalCount { get; set; }
+
+    /// <summary>
+    /// Time it took to load the model, in nanoseconds.
+    /// </summary>
+    [JsonPropertyName("load_duration")]
+    public long? LoadDuration { get; set; }
+
+    /// <summary>
+    /// Time it took to read the request, in nanoseconds.
+    /// </summary>
+    [JsonPropertyName("prompt_eval_duration")]
+    public long? PromptEvalDuration { get; set; }
+
+    /// <summary>
+    /// Time it took to generate the response, in nanoseconds.
+    /// </summary>
+    [JsonPropertyName("eval_duration")]
+    public long? EvalDuration { get; set; }
 }
 
 /// <summary>

@@ -62,6 +62,11 @@ public class AiAgentTest
         /// </summary>
         public string Answer { get; set; } = "Hello there";
 
+        /// <summary>
+        /// What the client reports the response has cost ("null" if nothing).
+        /// </summary>
+        public ChatUsage Usage { get; set; }
+
         public Task<ModelsResult> TryGetModelsAsync(CancellationToken ct) =>
             Task.FromResult(ModelsResult);
 
@@ -133,6 +138,9 @@ public class AiAgentTest
             foreach (var piece in Answer)
                 yield return new ChatChunk(piece.ToString(), null, null);
 
+            if (Usage != null)
+                yield return new ChatChunk(null, null, null, Usage);
+
             await Task.CompletedTask;
         }
 
@@ -151,7 +159,7 @@ public class AiAgentTest
         public IReadOnlyList<ToolDefinition> GetToolDefinitions() =>
             Definition == null ? [] : [Definition];
 
-        public Task<ToolCallResult> ExecuteAsync(ToolCall call, CancellationToken ct) =>
+        public Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct) =>
             Task.FromResult(new ToolCallResult($"Data for {call.Name}", $"Summary of {call.Name}", true));
     }
 
@@ -261,7 +269,7 @@ public class AiAgentTest
         var agent = BuildAgent(client);
 
         // Act
-        await agent.SendAsync("some-model", "Hello", ThinkingLevel.Low, new RecordingTurnObserver());
+        await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Low), new RecordingTurnObserver());
 
         // Assert
         client.Options.Should().ContainSingle().Which.Thinking.Should().Be(ThinkingLevel.Low);
@@ -319,7 +327,7 @@ public class AiAgentTest
         var turnObserver = new RecordingTurnObserver();
 
         // Act
-        var result = await agent.SendAsync("some-model", "Hello", ThinkingLevel.Medium, turnObserver);
+        var result = await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), turnObserver);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -351,7 +359,7 @@ public class AiAgentTest
         var agent = new AiAgent(client, new StubExecutor(), SystemPrompt);
 
         // Act
-        var result = await agent.SendAsync("no-tools-model", "Hello", ThinkingLevel.Medium, new RecordingTurnObserver());
+        var result = await agent.SendAsync("no-tools-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), new RecordingTurnObserver());
 
         // Assert
         result.ToolsUnavailable.Should().BeTrue();
@@ -371,7 +379,7 @@ public class AiAgentTest
         var agent = new AiAgent(client, new StubExecutor { Definition = null }, SystemPrompt);
 
         // Act
-        var result = await agent.SendAsync("some-model", "Hello", ThinkingLevel.Medium, new RecordingTurnObserver());
+        var result = await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), new RecordingTurnObserver());
 
         // Assert
         result.ToolsUnavailable.Should().BeTrue();
@@ -387,7 +395,7 @@ public class AiAgentTest
         var agent = BuildAgent(client);
 
         // Act
-        var result = await agent.SendAsync("some-model", "Hello", ThinkingLevel.Medium, new RecordingTurnObserver());
+        var result = await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), new RecordingTurnObserver());
 
         // Assert
         result.Success.Should().BeFalse();
@@ -407,7 +415,7 @@ public class AiAgentTest
         var agent = BuildAgent(client);
 
         // Act
-        var sendTask = agent.SendAsync("some-model", "Hello", ThinkingLevel.Medium, new RecordingTurnObserver());
+        var sendTask = agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), new RecordingTurnObserver());
 
         // Give the turn a chance to actually start before it is cancelled.
         while (client.Conversations.Count == 0)
@@ -431,7 +439,7 @@ public class AiAgentTest
         using var cts = new CancellationTokenSource();
 
         // Act
-        var sendTask = agent.SendAsync("some-model", "Hello", ThinkingLevel.Medium, new RecordingTurnObserver(), cts.Token);
+        var sendTask = agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), new RecordingTurnObserver(), cts.Token);
 
         while (client.Conversations.Count == 0)
             await Task.Delay(10);
@@ -465,7 +473,7 @@ public class AiAgentTest
         var client = new StubClient { Answer = "Hi" };
         var agent = BuildAgent(client);
 
-        await agent.SendAsync("some-model", "Hello", ThinkingLevel.Medium, new RecordingTurnObserver());
+        await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Medium), new RecordingTurnObserver());
         agent.History.Should().HaveCount(3);
 
         // Act
@@ -475,5 +483,78 @@ public class AiAgentTest
         agent.History.Should().ContainSingle();
         agent.History[0].Role.Should().Be(ChatRoles.System);
         agent.History[0].Content.Should().Be(SystemPrompt);
+    }
+
+    [TestMethod]
+    public async Task SendAsync_ForwardsTheContextWindow()
+    {
+        // Arrange
+        var client = new StubClient();
+        var agent = BuildAgent(client);
+
+        // Act
+        await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ContextWindow: 16384),
+            new RecordingTurnObserver());
+
+        // Assert
+        client.Options.Should().ContainSingle().Which.ContextWindow.Should().Be(16384);
+    }
+
+    [TestMethod]
+    public async Task SendAsync_ContextWindowLargerThanTheOneOfTheModel_IsReduced()
+    {
+        // Arrange
+        var client = new StubClient();
+        var agent = BuildAgent(client);
+        client.Caps["some-model"] = ToolCaps with { ContextWindow = 8192 };
+
+        // Act
+        await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ThinkingLevel.Low, 32768),
+            new RecordingTurnObserver());
+
+        // Assert: the amount of the market data is derived from the window,
+        // so it must be the one the model is really run with.
+        var options = client.Options.Should().ContainSingle().Subject;
+
+        options.ContextWindow.Should().Be(8192);
+        options.Thinking.Should().Be(ThinkingLevel.Low);
+    }
+
+    [TestMethod]
+    public async Task SendAsync_WithoutOptions_LeavesEverythingToTheService()
+    {
+        // Arrange
+        var client = new StubClient();
+        var agent = BuildAgent(client);
+
+        // Act
+        var result = await agent.SendAsync("some-model", "Hello", null, new RecordingTurnObserver());
+
+        // Assert
+        result.Success.Should().BeTrue();
+
+        var options = client.Options.Should().ContainSingle().Subject;
+
+        options.ContextWindow.Should().BeNull();
+        options.Thinking.Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task SendAsync_ReportsWhatTheTurnHasCost()
+    {
+        // Arrange
+        var client = new StubClient
+        {
+            Usage = new ChatUsage("stop", 100, 20, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromSeconds(2))
+        };
+
+        var agent = BuildAgent(client);
+
+        // Act
+        var result = await agent.SendAsync("some-model", "Hello", new ChatRequestOptions(ContextWindow: 4096),
+            new RecordingTurnObserver());
+
+        // Assert
+        result.Usage.Should().Be(new ChatTurnUsage(120, 4096, 20, TimeSpan.FromSeconds(2), false));
     }
 }

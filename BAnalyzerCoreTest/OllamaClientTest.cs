@@ -742,4 +742,112 @@ public class OllamaClientTest
         body.Should().Contain("\"role\":\"tool\"");
         body.Should().Contain("BTCUSDT: 3 candles");
     }
+
+    /// <summary>
+    /// Sends a chat request with the given options and returns its body.
+    /// </summary>
+    private static async Task<string> CaptureChatRequestAsync(ChatRequestOptions options)
+    {
+        var body = (string)null;
+
+        using var client = CreateClient(request =>
+        {
+            body = request.Content!.ReadAsStringAsync().Result;
+
+            return Json(HttpStatusCode.OK,
+                """{"message":{"role":"assistant","content":"Hi"},"done":true}""");
+        });
+
+        await CollectAsync(client.ChatStreamAsync("some-model",
+            [new ChatMessage(ChatRoles.User, "Hi")], null, options, CancellationToken.None));
+
+        return body;
+    }
+
+    [TestMethod]
+    public async Task ChatStreamAsync_SendsTheContextWindow()
+    {
+        var body = await CaptureChatRequestAsync(new ChatRequestOptions(ContextWindow: 32768));
+
+        body.Should().Contain("\"options\":{\"num_ctx\":32768}");
+    }
+
+    [TestMethod]
+    public async Task ChatStreamAsync_WithoutAContextWindow_LeavesItToTheService()
+    {
+        // Sending anything at all would override what the service has been
+        // configured with.
+        (await CaptureChatRequestAsync(new ChatRequestOptions(ThinkingLevel.Low)))
+            .Should().NotContain("options").And.NotContain("num_ctx");
+
+        (await CaptureChatRequestAsync(null)).Should().NotContain("options");
+    }
+
+    [TestMethod]
+    public async Task ChatStreamAsync_ReportsTheUsageWithTheLastChunk()
+    {
+        using var client = CreateClient(_ => Json(HttpStatusCode.OK,
+            """
+            {"message":{"role":"assistant","content":"Hello"},"done":false}
+            {"message":{"role":"assistant","content":"!"},"done":true,"done_reason":"stop","total_duration":9000000000,"load_duration":1500000000,"prompt_eval_count":645,"prompt_eval_duration":500000000,"eval_count":87,"eval_duration":2000000000}
+            """));
+
+        var chunks = await CollectAsync(client.ChatStreamAsync("some-model",
+            [new ChatMessage(ChatRoles.User, "Hi")], null, null, CancellationToken.None));
+
+        chunks.Should().HaveCount(2);
+        chunks[0].Usage.Should().BeNull();
+
+        chunks[1].Content.Should().Be("!");
+        chunks[1].Usage.Should().Be(new ChatUsage("stop", 645, 87, TimeSpan.FromSeconds(1.5),
+            TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(2)));
+
+        chunks[1].Usage.TotalTokens.Should().Be(732);
+        chunks[1].Usage.IsCutOff.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public async Task ChatStreamAsync_UsageWithoutContent_IsNotSwallowed()
+    {
+        // This is how a response ends as a rule: the last portion carries
+        // nothing but the figures.
+        using var client = CreateClient(_ => Json(HttpStatusCode.OK,
+            """
+            {"message":{"role":"assistant","content":"Bitcoin is"},"done":false}
+            {"message":{"role":"assistant","content":""},"done":true,"done_reason":"length","prompt_eval_count":21,"eval_count":30}
+            """));
+
+        var chunks = await CollectAsync(client.ChatStreamAsync("some-model",
+            [new ChatMessage(ChatRoles.User, "Hi")], null, null, CancellationToken.None));
+
+        chunks.Should().HaveCount(2);
+        chunks[1].Usage.IsCutOff.Should().BeTrue();
+        chunks[1].Usage.GeneratedTokens.Should().Be(30);
+    }
+
+    [TestMethod]
+    public async Task ChatStreamAsync_ServiceReportingNoUsage_ReportsNone()
+    {
+        using var client = CreateClient(_ => Json(HttpStatusCode.OK,
+            """
+            {"message":{"role":"assistant","content":"Hello"},"done":false}
+            {"message":{"role":"assistant","content":""},"done":true}
+            """));
+
+        var chunks = await CollectAsync(client.ChatStreamAsync("some-model",
+            [new ChatMessage(ChatRoles.User, "Hi")], null, null, CancellationToken.None));
+
+        chunks.Should().ContainSingle().Which.Usage.Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task ChatStreamAsync_ForbidsTheServiceToDropTheMessagesThatDoNotFit()
+    {
+        // Left to itself, the service drops them without a word and the
+        // model answers as if it had never been given the data.
+        (await CaptureChatRequestAsync(null)).Should().Contain("\"truncate\":false");
+
+        (await CaptureChatRequestAsync(new ChatRequestOptions(ContextWindow: 8192)))
+            .Should().Contain("\"truncate\":false");
+    }
 }

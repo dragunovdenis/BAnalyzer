@@ -45,4 +45,12 @@ public class AiHelperSettings
     /// </summary>
     [DataMember]
     public string VoiceModel { get; set; }
+
+    /// <summary>
+    /// Size of the context window the models are run with, in tokens. Zero if
+    /// the size is left up to the Ollama service
+    /// (or "null" if no choice has been made yet).
+    /// </summary>
+    [DataMember]
+    public int? ContextWindow { get; set; }
 }
