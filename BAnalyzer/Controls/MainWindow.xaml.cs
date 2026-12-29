@@ -161,13 +161,7 @@ public partial class MainWindow
     /// <summary>
     /// Applies current theme to the whole application.
     /// </summary>
-    private void ApplyTheme()
-    {
-        AppThemeController.ApplyTheme(Settings.DarkMode);
-
-        foreach (var ec in _exchangeControls)
-            ec.DarkMode = Settings.DarkMode;
-    }
+    private void ApplyTheme() => AppThemeController.ApplyTheme(Settings.DarkMode);
     
     /// <summary>
     /// Closing event handler.

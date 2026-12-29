@@ -92,17 +92,6 @@ public partial class CryptoExchangeControl : INotifyPropertyChanged,
         private init => SetField(ref _availableTimeIntervals, value);
     }
 
-    private bool _darkMode = true;
-
-    /// <summary>
-    /// Switches between white and dark modes.
-    /// </summary>
-    public bool DarkMode
-    {
-        get => _darkMode;
-        set => SetField(ref _darkMode, value);
-    }
-
     /// <summary>
     /// Calculates indicators of the corresponding type.
     /// </summary>

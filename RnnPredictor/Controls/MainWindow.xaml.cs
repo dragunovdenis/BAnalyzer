@@ -74,11 +74,6 @@ public partial class MainWindow : INotifyPropertyChanged
 
             Workspace.Settings.DarkMode = value;
             AppThemeController.ApplyTheme(value);
-            DataTab.ApplyTheme(value);
-            TrainingTab.ApplyTheme();
-            SearchTab.ApplyTheme();
-            ValidationTab.ApplyTheme(value);
-            LiveTab.ApplyTheme(value);
             OnPropertyChanged();
         }
     }

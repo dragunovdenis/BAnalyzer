@@ -72,7 +72,6 @@ public partial class LiveTabControl : INotifyPropertyChanged
     public void Initialize(PredictorWorkspace workspace)
     {
         _workspace = workspace;
-        Chart.DarkMode = workspace.Settings.DarkMode;
 
         workspace.PropertyChanged += async (_, e) =>
         {
@@ -84,11 +83,6 @@ public partial class LiveTabControl : INotifyPropertyChanged
 
         ShowNoModel();
     }
-
-    /// <summary>
-    /// Applies the given theme.
-    /// </summary>
-    public void ApplyTheme(bool darkMode) => Chart.DarkMode = darkMode;
 
     /// <summary>
     /// "True" if a live predictor exists or is still being released (it has to be shut down before exiting).

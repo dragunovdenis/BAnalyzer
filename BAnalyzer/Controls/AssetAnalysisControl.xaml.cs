@@ -77,25 +77,6 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
     }
 
     /// <summary>
-    /// The corresponding dependency property.
-    /// </summary>
-    public static readonly DependencyProperty DarkModeProperty =
-        DependencyProperty.Register(
-            name: nameof(DarkMode),
-            propertyType: typeof(bool),
-            ownerType: typeof(AssetAnalysisControl),
-            typeMetadata: new FrameworkPropertyMetadata(defaultValue: false));
-
-    /// <summary>
-    /// Switches between white/black color modes.
-    /// </summary>
-    public bool DarkMode
-    {
-        get => (bool)GetValue(DarkModeProperty);
-        set => SetValue(DarkModeProperty, value);
-    }
-
-    /// <summary>
     /// Currently selected time interval.
     /// </summary>
     public TimeGranularity TimeDiscretization

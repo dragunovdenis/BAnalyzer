@@ -154,9 +154,9 @@ public partial class BacktestControl : INotifyPropertyChanged
     private BacktestReport _report;
 
     /// <summary>
-    /// The colors of the curves of the report that is shown, one per bot of the report.
+    /// The places in the palette of the colors of the curves of the report that is shown, one per bot of the report.
     /// </summary>
-    private Color[] _reportColors = [];
+    private int[] _reportColors = [];
 
     /// <summary>
     /// The bots of the report that is shown ("null" if none is).
@@ -179,7 +179,21 @@ public partial class BacktestControl : INotifyPropertyChanged
         NumericTextBoxBehavior.Attach(CheckShareBox, 0);
         EquityPlot.Plot.Axes.DateTimeTicksBottom();
         TuningColumn.Visibility = CheckColumn.Visibility = Visibility.Collapsed;
+        ThemeListener.Attach(this, OnThemeChanged, EquityPlot);
+    }
+
+    /// <summary>
+    /// Brings the colors of the chart, and of the dot of the bot that has the color of the text, up to date.
+    /// </summary>
+    private void OnThemeChanged()
+    {
         DrawEquity();
+
+        for (var i = 0; i < Bots.Count; i++)
+        {
+            if (Bots[i].ColorIndex == NoColor)
+                Bots[i] = Bots[i] with { Color = CreateBrush(NoColor) };
+        }
     }
 
     #region Bindable properties
@@ -407,6 +421,15 @@ public partial class BacktestControl : INotifyPropertyChanged
         colorIndex < 0 ? ScottPlotPalette.ForegroundColor : BotColors[colorIndex % BotColors.Length];
 
     /// <summary>
+    /// Returns a brush of the color at the given place of the palette (see <see cref="GetColor"/>).
+    /// </summary>
+    private static SolidColorBrush CreateBrush(int colorIndex)
+    {
+        var color = GetColor(colorIndex);
+        return new SolidColorBrush(System.Windows.Media.Color.FromRgb(color.R, color.G, color.B));
+    }
+
+    /// <summary>
     /// Replaces the list of bots by the given ones, remembers it and brings what depends on it up to date.
     /// </summary>
     private void SetBots(IEnumerable<BotEntry> entries)
@@ -451,10 +474,8 @@ public partial class BacktestControl : INotifyPropertyChanged
         foreach (var (definition, colorIndex) in list)
         {
             var preset = BotCatalog.Find(definition);
-            var color = GetColor(colorIndex);
 
-            Bots.Add(new BotRow(definition, BotCatalog.Describe(definition),
-                new SolidColorBrush(System.Windows.Media.Color.FromRgb(color.R, color.G, color.B)),
+            Bots.Add(new BotRow(definition, BotCatalog.Describe(definition), CreateBrush(colorIndex),
                 preset != null ? BacktestHelp.ForPreset(preset) : BacktestHelp.UnknownBot,
                 preset is { Parameters.Count: > 0 }, definition.PresetId != YardstickId, colorIndex));
         }
@@ -761,8 +782,7 @@ public partial class BacktestControl : INotifyPropertyChanged
         }
 
         // The colors of the curves are those the bots have in the list now, whatever is changed meanwhile.
-        ScottPlotPalette.LoadColors();
-        var colors = Bots.Select(x => GetColor(x.ColorIndex)).ToArray();
+        var colors = Bots.Select(x => x.ColorIndex).ToArray();
 
         var cancellation = _cancellation = new CancellationTokenSource();
         RunButtonText = "Cancel";
@@ -804,8 +824,8 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// </summary>
     /// <param name="outcome">The outcome.</param>
     /// <param name="request">The request.</param>
-    /// <param name="colors">The colors of the curves of the bots of the request.</param>
-    private void Show(BacktestOutcome outcome, BacktestRequest request, Color[] colors)
+    /// <param name="colors">The places in the palette of the colors of the bots of the request.</param>
+    private void Show(BacktestOutcome outcome, BacktestRequest request, int[] colors)
     {
         _report = outcome.Report;
         _reportColors = colors;
@@ -908,11 +928,11 @@ public partial class BacktestControl : INotifyPropertyChanged
                 if (!result.IsAvailable)
                     continue;
 
-                var color = i < _reportColors.Length ? _reportColors[i] : ScottPlotPalette.ForegroundColor;
+                var colorIndex = i < _reportColors.Length ? _reportColors[i] : NoColor;
                 var values = new[] { 0.0 }.Concat(result.Equity.Select(x => 100 * (x - 1))).ToArray();
-                var line = plot.Add.ScatterLine(times, values, color);
+                var line = plot.Add.ScatterLine(times, values, GetColor(colorIndex));
                 line.LegendText = result.Name;
-                line.LineWidth = color == ScottPlotPalette.ForegroundColor ? 2 : 1.5f;
+                line.LineWidth = colorIndex == NoColor ? 2 : 1.5f;
             }
 
             if (_report.CheckBegin is { } checkBegin)

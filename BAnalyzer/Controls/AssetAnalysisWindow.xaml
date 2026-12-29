@@ -25,6 +25,5 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         mc:Ignorable="d" Title="Asset Manager"
         Height="450" Width="800" Name="Ui" Closed="AssetAnalysisWindow_OnClosed"
         IsVisibleChanged="AssetAnalysisWindow_OnIsVisibleChanged">
-    <local:AssetAnalysisControl x:Name="AnalysisControl"
-                                DarkMode="{Binding ElementName= Ui, Path= DarkMode}" Margin="5"/>
+    <local:AssetAnalysisControl x:Name="AnalysisControl" Margin="5"/>
 </ui:FramedWindow>

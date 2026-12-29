@@ -64,6 +64,7 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     {
         InitializeComponent();
         EquityPlot.Plot.Axes.DateTimeTicksBottom();
+        ThemeListener.Attach(this, RedrawPlots, EquityPlot, CalibrationPlot, RocPlot);
     }
 
     /// <summary>
@@ -72,7 +73,6 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     public void Initialize(PredictorWorkspace workspace)
     {
         _workspace = workspace;
-        Chart.DarkMode = workspace.Settings.DarkMode;
 
         workspace.PropertyChanged += async (_, e) =>
         {
@@ -91,15 +91,6 @@ public partial class ValidationTabControl : INotifyPropertyChanged
         };
 
         Clear("No active model. Train a model on the Training tab or load one on the Models tab.");
-    }
-
-    /// <summary>
-    /// Applies the given theme.
-    /// </summary>
-    public void ApplyTheme(bool darkMode)
-    {
-        Chart.DarkMode = darkMode;
-        RedrawPlots();
     }
 
     #region Bindable state

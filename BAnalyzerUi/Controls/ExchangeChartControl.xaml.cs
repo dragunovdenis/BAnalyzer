@@ -468,6 +468,7 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
     public void UpdatePlots(ChartData chartData)
     {
         _chartData = chartData;
+        ScottPlotPalette.LoadColors();
         _candlestickPlot = BuildCandleSticks(_chartData);
         _volumePlot = BuildVolumeChart(_chartData);
 
@@ -485,6 +486,7 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
     {
         InitializeComponent();
         InitializePlots();
+        ThemeListener.Attach(this, () => UpdatePlots(_chartData));
     }
 
     /// <summary>
@@ -492,41 +494,13 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
     /// </summary>
     private void ApplyColorPalettes()
     {
+        ScottPlotPalette.Apply(MainPlot.Plot);
+        ScottPlotPalette.Apply(VolPlot.Plot);
         SetColor(_mainChartPriceMarker);
         SetColor(_mainChartTimeMarker);
         SetColor(_volumeChartTimeMarker);
-        ScottPlotPalette.Apply(MainPlot.Plot);
         MainPlot.Refresh();
-        ScottPlotPalette.Apply(VolPlot.Plot);
         VolPlot.Refresh();
-    }
-
-    /// <summary>
-    /// The corresponding dependency property.
-    /// </summary>
-    public static readonly DependencyProperty DarkModeProperty =
-        DependencyProperty.Register(
-            name: nameof(DarkMode),
-            propertyType: typeof(bool),
-            ownerType: typeof(ExchangeChartControl),
-            typeMetadata: new FrameworkPropertyMetadata(defaultValue: true, DarkModeValueChanged));
-
-    private static void DarkModeValueChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs eventArgs)
-    {
-        if (dependencyObject is ExchangeChartControl control)
-        {
-            if (eventArgs.NewValue != eventArgs.OldValue)
-                control.ApplyColorPalettes();
-        }
-    }
-
-    /// <summary>
-    /// Switches between white/black color modes.
-    /// </summary>
-    public bool DarkMode
-    {
-        get => (bool)GetValue(DarkModeProperty);
-        set => SetValue(DarkModeProperty, value);
     }
 
     /// <summary>

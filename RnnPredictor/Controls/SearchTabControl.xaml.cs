@@ -110,7 +110,11 @@ public partial class SearchTabControl : INotifyPropertyChanged
     /// <summary>
     /// Constructor.
     /// </summary>
-    public SearchTabControl() => InitializeComponent();
+    public SearchTabControl()
+    {
+        InitializeComponent();
+        ThemeListener.Attach(this, RedrawPlot, SkillPlot);
+    }
 
     /// <summary>
     /// Binds the control to the given workspace.
@@ -140,11 +144,6 @@ public partial class SearchTabControl : INotifyPropertyChanged
         OnPropertyChanged(string.Empty);
         RedrawPlot();
     }
-
-    /// <summary>
-    /// Re-applies the color palette (after a theme change).
-    /// </summary>
-    public void ApplyTheme() => RedrawPlot();
 
     private static string Format(double value) => value.ToString("0.##########", CultureInfo.InvariantCulture);
 

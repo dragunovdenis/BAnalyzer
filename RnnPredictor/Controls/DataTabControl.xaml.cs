@@ -70,7 +70,6 @@ public partial class DataTabControl : INotifyPropertyChanged
         _workspace = workspace;
         _historyCandlesText = workspace.Settings.HistoryCandles.ToString(CultureInfo.InvariantCulture);
         _sinceDateText = workspace.Settings.SinceDate.ToString(DateFormat, CultureInfo.InvariantCulture);
-        Chart.DarkMode = workspace.Settings.DarkMode;
 
         workspace.SelectionChanged += (_, _) =>
         {
@@ -93,11 +92,6 @@ public partial class DataTabControl : INotifyPropertyChanged
 
         OnPropertyChanged(string.Empty);
     }
-
-    /// <summary>
-    /// Applies the given theme to the chart.
-    /// </summary>
-    public void ApplyTheme(bool darkMode) => Chart.DarkMode = darkMode;
 
     #region History range
 

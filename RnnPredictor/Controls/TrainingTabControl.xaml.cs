@@ -68,6 +68,7 @@ public partial class TrainingTabControl : INotifyPropertyChanged
         InitializeComponent();
         InitializePlot(LossPlot);
         InitializePlot(AccuracyPlot);
+        ThemeListener.Attach(this, RedrawPlots, LossPlot, AccuracyPlot);
     }
 
     /// <summary>
@@ -585,11 +586,6 @@ public partial class TrainingTabControl : INotifyPropertyChanged
     #endregion
 
     #region Plots
-
-    /// <summary>
-    /// Re-applies the color palette (after a theme change).
-    /// </summary>
-    public void ApplyTheme() => RedrawPlots();
 
     private static void InitializePlot(WpfPlot plot) =>
         plot.Plot.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericAutomatic { IntegerTicksOnly = true };
