@@ -88,7 +88,8 @@ so the output layer needs no change; only hidden layers should switch to `TANH`.
 * `ExchangeClient.ReadOutData(symbol, storage, progress)` downloads **all history for all
   granularities** into a caller-provided `Cache`. Too coarse for us (a 1-minute history alone is
   millions of candles), and not incremental.
-* **`Cache.Save` clears the target folder** first. Two apps must not share one cache folder.
+* Two apps must not share one cache folder: neither sees what the other one downloads. (`Cache.Save` used to clear
+  the target folder first; it only replaces the data it saves now.)
 * `Cache` is keyed by symbol only, not by exchange → one `Cache` instance per exchange.
 * The last candle returned by an exchange is usually **still forming**. If a cache is saved while it
   is forming, the partial candle persists. Training and live inference must only use **closed**
@@ -327,10 +328,13 @@ Owns one `Cache` per exchange and its folder `RnnPredictorData\Cache\<Exchange>\
 * Lazy, per-symbol load: needs a small additive API on `Cache`:
   `LoadSymbol(string folderPath, string symbol)` and `SaveSymbol(string folderPath, string symbol)`
   which (de)serialise one `AssetTimeView` in **only that symbol's** sub-folder. `Cache.Save`
-  (clears everything) is not used.
-* Saving is incremental (`BlockGrid.SaveChangesThreadSafe`): only the blocks that have changed are written, each
-  one atomically, and the obsolete files are deleted last. If saving is interrupted in between, the folder contains
-  overlapping blocks; `BlockGrid.Load` merges them giving priority to the ones written later.
+  does the same for every symbol of the cache.
+* Saving is incremental (`BlockGrid.SaveThreadSafe`): only the blocks that have changed are written, each
+  one atomically, and the files whose data has been replaced are deleted last; saved candles the grid does not
+  cover are kept. The last candle of the grid, or the last one before a gap in it, is not written if the saved
+  data goes on after it, since it may still have been forming when it was downloaded. If saving is interrupted
+  in between, the folder contains overlapping blocks; `BlockGrid.Load` merges them giving priority to the ones
+  written later.
 * The cache folder contains `exchange.txt` with the name of the exchange, so that BAnalyzer's Cache Manager
   does not mix the data of different exchanges.
 * `UpdateAsync(client, exchange, symbol, granularity, from, progress, ct)` → `CacheHistoryAsync` into the

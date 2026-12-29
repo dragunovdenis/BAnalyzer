@@ -327,6 +327,14 @@ public partial class CacheManagerControl :INotifyPropertyChanged
             Environment.NewLine + Environment.NewLine + "The failed symbols remain in the list of pending ones. " +
             "Press \"Download\" to try again; the data downloaded so far will be reused.";
 
+        ShowWarning(message);
+    }
+
+    /// <summary>
+    /// Shows the given warning.
+    /// </summary>
+    private void ShowWarning(string message)
+    {
         // The control might not belong to any window at this point (the window can be closed while downloading).
         if (Window.GetWindow(this) is { IsVisible: true } window)
             MessageBox.Show(window, message, "Cache Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -335,17 +343,18 @@ public partial class CacheManagerControl :INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Returns ID of the exchange the given cache belongs to. Asks the user if the cache does
-    /// not contain this information. Returns "null" if the exchange can't be determined.
+    /// Returns ID of the exchange the given cache loaded from the given folder belongs to. Asks the user
+    /// if the cache does not contain this information. Returns "null" if the exchange can't be determined.
     /// </summary>
-    private ExchangeId? ResolveExchange(Cache cache)
+    private ExchangeId? ResolveExchange(Cache cache, string folderPath)
     {
         if (Enum.TryParse<ExchangeId>(cache.Exchange, out var exchangeId) &&
             exchangeId != ExchangeId.None && Enum.IsDefined(exchangeId))
             return exchangeId;
 
-        var problem = cache.Exchange == null ? "The folder does not say which exchange its data comes from." :
-            $"The data comes from an unknown exchange \"{cache.Exchange}\".";
+        var problem = cache.Exchange == null
+            ? $"The folder \"{folderPath}\" does not say which exchange its data comes from."
+            : $"The data comes from an unknown exchange \"{cache.Exchange}\".";
         var answer = MessageBox.Show(Window.GetWindow(this)!, $"{problem} Does it come from {_selectedExchange}?" +
             Environment.NewLine + "(Choose \"No\" and select another exchange before loading if it does not.)",
             "Cache Manager", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
@@ -367,7 +376,7 @@ public partial class CacheManagerControl :INotifyPropertyChanged
 
             try
             {
-                if (dialog.ShowDialog(Application.Current.MainWindow) != true) return;
+                if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
 
                 ProgressInfo.Text = "Loading...";
                 Processing = true;
@@ -381,7 +390,14 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                                 $"Loading... {symbol} : {blockCount} blocks / {byteCount / 1024} Kb");
                     }));
 
-                if (ResolveExchange(cache) is not { } exchangeId)
+                if (cache.IsEmpty)
+                {
+                    ShowWarning($"There is no cached data in \"{dialog.FolderName}\"." + Environment.NewLine +
+                        "Select the folder that contains the folders of the coins.");
+                    return;
+                }
+
+                if (ResolveExchange(cache, dialog.FolderName) is not { } exchangeId)
                     return;
 
                 cache.Exchange = exchangeId.ToString();
@@ -395,7 +411,25 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                 Processing = false;
             }
         }
-        catch (Exception) { /*ignored*/ }
+        catch (Exception exception)
+        {
+            ShowWarning($"The cache could not be loaded: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Returns "true" if the cache of the given exchange may be saved to the given folder as far as it can be
+    /// told here: asks the user if the folder contains data without the name of its exchange.
+    /// </summary>
+    private bool ConfirmFolderToSave(string folderPath, ExchangeId exchangeId)
+    {
+        if (Cache.LoadExchange(folderPath) != null || !Cache.ExistsIn(folderPath))
+            return true;
+
+        return MessageBox.Show(Window.GetWindow(this)!, "The folder already contains cached data, but it does " +
+            $"not say which exchange the data comes from. Does it come from {exchangeId}?" + Environment.NewLine +
+            "(Choose \"No\" and select another folder if it does not.)", "Cache Manager",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
 
     /// <summary>
@@ -405,20 +439,28 @@ public partial class CacheManagerControl :INotifyPropertyChanged
     {
         try
         {
+            var exchangeId = _selectedExchange;
+            var cache = GetCache(exchangeId);
+
+            if (cache.IsEmpty)
+            {
+                ShowWarning($"There is no data of {exchangeId} to save. Download or load it first.");
+                return;
+            }
+
             var dialog = new OpenFolderDialog
             {
-                Title = $"Select folder to save cache data ({_selectedExchange})."
+                Title = $"Select folder to save cache data ({exchangeId})."
             };
 
             try
             {
-                if (dialog.ShowDialog(Application.Current.MainWindow) != true) return;
+                if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+                if (!ConfirmFolderToSave(dialog.FolderName, exchangeId)) return;
 
                 ProgressInfo.Text = "Saving...";
                 Processing = true;
                 var reportCounter = 0;
-
-                var cache = GetCache(_selectedExchange);
 
                 await Task.Run(() => cache.Save(dialog.FolderName,
                     (symbol, blockCount, byteCount) =>
@@ -433,7 +475,10 @@ public partial class CacheManagerControl :INotifyPropertyChanged
                 Processing = false;
             }
         }
-        catch (Exception) { /*ignored*/ }
+        catch (Exception exception)
+        {
+            ShowWarning($"The cache could not be saved: {exception.Message}");
+        }
     }
 
     public event PropertyChangedEventHandler PropertyChanged;

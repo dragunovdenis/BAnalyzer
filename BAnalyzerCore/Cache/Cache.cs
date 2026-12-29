@@ -68,7 +68,7 @@ public class Cache : ICacheReadOnly
     /// <summary>
     /// Returns name of the exchange saved in the given folder or "null" if there is no such information.
     /// </summary>
-    private static string LoadExchange(string folderPath)
+    public static string LoadExchange(string folderPath)
     {
         var filePath = Path.Combine(folderPath, ExchangeFileName);
 
@@ -112,20 +112,51 @@ public class Cache : ICacheReadOnly
     }
 
     /// <summary>
-    /// Saves the cache into the given folder.
+    /// "True" if there is nothing to save in the cache.
+    /// </summary>
+    public bool IsEmpty
+    {
+        get
+        {
+            AssetTimeView[] views;
+
+            lock (this) { views = [.. _data.Values]; }
+
+            return views.All(x => { lock (x) { return x.IsEmpty; } });
+        }
+    }
+
+    /// <summary>
+    /// Returns "true" if there is a saved cache in the given folder.
+    /// </summary>
+    public static bool ExistsIn(string folderPath) =>
+        Directory.Exists(folderPath) && EnumerateSymbolFolders(folderPath).Any();
+
+    /// <summary>
+    /// Returns subfolders of the given folder containing data of symbols. Anything
+    /// else is skipped, since a cache can be saved to a folder with other content.
+    /// </summary>
+    private static IEnumerable<string> EnumerateSymbolFolders(string folderPath) =>
+        Directory.EnumerateDirectories(folderPath).Where(x => AssetTimeView.EnumerateGridFolders(x).Any());
+
+    /// <summary>
+    /// Saves the cache into the given folder. Everything else in the folder is left alone, including the
+    /// saved data that is not in the cache. Throws <see cref="InvalidOperationException"/>
+    /// if the folder contains data of another exchange.
     /// </summary>
     public void Save(string folderPath, GeneralProgressReportingDelegate progressReporter)
     {
-        var dir = Directory.CreateDirectory(folderPath);
-        dir.ClearDirectory();
-        SaveExchange(folderPath);
+        if (LoadExchange(folderPath) is { } savedExchange && savedExchange != Exchange)
+            throw new InvalidOperationException($"The folder \"{folderPath}\" contains data of {savedExchange}. " +
+                $"Data of {Exchange ?? "an unknown exchange"} has to be saved to another folder.");
 
-        foreach (var (symbol, assetView) in _data)
-        {
-            var subDir = Directory.CreateDirectory(Path.Combine(folderPath, symbol));
-            assetView.Save(subDir.FullName, (blocksSaved, bytesSaved) =>
+        string[] symbols;
+
+        lock (this) { symbols = [.. _data.Keys]; }
+
+        foreach (var symbol in symbols)
+            SaveSymbol(folderPath, symbol, (blocksSaved, bytesSaved) =>
                 progressReporter?.Invoke(symbol, blocksSaved, bytesSaved));
-        }
     }
 
     /// <summary>
@@ -136,7 +167,7 @@ public class Cache : ICacheReadOnly
     {
         var result = new Cache { Exchange = LoadExchange(folderPath) };
 
-        foreach (var dir in Directory.GetDirectories(folderPath))
+        foreach (var dir in EnumerateSymbolFolders(folderPath))
         {
             var symbol = Path.GetFileName(dir).ToUpper();
             result[symbol] = AssetTimeView.Load(dir, (blocksLoaded, bytesLoaded) =>
@@ -151,6 +182,7 @@ public class Cache : ICacheReadOnly
     /// Saves data of the given <paramref name="symbol"/> into the corresponding subfolder of the
     /// given <paramref name="folderPath"/>. Only the data that has changed since it was loaded from
     /// (or saved to) the same folder gets written; the previous version of the data is deleted last.
+    /// Saved data that is not in the cache is kept (see <see cref="BlockGrid.SaveThreadSafe"/>).
     /// Does nothing if the cache contains no data for the given <paramref name="symbol"/>.
     /// </summary>
     public void SaveSymbol(string folderPath, string symbol, BlockProgressReportingDelegate progressReporter = null)
@@ -163,12 +195,18 @@ public class Cache : ICacheReadOnly
                 return;
         }
 
-        var subDir = Directory.CreateDirectory(Path.Combine(folderPath, symbol));
-        if (LoadExchange(folderPath) != Exchange)
-            SaveExchange(folderPath);
-
         // The asset view uses itself as a lock object when adding new grids.
-        lock (view) { view.SaveChanges(subDir.FullName, progressReporter); }
+        lock (view)
+        {
+            if (view.IsEmpty)
+                return;
+
+            var subDir = Directory.CreateDirectory(Path.Combine(folderPath, symbol));
+            if (LoadExchange(folderPath) != Exchange)
+                SaveExchange(folderPath);
+
+            view.Save(subDir.FullName, progressReporter);
+        }
     }
 
     /// <summary>

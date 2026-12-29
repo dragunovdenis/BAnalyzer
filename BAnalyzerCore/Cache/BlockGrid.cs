@@ -520,35 +520,80 @@ public class BlockGrid : IBlockGridReadOnly
     }
 
     /// <summary>
-    /// Thread-safe version of <see cref="Save"/> method.
+    /// Decodes a time interval from the given name of a file; returns "null" if the file does not contain a block.
     /// </summary>
-    public void SaveThreadSafe(string folderPath, BlockProgressReportingDelegate progressReporter)
+    private static (DateTime Begin, DateTime End)? TryDecodeTimeInterval(string fileName)
     {
-        _lock.EnterReadLock();
-
         try
         {
-            Save(folderPath, progressReporter);
+            return DecodeTimeInterval(fileName);
         }
-        finally
+        catch (Exception)
         {
-            _lock.ExitReadLock();
+            return null;
         }
     }
 
     /// <summary>
-    /// Saves the "grid" into the given folder.
+    /// Returns "true" if the given ordered <paramref name="blocks"/> cover the given time interval without gaps.
     /// </summary>
-    public void Save(string folderPath, BlockProgressReportingDelegate progressReporter)
+    private static bool Cover(IEnumerable<KLineBlock> blocks, DateTime begin, DateTime end)
     {
-        var totalBlocksSaved = 0L;
-        var totalBytesSaved = 0L;
+        var coveredUntil = begin;
 
-        foreach (var b in _blocks)
+        foreach (var block in blocks)
         {
-            DataContractSerializationUtils.SaveToFile(Path.Combine(folderPath, EncodeTimeInterval(b)), b);
-            progressReporter?.Invoke(++totalBlocksSaved, totalBytesSaved += b.SizeInBytes);
+            if (block.End <= coveredUntil)
+                continue;
+
+            if (block.Begin > coveredUntil)
+                return false;
+
+            coveredUntil = block.End;
+
+            if (coveredUntil >= end)
+                return true;
         }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns "true" if the file with the given name is not needed once the given <paramref name="blocks"/> are saved
+    /// to its folder: its whole time interval is covered by them or it is what remains of an interrupted saving.
+    /// </summary>
+    private static bool IsObsolete(string fileName, IEnumerable<KLineBlock> blocks) =>
+        fileName.EndsWith(FileSystemUtils.TemporaryExtension, StringComparison.OrdinalIgnoreCase) ||
+        TryDecodeTimeInterval(fileName) is { } interval && Cover(blocks, interval.Begin, interval.End);
+
+    /// <summary>
+    /// Returns the blocks to be saved to a folder containing the given files: all the blocks of the grid, but without
+    /// each k-line that nothing follows in the grid if the files contain it and go on after it.
+    /// </summary>
+    /// <remarks>
+    /// Such a k-line might have been downloaded while it was still being "formed". This is corrected by the next
+    /// download, but only as long as nothing follows it: written into the middle of longer saved data, it would
+    /// stay wrong forever. The saved version is final, since the data goes on after it.
+    /// </remarks>
+    private IReadOnlyList<KLineBlock> GetBlocksToSave(IEnumerable<string> existingFiles)
+    {
+        var savedIntervals = existingFiles.Select(TryDecodeTimeInterval)
+            .OfType<(DateTime Begin, DateTime End)>().ToArray();
+        var result = new List<KLineBlock>();
+
+        for (var blockId = 0; blockId < _blocks.Count; blockId++)
+        {
+            var block = _blocks[blockId];
+            var isFollowed = blockId + 1 < _blocks.Count && block.IsAdjacentAndPrecedingTo(_blocks[blockId + 1]);
+
+            if (isFollowed || !savedIntervals.Any(x => x.Begin <= block.Data[^1].OpenTime && x.End >= block.End) ||
+                !savedIntervals.Any(x => x.Begin <= block.End && x.End > block.End))
+                result.Add(block);
+            else if (block.KlineCount > 1)
+                result.Add(new KLineBlock(_granularity, block.Data.SkipLast(1).ToArray()));
+        }
+
+        return result;
     }
 
     private readonly object _savedBlocksLock = new();
@@ -565,21 +610,21 @@ public class BlockGrid : IBlockGridReadOnly
     private HashSet<KLineBlock> _savedBlocks = [];
 
     /// <summary>
-    /// Remembers that all the current blocks are persisted in the given folder.
+    /// Remembers that the given <paramref name="blocks"/> are persisted in the given folder.
     /// </summary>
-    private void MarkAsSaved(string folderPath)
+    private void MarkAsSaved(string folderPath, IEnumerable<KLineBlock> blocks)
     {
         _savedBlocksFolder = Path.GetFullPath(folderPath);
-        _savedBlocks = [.. _blocks];
+        _savedBlocks = [.. blocks];
     }
 
     /// <summary>
-    /// Brings content of the given folder in line with the "grid" in a thread-safe manner: writes only the blocks
-    /// that have changed since the grid was loaded from (or saved to) the same folder and deletes the files that
-    /// are not needed anymore. The latter happens after all the new files are written, so no data
-    /// gets lost if saving is interrupted (see <see cref="Load"/>).
+    /// Saves the "grid" into the given folder in a thread-safe manner: writes only the blocks that have changed since
+    /// the grid was loaded from (or saved to) the same folder and deletes the files whose data has been replaced.
+    /// The latter happens after all the new files are written, so no data gets lost if saving is interrupted
+    /// (see <see cref="Load"/>). Saved data the grid does not cover (e.g. because a download was incomplete) is kept.
     /// </summary>
-    public void SaveChangesThreadSafe(string folderPath, BlockProgressReportingDelegate progressReporter)
+    public void SaveThreadSafe(string folderPath, BlockProgressReportingDelegate progressReporter)
     {
         lock (_savedBlocksLock)
         {
@@ -588,26 +633,26 @@ public class BlockGrid : IBlockGridReadOnly
             try
             {
                 var existingFiles = Directory.EnumerateFiles(folderPath).Select(Path.GetFileName).ToHashSet();
+                var blocks = GetBlocksToSave(existingFiles);
                 var sameFolder = _savedBlocksFolder == Path.GetFullPath(folderPath);
                 var totalBlocksSaved = 0L;
                 var totalBytesSaved = 0L;
 
-                foreach (var b in _blocks)
+                foreach (var b in blocks)
                 {
                     var fileName = EncodeTimeInterval(b);
                     var fileExists = existingFiles.Remove(fileName);
 
                     if (!fileExists || !sameFolder || !_savedBlocks.Contains(b))
-                        FileSystemUtils.WriteAtomically(Path.Combine(folderPath, fileName),
-                            tempPath => DataContractSerializationUtils.SaveToFile(tempPath, b));
+                        DataContractSerializationUtils.SaveToFile(Path.Combine(folderPath, fileName), b);
 
                     progressReporter?.Invoke(++totalBlocksSaved, totalBytesSaved += b.SizeInBytes);
                 }
 
-                foreach (var obsoleteFile in existingFiles)
+                foreach (var obsoleteFile in existingFiles.Where(x => IsObsolete(x, blocks)))
                     File.Delete(Path.Combine(folderPath, obsoleteFile));
 
-                MarkAsSaved(folderPath);
+                MarkAsSaved(folderPath, blocks);
             }
             finally
             {
@@ -618,8 +663,8 @@ public class BlockGrid : IBlockGridReadOnly
 
     /// <summary>
     /// Returns a grid with the data of the given blocks, some of which overlap. This is the case if saving was
-    /// interrupted after writing new blocks and before deleting the obsolete ones, so the data of the
-    /// blocks saved later has priority.
+    /// interrupted after writing new blocks and before deleting the obsolete ones, or if a block saved
+    /// earlier is only partly covered by the later ones. The data of the blocks saved later has priority.
     /// </summary>
     private static BlockGrid MergeOverlappingBlocks(TimeGranularity granularity,
         IEnumerable<(KLineBlock Block, DateTime SaveTime)> blocks, string folderPath)
@@ -644,7 +689,7 @@ public class BlockGrid : IBlockGridReadOnly
 
     /// <summary>
     /// Loads an instance of grid from the data in the given <paramref name="folderPath"/>
-    /// which was saved there previously by <see cref="Save"/> or <see cref="SaveChangesThreadSafe"/>.
+    /// which was saved there previously by <see cref="SaveThreadSafe"/>.
     /// </summary>
     public static BlockGrid Load(TimeGranularity granularity, string folderPath,
         BlockProgressReportingDelegate progressReporter)
@@ -678,7 +723,7 @@ public class BlockGrid : IBlockGridReadOnly
             return MergeOverlappingBlocks(granularity, blocks, folderPath);
 
         var result = new BlockGrid(granularity, orderedBlocks);
-        result.MarkAsSaved(folderPath);
+        result.MarkAsSaved(folderPath, result._blocks);
 
         return result;
     }

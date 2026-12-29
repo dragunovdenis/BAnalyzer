@@ -22,7 +22,8 @@ downloaded. Save the cache again afterwards.
 
 ## Good to know
 
-* Each exchange has its own cache, so save them to different folders.
+* Each exchange has its own cache, so save them to different folders. A folder with data of another exchange is refused.
+* **Save Cache** leaves everything else in the folder alone, including coins and candles that are not in the cache.
 * The list on the right shows the period and the size of the data for each candle size.
 * [RnnPredictor](rnn-predictor.md) stores its history in the same format, in `RnnPredictorData\Cache`. You can open its folder of an exchange,
   e.g. `RnnPredictorData\Cache\Binance`, here.

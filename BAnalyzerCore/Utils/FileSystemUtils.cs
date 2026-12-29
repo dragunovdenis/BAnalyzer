@@ -23,19 +23,9 @@ namespace BAnalyzerCore.Utils;
 internal static class FileSystemUtils
 {
     /// <summary>
-    /// Removes everything in the given <paramref name="dir"/>.
+    /// Extension of the temporary files written by <see cref="WriteAtomically"/>.
     /// </summary>
-    public static void ClearDirectory(this DirectoryInfo dir)
-    {
-        if (!dir.Exists)
-            return;
-
-        foreach (var f in dir.GetFiles())
-            f.Delete();
-
-        foreach (var d in dir.GetDirectories())
-            d.Delete(recursive: true);
-    }
+    public const string TemporaryExtension = ".tmp";
 
     /// <summary>
     /// Atomically (re)writes the file with the given <paramref name="filePath"/> (creating its folder if needed):
@@ -46,7 +36,7 @@ internal static class FileSystemUtils
     {
         var fullPath = Path.GetFullPath(filePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        var tempPath = fullPath + ".tmp";
+        var tempPath = fullPath + TemporaryExtension;
         // The file could remain from a previous attempt if the application was terminated.
         File.Delete(tempPath);
 
@@ -59,6 +49,42 @@ internal static class FileSystemUtils
         {
             TryDeleteFile(tempPath);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Moves (or, failing that, copies) the given unreadable file aside so that it is not overwritten when its data is
+    /// saved again. Never throws; returns a sentence for the user saying what has become of the file.
+    /// </summary>
+    public static string SetUnreadableFileAside(string filePath)
+    {
+        try
+        {
+            var fullPath = Path.GetFullPath(filePath);
+            var directory = Path.GetDirectoryName(fullPath) ?? string.Empty;
+            var name = Path.GetFileNameWithoutExtension(fullPath);
+            var extension = Path.GetExtension(fullPath);
+            var stem = Path.Combine(directory, $"{name}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}");
+
+            var backup = stem + extension;
+
+            for (var i = 1; File.Exists(backup); i++)
+                backup = $"{stem}-{i}{extension}";
+
+            try
+            {
+                File.Move(fullPath, backup);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                File.Copy(fullPath, backup);
+            }
+
+            return $"The old file was preserved as \"{backup}\".";
+        }
+        catch (Exception)
+        {
+            return "The old file could not be preserved and will be overwritten.";
         }
     }
 

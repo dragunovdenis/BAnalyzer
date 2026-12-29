@@ -121,6 +121,36 @@ public class HistoryCachingTest
         Assert.AreEqual(formingKLine.OpenPrice + 1, formerlyForming.ClosePrice);
     }
 
+    /// <summary>
+    /// The last candle before a gap has been downloaded while it was still being formed.
+    /// </summary>
+    /// <param name="gapSize">Number of missing candles; a request covers 999 candle intervals.</param>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(998)]
+    [DataRow(999)]
+    [DataRow(1000)]
+    [DataRow(1998)]
+    public async Task UnfinishedCandleBeforeAGapIsReplaced(int gapSize)
+    {
+        // Arrange
+        var exchange = CreateExchange(3000);
+        var cache = new Cache();
+        var expected = exchange.Expected(exchange.ListingTime);
+        var grid = Grid(cache);
+        var old = expected.Take(500).ToArray();
+        old[^1] = old[^1] with { ClosePrice = old[^1].OpenPrice };
+        grid.Append(old);
+        grid.Append(expected.Skip(500 + gapSize).ToArray());
+
+        // Act
+        var success = await CacheHistoryAsync(exchange, cache, exchange.ListingTime);
+
+        // Assert
+        Assert.IsTrue(success);
+        AssertSameKLines(expected, grid.RetrieveContiguousThreadSafe(DateTime.MinValue, DateTime.MaxValue));
+    }
+
     [TestMethod]
     public async Task InternalGapsAreFilled()
     {

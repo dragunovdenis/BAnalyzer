@@ -80,24 +80,23 @@ public class AssetTimeView : IAssetTimeViewReadOnly
     }
 
     /// <summary>
-    /// Saves the "view" into the given folder.
+    /// "True" if there is nothing to save in the view, e.g. because downloading has failed.
     /// </summary>
-    public void Save(string folderPath, BlockProgressReportingDelegate progressReporter) =>
-        Save(folderPath, progressReporter, (grid, path, reporter) => grid.SaveThreadSafe(path, reporter));
+    public bool IsEmpty => _grid.Values.All(x => x.Blocks.Count == 0);
 
     /// <summary>
-    /// Saves each grid into the corresponding subfolder of the given folder using the given <paramref name="gridSaver"/>.
+    /// Saves each non-empty grid into the corresponding subfolder of the
+    /// given folder (see <see cref="BlockGrid.SaveThreadSafe"/>).
     /// </summary>
-    private void Save(string folderPath, BlockProgressReportingDelegate progressReporter,
-        Action<BlockGrid, string, BlockProgressReportingDelegate> gridSaver)
+    public void Save(string folderPath, BlockProgressReportingDelegate progressReporter)
     {
         var totalBytesSaved = 0L;
         var totalBlocksSaved = 0L;
 
-        foreach (var (_, grid) in _grid)
+        foreach (var grid in _grid.Values.Where(x => x.Blocks.Count > 0))
         {
             var subDir = Directory.CreateDirectory(Path.Combine(folderPath, grid.Granularity.Encode()));
-            gridSaver(grid, subDir.FullName, (blocksSaved, bytesSaved) =>
+            grid.SaveThreadSafe(subDir.FullName, (blocksSaved, bytesSaved) =>
                 progressReporter?.Invoke(totalBlocksSaved + blocksSaved, totalBytesSaved + bytesSaved));
 
             totalBlocksSaved += grid.Blocks.Count;
@@ -106,11 +105,13 @@ public class AssetTimeView : IAssetTimeViewReadOnly
     }
 
     /// <summary>
-    /// Brings content of the given folder in line with the "asset-view" writing only
-    /// the data that has changed (see <see cref="BlockGrid.SaveChangesThreadSafe"/>).
+    /// Returns subfolders of the given folder containing saved grids. Anything else is
+    /// skipped, including what can't be accessed (then the given folder is not one of a "view").
     /// </summary>
-    public void SaveChanges(string folderPath, BlockProgressReportingDelegate progressReporter) =>
-        Save(folderPath, progressReporter, (grid, path, reporter) => grid.SaveChangesThreadSafe(path, reporter));
+    public static IEnumerable<(TimeGranularity Granularity, string Path)> EnumerateGridFolders(string folderPath) =>
+        Directory.EnumerateDirectories(folderPath, "*", new EnumerationOptions { AttributesToSkip = 0 })
+            .Select(x => (Granularity: TimeGranularity.Decode(Path.GetFileName(x)), Path: x))
+            .Where(x => x.Granularity.IsValid);
 
     /// <summary>
     /// Loads an instance of "asset-view" from the
@@ -124,13 +125,8 @@ public class AssetTimeView : IAssetTimeViewReadOnly
         var totalBytesLoaded = 0L;
         var totalBlocksLoaded = 0L;
 
-        foreach (var dir in Directory.EnumerateDirectories(folderPath))
+        foreach (var (granularity, dir) in EnumerateGridFolders(folderPath))
         {
-            var granularity = TimeGranularity.Decode(Path.GetFileName(dir));
-
-            if (!granularity.IsValid)
-                continue;
-
             result[granularity] = BlockGrid.Load(granularity, dir,
                 (blocksLoaded, bytesLoaded) =>
                     progressReporter?.Invoke(totalBlocksLoaded + blocksLoaded,

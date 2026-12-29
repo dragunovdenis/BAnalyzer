@@ -1006,11 +1006,12 @@ public class ExchangeClient<C> : IClientCached
         if (!await FillForwardAsync(context, lastCachedOpenTime, now))
             return false;
 
+        // A gap begins with the last k-line before it, which might have been cached while still being "formed".
         var gaps = new List<(DateTime Begin, DateTime End)>();
 
         for (var blockId = 1; blockId < grid.Blocks.Count; blockId++)
             if (grid.Blocks[blockId - 1].End < grid.Blocks[blockId].Begin)
-                gaps.Add((grid.Blocks[blockId - 1].End, grid.Blocks[blockId].Begin));
+                gaps.Add((grid.Blocks[blockId - 1].Data[^1].OpenTime, grid.Blocks[blockId].Begin));
 
         foreach (var gap in gaps)
             if (!await FillBackwardAsync(context, end: gap.End, stopAt: gap.Begin))

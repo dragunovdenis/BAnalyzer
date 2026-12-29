@@ -100,11 +100,9 @@ public sealed class TradeSimFileStore : ITradeSimStore
             problem = e.Message;
         }
 
-        var backup = TryBackUpCorruptFile();
         var warning = $"The trade simulator data in \"{Path.GetFullPath(FilePath)}\" could not be loaded: {problem}" +
                       Environment.NewLine + "A new simulation has been started. " +
-                      (backup != null ? $"The old file was preserved as \"{backup}\"." :
-                          "The old file could not be preserved and will be overwritten.");
+                      FileSystemUtils.SetUnreadableFileAside(FilePath);
 
         return new TradeSimLoadResult(new TradeSimState(), warning);
     }
@@ -114,8 +112,7 @@ public sealed class TradeSimFileStore : ITradeSimStore
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        var xml = DataContractSerializationUtils.Serialize(state);
-        FileSystemUtils.WriteAtomically(FilePath, tempPath => File.WriteAllText(tempPath, xml));
+        DataContractSerializationUtils.SaveToFile(FilePath, state);
     }
 
     /// <summary>
@@ -157,46 +154,6 @@ public sealed class TradeSimFileStore : ITradeSimStore
         catch (Exception)
         {
             // Nothing is lost: the file of the old version is still there.
-        }
-    }
-
-    /// <summary>
-    /// Moves (or, failing that, copies) the unreadable file aside so that it is not overwritten;
-    /// returns the full path of the backup or "null" if it could not be made.
-    /// </summary>
-    private string TryBackUpCorruptFile()
-    {
-        try
-        {
-            var fullPath = Path.GetFullPath(FilePath);
-            var directory = Path.GetDirectoryName(fullPath) ?? string.Empty;
-            var name = Path.GetFileNameWithoutExtension(fullPath);
-            var extension = Path.GetExtension(fullPath);
-            var stem = Path.Combine(directory, $"{name}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}");
-
-            var backup = stem + extension;
-
-            for (var i = 1; File.Exists(backup); i++)
-                backup = $"{stem}-{i}{extension}";
-
-            try
-            {
-                File.Move(fullPath, backup);
-            }
-            catch (IOException)
-            {
-                File.Copy(fullPath, backup);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                File.Copy(fullPath, backup);
-            }
-
-            return backup;
-        }
-        catch (Exception)
-        {
-            return null;
         }
     }
 }

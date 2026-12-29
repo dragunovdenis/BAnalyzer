@@ -202,17 +202,18 @@ public sealed class PredictionJournal
     /// </summary>
     public void Save()
     {
-        string xml;
+        JournalData data;
 
+        // The predictions are immutable, so copies of the lists are all that has to be taken under the lock.
         lock (_lock)
-            xml = DataContractSerializationUtils.Serialize(new JournalData
+            data = new JournalData
             {
                 ModelId = ModelId,
                 Pending = [.. _pending],
                 Resolved = [.. _resolved],
-            });
+            };
 
-        FileSystemUtils.WriteAtomically(FilePath, tempPath => File.WriteAllText(tempPath, xml));
+        DataContractSerializationUtils.SaveToFile(FilePath, data);
     }
 
     /// <summary>Predictions whose candles have not closed yet (chronologically).</summary>

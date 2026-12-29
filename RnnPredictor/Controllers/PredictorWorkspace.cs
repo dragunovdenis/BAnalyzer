@@ -63,6 +63,9 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     /// <summary>Settings.</summary>
     public RnnPredictorSettings Settings { get; }
 
+    /// <summary>What the user should know about settings that could not be read; "null" otherwise.</summary>
+    public string SettingsWarning { get; }
+
     /// <summary>History cache.</summary>
     public HistoryStore History { get; }
 
@@ -81,7 +84,8 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
         SettingsFilePath = Path.Combine(dataFolder, "rnn-predictor-settings.xml");
         ModelsFolder = Path.Combine(dataFolder, "Models");
         JournalsFolder = Path.Combine(dataFolder, "Journals");
-        Settings = RnnPredictorSettings.Load(SettingsFilePath);
+        Settings = RnnPredictorSettings.Load(SettingsFilePath, out var settingsWarning);
+        SettingsWarning = settingsWarning;
         History = new HistoryStore(Path.Combine(dataFolder, "Cache"));
         Models = new PredictorModelStore(ModelsFolder);
         Searches = new SearchStore(Path.Combine(dataFolder, "Searches"));

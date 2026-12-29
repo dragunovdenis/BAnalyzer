@@ -30,27 +30,30 @@ public class ApplicationController
     /// </summary>
     public IApplicationSettings ApplicationSettings { get; }
 
-    private string _settingsFilePath = "settings.xml";
+    private const string SettingsFilePath = "settings.xml";
+
+    private string _loadWarning;
 
     /// <summary>
     /// Private constructor to implement singleton pattern.
     /// </summary>
-    private ApplicationController()
+    private ApplicationController() =>
+        ApplicationSettings = SettingsFile.Load<ApplicationSettings>(SettingsFilePath, out _loadWarning);
+
+    /// <summary>
+    /// Returns the warning produced when the settings were loaded (if any), only once.
+    /// </summary>
+    public string TakeLoadWarning()
     {
-        try
-        {
-            ApplicationSettings = DataContractSerializationUtils.LoadFromFile<ApplicationSettings>(_settingsFilePath);
-        }
-        catch (Exception)
-        {
-            ApplicationSettings = new ApplicationSettings();
-        }
+        var result = _loadWarning;
+        _loadWarning = null;
+        return result;
     }
 
     /// <summary>
     /// Saves settings to disk.
     /// </summary>
-    public void SaveSettings() => DataContractSerializationUtils.SaveToFile(_settingsFilePath, ApplicationSettings);
+    public void SaveSettings() => DataContractSerializationUtils.SaveToFile(SettingsFilePath, ApplicationSettings);
 
     private static ApplicationController _instance;
 

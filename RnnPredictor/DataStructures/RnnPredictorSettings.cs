@@ -15,9 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.IO;
 using System.Runtime.Serialization;
-using System.Xml;
 using BAnalyzer.DataStructures;
 using BAnalyzerCore.Prediction;
 using BAnalyzerCore.Prediction.Search;
@@ -210,28 +208,18 @@ public sealed class RnnPredictorSettings
     }
 
     /// <summary>
-    /// Loads settings from the given file; returns the defaults if the file does not exist or can't be read.
+    /// Loads settings from the given file; returns the defaults if the file does not exist or can't
+    /// be read (see <see cref="SettingsFile.Load{T}"/>).
     /// </summary>
-    public static RnnPredictorSettings Load(string filePath)
+    public static RnnPredictorSettings Load(string filePath, out string warning)
     {
-        try
-        {
-            var result = DataContractSerializationUtils.LoadFromFile<RnnPredictorSettings>(filePath);
-            result.Sanitize();
-            return result;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SerializationException or XmlException)
-        {
-            return new RnnPredictorSettings();
-        }
+        var result = SettingsFile.Load<RnnPredictorSettings>(filePath, out warning);
+        result.Sanitize();
+        return result;
     }
 
     /// <summary>
     /// Saves the settings to the given file.
     /// </summary>
-    public void Save(string filePath)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-        DataContractSerializationUtils.SaveToFile(filePath, this);
-    }
+    public void Save(string filePath) => DataContractSerializationUtils.SaveToFile(filePath, this);
 }

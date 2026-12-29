@@ -63,7 +63,12 @@ public class DataContractSerializationUtils
     public static T LoadFromFile<T>(string fileName) => Deserialize<T>(File.ReadAllText(fileName));
 
     /// <summary>
-    /// Saves the given instance to the given file on disk.
+    /// Saves the given instance to the given file on disk (creating its folder if needed). The file is replaced
+    /// only when the new content is complete, so its previous version survives an interrupted or failed saving.
     /// </summary>
-    public static void SaveToFile(string fileName, object obj) => File.WriteAllText(fileName, Serialize(obj));
+    public static void SaveToFile(string fileName, object obj) => FileSystemUtils.WriteAtomically(fileName, tempPath =>
+    {
+        using var stream = File.Create(tempPath);
+        InstantiateSerializer(obj.GetType()).WriteObject(stream, obj);
+    });
 }

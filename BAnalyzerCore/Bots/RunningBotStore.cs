@@ -145,8 +145,7 @@ public sealed class RunningBotFileStore : IRunningBotStore
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        var xml = DataContractSerializationUtils.Serialize(state);
-        FileSystemUtils.WriteAtomically(GetFilePath(state.Id), tempPath => File.WriteAllText(tempPath, xml));
+        DataContractSerializationUtils.SaveToFile(GetFilePath(state.Id), state);
     }
 
     /// <inheritdoc/>

@@ -135,7 +135,14 @@ public partial class MainWindow : INotifyPropertyChanged
     /// <summary>
     /// Loaded event handler.
     /// </summary>
-    private async void MainWindow_OnLoaded(object sender, RoutedEventArgs e) => await Workspace.ConnectAsync();
+    private async void MainWindow_OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (Workspace.SettingsWarning != null)
+            MessageBox.Show(this, Workspace.SettingsWarning, "RnnPredictor", MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+
+        await Workspace.ConnectAsync();
+    }
 
     /// <summary>
     /// Retry button click handler.
@@ -215,7 +222,8 @@ public partial class MainWindow : INotifyPropertyChanged
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Not critical; the defaults will be used next time.
+            MessageBox.Show(this, $"The settings could not be saved: {exception.Message}", "RnnPredictor",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         Workspace.Dispose();

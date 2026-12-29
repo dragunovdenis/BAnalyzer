@@ -99,13 +99,34 @@ public partial class MainWindow
         ApplyTheme();
         BotController.Instance.Start(BinanceClientController.Client);
 
+        Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
+    }
+
+    /// <summary>
+    /// Loaded event: tells the user if the settings could not be read.
+    /// </summary>
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (ApplicationController.Instance.TakeLoadWarning() is { } warning)
+            MessageBox.Show(this, warning, "BAnalyzer", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     /// <summary>
     /// Closing event.
     /// </summary>
-    private void MainWindow_Closing(object sender, CancelEventArgs e) => ApplicationController.Instance.SaveSettings();
+    private void MainWindow_Closing(object sender, CancelEventArgs e)
+    {
+        try
+        {
+            ApplicationController.Instance.SaveSettings();
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(this, $"The settings could not be saved: {exception.Message}", "BAnalyzer",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private readonly IReadOnlyList<string> _defaultExchangeStockNames =
         ["BTCUSDT", "ETHUSDT", "SOLUSDT", "RVNUSDT"];
