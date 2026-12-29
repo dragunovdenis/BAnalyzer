@@ -25,6 +25,7 @@ using System.Windows.Media;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Backtest;
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 using BAnalyzerCore.TradeSim;
@@ -37,22 +38,43 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for BacktestControl.xaml
 /// </summary>
+/// <remarks>
+/// The control knows the bots by their presets only: it shows their names, lets the editor build
+/// the inputs of their parameters and hands their definitions to the backtest.
+/// </remarks>
 public partial class BacktestControl : INotifyPropertyChanged
 {
     /// <summary>
     /// A row of the results grid.
     /// </summary>
-    public sealed record ResultRow(string Strategy, string Return, string Sharpe, string Trades, string InMarket,
-        string Rising, string Flat, string Falling, string ToolTip);
+    public sealed record ResultRow(string Strategy, string Return, string Sharpe, string Tuning, string Check,
+        string Trades, string InMarket, string Rising, string Flat, string Falling, string ToolTip);
 
     /// <summary>
-    /// An item of the list of networks; the item without a network stands for "none".
+    /// A bot of the list.
     /// </summary>
-    public sealed record ModelItem(PredictorModelEntry Entry, string Label)
-    {
-        /// <inheritdoc/>
-        public override string ToString() => Label;
-    }
+    /// <param name="Definition">What the bot is.</param>
+    /// <param name="Name">The name of the bot, e.g. "SMA(20)".</param>
+    /// <param name="Color">The color of the bot in the list and of its curve in the chart.</param>
+    /// <param name="Help">The explanation of the kind of bot.</param>
+    /// <param name="HasParameters">"True" if the bot has parameters to edit.</param>
+    /// <param name="CanRemove">"True" if the bot can be removed from the list.</param>
+    /// <param name="ColorIndex">The place of the color in the palette; <see cref="NoColor"/> for the yardstick.</param>
+    public sealed record BotRow(BotDefinition Definition, string Name, Brush Color, HelpTopic Help,
+        bool HasParameters, bool CanRemove, int ColorIndex);
+
+    /// <summary>
+    /// A bot on its way into the list.
+    /// </summary>
+    /// <param name="Definition">What the bot is.</param>
+    /// <param name="ColorIndex">The place of its color in the palette, or <see cref="NoColor"/>
+    /// if it has none yet.</param>
+    private readonly record struct BotEntry(BotDefinition Definition, int ColorIndex);
+
+    /// <summary>
+    /// Stands for the place in the palette of a bot that has no color of the palette (yet).
+    /// </summary>
+    private const int NoColor = -1;
 
     /// <summary>
     /// The format of the dates of the period.
@@ -80,6 +102,11 @@ public partial class BacktestControl : INotifyPropertyChanged
     private const decimal MaxFeePercent = 10m;
 
     /// <summary>
+    /// The largest share of the period that can be set aside for checking, in percent.
+    /// </summary>
+    private const int MaxCheckPercent = (int)(BacktestOptions.MaxCheckShare * 100);
+
+    /// <summary>
     /// The folder the downloaded histories are kept in, next to the settings of the application.
     /// </summary>
     private static readonly string HistoryFolder = Path.Combine("BacktestData", "Cache");
@@ -90,11 +117,25 @@ public partial class BacktestControl : INotifyPropertyChanged
     private static readonly string ModelsFolder = Path.Combine(AppContext.BaseDirectory, "RnnPredictorData", "Models");
 
     /// <summary>
-    /// The colors of the curves of the strategies, in the order of the results (the first one is the
-    /// color of the text, for the strategy the others are measured against).
+    /// The storage of the downloaded histories. There is one for the whole application, so that
+    /// two windows never work on the same folder with stores that do not know of each other.
     /// </summary>
-    private static readonly Color[] CurveColors =
-        [Colors.DodgerBlue, Colors.LimeGreen, Colors.Gold, Colors.MediumOrchid, Colors.Cyan, Colors.HotPink];
+    private static readonly Lazy<HistoryStore> Store = new(() => new HistoryStore(HistoryFolder));
+
+    /// <summary>
+    /// The colors of the bots, in the order of the list. "Buy and hold" has the color of the text instead:
+    /// it is what the others are measured against.
+    /// </summary>
+    private static readonly Color[] BotColors =
+    [
+        Colors.DodgerBlue, Colors.LimeGreen, Colors.Gold, Colors.MediumOrchid, Colors.Cyan, Colors.HotPink,
+        Colors.Orange, Colors.Tomato, Colors.SlateBlue, Colors.Khaki, Colors.Turquoise, Colors.Silver,
+    ];
+
+    /// <summary>
+    /// The identifier of the preset that is the yardstick of the others.
+    /// </summary>
+    private static readonly string YardstickId = new BuyAndHoldPreset().Id;
 
     /// <summary>
     /// The exchanges.
@@ -107,12 +148,6 @@ public partial class BacktestControl : INotifyPropertyChanged
     private BacktestSettings _settings;
 
     /// <summary>
-    /// The storage of the downloaded histories. There is one for the whole application, so that
-    /// two windows never work on the same folder with stores that do not know of each other.
-    /// </summary>
-    private static readonly Lazy<HistoryStore> Store = new(() => new HistoryStore(HistoryFolder));
-
-    /// <summary>
     /// Cancels the backtest that is running ("null" if none is).
     /// </summary>
     private CancellationTokenSource _cancellation;
@@ -123,6 +158,21 @@ public partial class BacktestControl : INotifyPropertyChanged
     private BacktestReport _report;
 
     /// <summary>
+    /// The colors of the curves of the report that is shown, one per strategy of the report.
+    /// </summary>
+    private Color[] _reportColors = [];
+
+    /// <summary>
+    /// The bots of the report that is shown ("null" if none is).
+    /// </summary>
+    private IReadOnlyList<BotDefinition> _reportBots;
+
+    /// <summary>
+    /// The first day none of the networks in the list has been trained on ("null" without a network).
+    /// </summary>
+    private DateTime? _unseenDay;
+
+    /// <summary>
     /// Constructor.
     /// </summary>
     public BacktestControl()
@@ -130,8 +180,9 @@ public partial class BacktestControl : INotifyPropertyChanged
         InitializeComponent();
 
         NumericTextBoxBehavior.Attach(FeeBox, 4);
-        NumericTextBoxBehavior.Attach(ThresholdBox, 2);
+        NumericTextBoxBehavior.Attach(CheckShareBox, 0);
         EquityPlot.Plot.Axes.DateTimeTicksBottom();
+        TuningColumn.Visibility = CheckColumn.Visibility = Visibility.Collapsed;
         DrawEquity();
     }
 
@@ -181,7 +232,7 @@ public partial class BacktestControl : INotifyPropertyChanged
         set
         {
             if (SetField(ref _selectedExchange, value))
-                RefreshModels();
+                RefreshUnseenDay();
         }
     }
 
@@ -197,14 +248,14 @@ public partial class BacktestControl : INotifyPropertyChanged
         {
             // An editable combo-box reports "null" while the user types a text that matches no symbol.
             if (value != null && SetField(ref _selectedSymbol, value))
-                RefreshModels();
+                RefreshUnseenDay();
         }
     }
 
     private TimeGranularity _selectedGranularity;
 
     /// <summary>
-    /// The size of the candles the strategies decide on.
+    /// The size of the candles the bots decide on.
     /// </summary>
     public TimeGranularity SelectedGranularity
     {
@@ -212,55 +263,53 @@ public partial class BacktestControl : INotifyPropertyChanged
         set
         {
             if (SetField(ref _selectedGranularity, value))
-                RefreshModels();
+                RefreshUnseenDay();
         }
     }
 
     /// <summary>
-    /// The networks of the selected market, after the item that stands for "none".
+    /// The kinds of bots that can be added.
     /// </summary>
-    public ObservableCollection<ModelItem> Models { get; } = new();
-
-    private ModelItem _selectedModel;
+    public IReadOnlyList<string> Presets { get; } = BotCatalog.Presets.Where(x => x.Id != YardstickId)
+        .Select(x => x.Name).ToArray();
 
     /// <summary>
-    /// The network to test as a strategy.
+    /// The bots to test.
     /// </summary>
-    public ModelItem SelectedModel
+    public ObservableCollection<BotRow> Bots { get; } = new();
+
+    /// <summary>
+    /// "True" if another bot can be added to the list.
+    /// </summary>
+    public bool CanAddBot => Bots.Count < BotCatalog.MaxBots;
+
+    /// <summary>
+    /// Tool-tip of the "Add" button.
+    /// </summary>
+    public string AddBotToolTip => CanAddBot
+        ? "Add a bot of the selected kind to the list"
+        : $"No more than {BotCatalog.MaxBots} bots can be tested at once";
+
+    /// <summary>
+    /// "True" if the list has a network of the selected market, so that there is a first day to test it from.
+    /// </summary>
+    public bool HasUnseenDay => _unseenDay != null;
+
+    /// <summary>
+    /// The text of the button that moves the beginning of the period to where the networks can be tested from.
+    /// </summary>
+    public string UnseenButtonText => _unseenDay != null ? $"Test from {FormatDate(_unseenDay.Value)}" : string.Empty;
+
+    private string _listHint;
+
+    /// <summary>
+    /// Says that the results that are shown are not those of the list of bots, or "null" if they are.
+    /// </summary>
+    public string ListHint
     {
-        get => _selectedModel;
-        set
-        {
-            if (!SetField(ref _selectedModel, value))
-                return;
-
-            OnPropertyChanged(nameof(HasModel));
-            OnPropertyChanged(nameof(UnseenButtonText));
-        }
+        get => _listHint;
+        private set => SetField(ref _listHint, value);
     }
-
-    /// <summary>
-    /// "True" if a network is selected.
-    /// </summary>
-    public bool HasModel => SelectedModel?.Entry != null;
-
-    /// <summary>
-    /// The text of the button that moves the beginning of the period to where the selected network can be tested from.
-    /// </summary>
-    public string UnseenButtonText => HasModel
-        ? $"Test from {FormatDate(GetFirstUnseenDay(SelectedModel.Entry.Info))}" : string.Empty;
-
-    /// <summary>
-    /// Explanation of the list of networks.
-    /// </summary>
-    public string NetworkHint => "A network trained with RnnPredictor for the selected exchange, symbol and candle " +
-                                 "size. It is tested only on the candles it was not trained on.";
-
-    /// <summary>
-    /// Explanation of the threshold of the network.
-    /// </summary>
-    public string ThresholdHint => "The network holds the coin after a candle if it gives the next one a higher " +
-                                   "probability of closing above it (0.5 – 0.99).";
 
     private string _runButtonText = "Run";
 
@@ -307,15 +356,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Explanation of the figures.
-    /// </summary>
-    public string SummaryHint => "A strategy decides after each candle and trades at its closing price, with " +
-                                 "everything it has. The return, the Sharpe ratio and the full days are those of " +
-                                 "the Trade Simulator. A month is rising or falling if the price changed by 10 % " +
-                                 "or more in it; the columns of the months show the return and the Sharpe ratio.";
-
-    /// <summary>
-    /// The results of the strategies.
+    /// The results of the bots.
     /// </summary>
     public ObservableCollection<ResultRow> Results { get; } = new();
 
@@ -347,9 +388,12 @@ public partial class BacktestControl : INotifyPropertyChanged
         FromBox.Text = TryParseDate(settings.From, out var from)
             ? FormatDate(from) : FormatDate(DateTime.UtcNow.Date.AddYears(-DefaultPeriodYears));
         FeeBox.Text = DataFormatter.FormatAmount(settings.FeePercent, 4);
-        ThresholdBox.Text = DataFormatter.FormatAmount(settings.ModelThreshold, 2);
+        CheckShareBox.Text = Math.Clamp(settings.CheckPercent, 0, MaxCheckPercent)
+            .ToString(CultureInfo.InvariantCulture);
+        PresetBox.SelectedIndex = 0;
 
-        RefreshModels();
+        SetBots((settings.Bots is { Count: > 0 } ? settings.Bots : BotCatalog.CreateDefaultDefinitions())
+            .Select(x => new BotEntry(x, NoColor)));
     }
 
     /// <summary>
@@ -357,7 +401,118 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// </summary>
     public void Cancel() => _cancellation?.Cancel();
 
-    #region Networks
+    #region Bots
+
+    /// <summary>
+    /// Returns the color at the given place of the palette; the color of the text for <see cref="NoColor"/>,
+    /// which is that of the yardstick.
+    /// </summary>
+    private static Color GetColor(int colorIndex) =>
+        colorIndex < 0 ? ScottPlotPalette.ForegroundColor : BotColors[colorIndex % BotColors.Length];
+
+    /// <summary>
+    /// Replaces the list of bots by the given ones, remembers it and brings what depends on it up to date.
+    /// </summary>
+    private void SetBots(IEnumerable<BotEntry> entries)
+    {
+        var list = entries.Where(x => x.Definition != null)
+            .Select(x => x with { Definition = x.Definition.Clone() }).ToList();
+
+        // The yardstick is always there, and only once.
+        if (list.Count(x => x.Definition.PresetId == YardstickId) != 1)
+        {
+            list.RemoveAll(x => x.Definition.PresetId == YardstickId);
+            list.Insert(0, new BotEntry(BotCatalog.Find(YardstickId).CreateDefinition(), NoColor));
+        }
+
+        // What is too much is taken from the end, but never the yardstick.
+        while (list.Count > BotCatalog.MaxBots)
+            list.RemoveAt(list.FindLastIndex(x => x.Definition.PresetId != YardstickId));
+
+        // A bot keeps its color for as long as it is in the list, so that its dot goes on matching its curve
+        // while other bots come and go. A new bot gets the first color that is free; the yardstick has
+        // the color of the text.
+        var taken = new HashSet<int>();
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var isYardstick = list[i].Definition.PresetId == YardstickId;
+            var index = isYardstick ? NoColor : list[i].ColorIndex;
+
+            if (!isYardstick && (index < 0 || index >= BotColors.Length || !taken.Add(index)))
+            {
+                index = Enumerable.Range(0, BotColors.Length).First(x => !taken.Contains(x) &&
+                    list.Skip(i + 1).All(y => y.ColorIndex != x));
+                taken.Add(index);
+            }
+
+            list[i] = list[i] with { ColorIndex = index };
+        }
+
+        ScottPlotPalette.LoadColors();
+        Bots.Clear();
+
+        foreach (var (definition, colorIndex) in list)
+        {
+            var preset = BotCatalog.Find(definition);
+            var color = GetColor(colorIndex);
+
+            Bots.Add(new BotRow(definition, BotCatalog.Describe(definition),
+                new SolidColorBrush(System.Windows.Media.Color.FromRgb(color.R, color.G, color.B)),
+                preset != null ? BacktestHelp.ForPreset(preset) : BacktestHelp.UnknownBot,
+                preset is { Parameters.Count: > 0 }, definition.PresetId != YardstickId, colorIndex));
+        }
+
+        if (_settings != null)
+            _settings.Bots = list.Select(x => x.Definition.Clone()).ToList();
+
+        OnPropertyChanged(nameof(CanAddBot));
+        OnPropertyChanged(nameof(AddBotToolTip));
+        RefreshUnseenDay();
+        RefreshListHint();
+    }
+
+    /// <summary>
+    /// Returns the definitions of the bots of the list, in its order.
+    /// </summary>
+    private List<BotDefinition> GetDefinitions() => Bots.Select(x => x.Definition).ToList();
+
+    /// <summary>
+    /// Returns the bots of the list with their colors, in its order.
+    /// </summary>
+    private List<BotEntry> GetEntries() => Bots.Select(x => new BotEntry(x.Definition, x.ColorIndex)).ToList();
+
+    /// <summary>
+    /// Returns "true" if the two given lists hold the same bots in the same order.
+    /// </summary>
+    private static bool AreSame(IReadOnlyList<BotDefinition> one, IReadOnlyList<BotDefinition> other) =>
+        one.Count == other.Count && one.Zip(other).All(x => x.First.IsSameAs(x.Second));
+
+    /// <summary>
+    /// Says, next to the list, whether the results that are shown are those of another list of bots.
+    /// </summary>
+    private void RefreshListHint() => ListHint = _reportBots != null && !AreSame(GetDefinitions(), _reportBots)
+        ? "⚠ The results below are those of another list of bots: press \"Run\" to test this one."
+        : null;
+
+    /// <summary>
+    /// Returns the networks of RnnPredictor that predict the selected market, the newest first.
+    /// </summary>
+    private IReadOnlyList<PredictorModelEntry> FindNetworks()
+    {
+        try
+        {
+            return SelectedGranularity.IsValid && !string.IsNullOrEmpty(SelectedSymbol)
+                ? BacktestRunner.FindModels(ModelsFolder, SelectedExchange.ToString(), SelectedSymbol,
+                    SelectedGranularity)
+                : [];
+        }
+        catch (Exception)
+        {
+            // A folder that can't be read is a folder without networks.
+            return [];
+        }
+    }
 
     /// <summary>
     /// Returns the first day (UTC) that lies entirely in what the given network has not been trained on.
@@ -369,48 +524,165 @@ public partial class BacktestControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Describes the given network in the list.
+    /// Describes the given network in the list of the editor. It begins with what the name of a bot
+    /// that follows the network shows of it, so that the two can be matched.
     /// </summary>
-    private static string DescribeModel(PredictorModelInfo model) =>
-        $"{model.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} · " +
-        $"depth {model.Depth}" + (model.HasAuxiliary ? $" · with {model.AuxiliarySymbol}" : string.Empty) +
-        $" · unseen from {FormatDate(GetFirstUnseenDay(model))}";
+    private static string DescribeNetwork(PredictorModelEntry network) =>
+        $"{NetworkPreset.GetTag(network.FilePath)} · depth {network.Info.Depth}" +
+        (network.Info.HasAuxiliary ? $" · with {network.Info.AuxiliarySymbol}" : string.Empty) +
+        $" · unseen from {FormatDate(GetFirstUnseenDay(network.Info))}";
 
     /// <summary>
-    /// Fills the list of networks with those of the selected market; the selected one stays if it is among them.
+    /// Finds the first day all the networks of the list (those of the selected market) can be tested from.
     /// </summary>
-    private void RefreshModels()
+    private void RefreshUnseenDay()
     {
-        if (_client == null)
+        DateTime? day = null;
+
+        if (_client != null)
+        {
+            var used = Bots.SelectMany(x => BotCatalog.Find(x.Definition)?.Parameters
+                    .Where(y => y.Kind == BotParameterKind.Network)
+                    .Select(y => x.Definition.GetValue(y.Key)) ?? [])
+                .Where(x => !string.IsNullOrEmpty(x)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            if (used.Count > 0)
+            {
+                var days = FindNetworks().Where(x => used.Contains(Path.GetFileName(x.FilePath)))
+                    .Select(x => GetFirstUnseenDay(x.Info)).ToArray();
+                day = days.Length > 0 ? days.Max() : null;
+            }
+        }
+
+        _unseenDay = day;
+        OnPropertyChanged(nameof(HasUnseenDay));
+        OnPropertyChanged(nameof(UnseenButtonText));
+    }
+
+    /// <summary>
+    /// Opens the parameters of a bot with the given definition; returns the edited definition,
+    /// or "null" if the user has given up.
+    /// </summary>
+    private BotDefinition Edit(BotDefinition definition)
+    {
+        var preset = BotCatalog.Find(definition);
+
+        if (preset == null)
+            return null;
+
+        var networks = preset.Parameters.Any(x => x.Kind == BotParameterKind.Network)
+            ? FindNetworks().Select(x => new BotEditorWindow.NetworkChoice(Path.GetFileName(x.FilePath),
+                DescribeNetwork(x))).ToArray()
+            : [];
+
+        var editor = new BotEditorWindow(preset, definition, networks) { Owner = Window.GetWindow(this) };
+        return editor.ShowDialog() == true ? editor.Definition : null;
+    }
+
+    /// <summary>
+    /// Returns the bot of the list the given button belongs to.
+    /// </summary>
+    private static BotRow GetRow(object sender) => (sender as FrameworkElement)?.DataContext as BotRow;
+
+    /// <summary>
+    /// "Add" click handler: adds a bot of the selected kind, after its parameters have been entered.
+    /// </summary>
+    private void AddBot_OnClick(object sender, RoutedEventArgs e)
+    {
+        var preset = BotCatalog.Presets.FirstOrDefault(x => x.Name == PresetBox.SelectedItem as string);
+
+        if (preset == null || !CanAddBot)
             return;
 
-        var selectedPath = SelectedModel?.Entry?.FilePath;
-        var items = new List<ModelItem>();
+        var definition = preset.CreateDefinition();
 
-        try
+        if (preset.Parameters.Count > 0)
+            definition = Edit(definition);
+
+        if (definition != null)
+            SetBots(GetEntries().Append(new BotEntry(definition, NoColor)));
+    }
+
+    /// <summary>
+    /// "Edit" click handler: changes the parameters of a bot.
+    /// </summary>
+    private void EditBot_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetRow(sender) is not { } row || Edit(row.Definition) is not { } edited)
+            return;
+
+        var entries = GetEntries();
+        var index = Bots.IndexOf(row);
+        entries[index] = entries[index] with { Definition = edited };
+        SetBots(entries);
+    }
+
+    /// <summary>
+    /// "Copy" click handler: adds a bot with the parameters of another one and opens them.
+    /// </summary>
+    private void CopyBot_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetRow(sender) is not { } row)
+            return;
+
+        if (!CanAddBot)
         {
-            if (SelectedGranularity.IsValid && !string.IsNullOrEmpty(SelectedSymbol))
-                items.AddRange(BacktestRunner.FindModels(ModelsFolder, SelectedExchange.ToString(), SelectedSymbol,
-                    SelectedGranularity).Select(x => new ModelItem(x, DescribeModel(x.Info))));
-        }
-        catch (Exception)
-        {
-            // A folder that can't be read is a folder without networks.
-            items.Clear();
+            SetStatus("✖ " + AddBotToolTip + ".", Brushes.Red);
+            return;
         }
 
-        // The list is rebuilt only if it has changed: rebuilding it closes the list the user may have open.
-        if (!items.Select(x => (x.Entry.FilePath, x.Label))
-                .SequenceEqual(Models.Skip(1).Select(x => (x.Entry.FilePath, x.Label))) || Models.Count == 0)
-        {
-            Models.Clear();
-            Models.Add(new ModelItem(null, items.Count > 0 ? "None" : "None (no network for this market)"));
+        if (Edit(row.Definition) is not { } copy)
+            return;
 
-            foreach (var item in items)
-                Models.Add(item);
-        }
+        var entries = GetEntries();
+        entries.Insert(Bots.IndexOf(row) + 1, new BotEntry(copy, NoColor));
+        SetBots(entries);
+    }
 
-        SelectedModel = Models.FirstOrDefault(x => x.Entry != null && x.Entry.FilePath == selectedPath) ?? Models[0];
+    /// <summary>
+    /// "X" click handler: removes a bot from the list.
+    /// </summary>
+    private void RemoveBot_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetRow(sender) is not { CanRemove: true } row)
+            return;
+
+        var entries = GetEntries();
+        entries.RemoveAt(Bots.IndexOf(row));
+        SetBots(entries);
+    }
+
+    /// <summary>
+    /// "Defaults" click handler: back to the bots the list starts with, if the user means it.
+    /// </summary>
+    private void DefaultBots_OnClick(object sender, RoutedEventArgs e)
+    {
+        var defaults = BotCatalog.CreateDefaultDefinitions();
+
+        if (AreSame(GetDefinitions(), defaults))
+            return;
+
+        const string question = "Replace the list of bots by the five it starts with? " +
+                                "The bots you have set up will be gone.";
+        var owner = Window.GetWindow(this);
+        var answer = owner != null
+            ? MessageBox.Show(owner, question, "Backtester", MessageBoxButton.OKCancel, MessageBoxImage.Question,
+                MessageBoxResult.Cancel)
+            : MessageBox.Show(question, "Backtester", MessageBoxButton.OKCancel, MessageBoxImage.Question,
+                MessageBoxResult.Cancel);
+
+        if (answer == MessageBoxResult.OK)
+            SetBots(defaults.Select(x => new BotEntry(x, NoColor)));
+    }
+
+    /// <summary>
+    /// Click handler of the button that moves the beginning of the period
+    /// to the first day the networks of the list can be tested on.
+    /// </summary>
+    private void StartAtUnseen_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_unseenDay != null)
+            FromBox.Text = FormatDate(_unseenDay.Value);
     }
 
     /// <summary>
@@ -419,17 +691,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     private void BacktestControl_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (IsVisible)
-            RefreshModels();
-    }
-
-    /// <summary>
-    /// Click handler of the button that moves the beginning of the period
-    /// to the first day the selected network can be tested on.
-    /// </summary>
-    private void StartAtUnseen_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (HasModel)
-            FromBox.Text = FormatDate(GetFirstUnseenDay(SelectedModel.Entry.Info));
+            RefreshUnseenDay();
     }
 
     #endregion
@@ -489,11 +751,9 @@ public partial class BacktestControl : INotifyPropertyChanged
             return false;
         }
 
-        var threshold = NumericTextBoxBehavior.Parse(ThresholdBox.Text);
-
-        if (HasModel && threshold is not (>= 0.5m and <= 0.99m))
+        if (NumericTextBoxBehavior.Parse(CheckShareBox.Text) is not { } check || check < 0 || check > MaxCheckPercent)
         {
-            error = "Enter the probability the network has to exceed, from 0.5 to 0.99.";
+            error = $"Enter the part of the period to check in percent, from 0 to {MaxCheckPercent}.";
             return false;
         }
 
@@ -502,11 +762,11 @@ public partial class BacktestControl : INotifyPropertyChanged
         _settings.GranularitySeconds = SelectedGranularity.Seconds;
         _settings.From = FormatDate(from);
         _settings.FeePercent = fee;
-        _settings.ModelThreshold = threshold is >= 0.5m and <= 0.99m ? threshold.Value : _settings.ModelThreshold;
+        _settings.CheckPercent = (int)check;
 
         request = new BacktestRequest(SelectedExchange.ToString(), SelectedSymbol, SelectedGranularity, from, to,
-            new BacktestOptions((double)(fee / 100)), SelectedModel?.Entry?.FilePath,
-            threshold != null ? (double)threshold.Value : BacktestRunner.DefaultModelThreshold);
+            new BacktestOptions(FeeRate: (double)(fee / 100), CheckShare: (double)(check / 100)),
+            GetDefinitions().Select(x => x.Clone()).ToArray(), ModelsFolder);
         error = null;
         return true;
     }
@@ -522,9 +782,6 @@ public partial class BacktestControl : INotifyPropertyChanged
             return;
         }
 
-        // A network may have been trained, or deleted, since the list was filled.
-        RefreshModels();
-
         if (!TryCreateRequest(out var request, out var error))
         {
             SetStatus("✖ " + error, Brushes.Red);
@@ -538,6 +795,10 @@ public partial class BacktestControl : INotifyPropertyChanged
             SetStatus($"✖ {SelectedExchange} is not available.", Brushes.Red);
             return;
         }
+
+        // The colors of the curves are those the bots have in the list now, whatever is changed meanwhile.
+        ScottPlotPalette.LoadColors();
+        var colors = Bots.Select(x => GetColor(x.ColorIndex)).ToArray();
 
         var cancellation = _cancellation = new CancellationTokenSource();
         RunButtonText = "Cancel";
@@ -559,7 +820,7 @@ public partial class BacktestControl : INotifyPropertyChanged
                 progress, token), token);
 
             _cancellation = null;
-            Show(outcome, request);
+            Show(outcome, request, colors);
         }
         catch (OperationCanceledException)
         {
@@ -577,10 +838,17 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// <summary>
     /// Shows the given outcome of the given request.
     /// </summary>
-    private void Show(BacktestOutcome outcome, BacktestRequest request)
+    /// <param name="outcome">The outcome.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="colors">The colors of the curves of the bots of the request.</param>
+    private void Show(BacktestOutcome outcome, BacktestRequest request, Color[] colors)
     {
         _report = outcome.Report;
+        _reportColors = colors;
+        _reportBots = _report != null ? request.Bots : null;
         Results.Clear();
+        // The list may have been changed while the backtest was running.
+        RefreshListHint();
 
         if (_report == null)
         {
@@ -592,13 +860,16 @@ public partial class BacktestControl : INotifyPropertyChanged
 
         var months = _report.Months;
         int Count(MarketRegime regime) => months.GetValueOrDefault(regime);
+        var isSplit = _report.CheckBegin != null;
 
         SummaryText = $"{request.Symbol} on {request.Exchange}, {request.Granularity.Name} candles · " +
                       $"{FormatMoment(_report.Begin)} – {FormatMoment(_report.End)} UTC · " +
                       $"{FormatCount(_report.CandleCount)} candles" +
                       (_report.GapCount > 0 ? $" ({FormatCount(_report.GapCount)} without trading)" : string.Empty) +
-                      $" · {FormatCount(_report.FullDays)} full days";
+                      $" · {FormatCount(_report.FullDays)} full days" +
+                      (isSplit ? $" · check from {FormatDate(_report.CheckBegin.Value)}" : string.Empty);
 
+        TuningColumn.Visibility = CheckColumn.Visibility = isSplit ? Visibility.Visible : Visibility.Collapsed;
         RisingColumn.Header = $"Rising months ({Count(MarketRegime.Rising)})";
         FlatColumn.Header = $"Flat months ({Count(MarketRegime.Flat)})";
         FallingColumn.Header = $"Falling months ({Count(MarketRegime.Falling)})";
@@ -606,11 +877,11 @@ public partial class BacktestControl : INotifyPropertyChanged
         foreach (var result in _report.Strategies)
             Results.Add(CreateRow(result));
 
-        // A strategy that was left out is what the user has to know first.
-        var leftOut = _report.Strategies.FirstOrDefault(x => !x.IsAvailable);
+        // The bots that were left out are what the user has to know first.
+        var leftOut = _report.Strategies.Where(x => !x.IsAvailable).ToArray();
 
-        if (leftOut != null)
-            SetStatus($"⚠ {leftOut.Name} was not tested. {leftOut.Problem}" +
+        if (leftOut.Length > 0)
+            SetStatus("⚠ " + string.Join(" ", leftOut.Select(x => $"{x.Name} was not tested. {x.Problem}")) +
                       (outcome.Warning != null ? " " + outcome.Warning : string.Empty), Brushes.OrangeRed);
         else if (outcome.Warning != null)
             SetStatus("⚠ " + outcome.Warning, Brushes.OrangeRed);
@@ -623,25 +894,30 @@ public partial class BacktestControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Presents the given result of a strategy.
+    /// Presents the given result of a bot.
     /// </summary>
     private static ResultRow CreateRow(StrategyResult result)
     {
         if (!result.IsAvailable)
             return new ResultRow("⚠ " + result.Name, NoFigure, NoFigure, NoFigure, NoFigure, NoFigure, NoFigure,
-                NoFigure, result.Problem);
+                NoFigure, NoFigure, NoFigure, result.Problem);
 
-        string Regime(MarketRegime regime) => result.Regimes.TryGetValue(regime, out var figures)
+        static string Pair(PerformanceFigures figures) => figures != null
             ? $"{FormatPercent(figures.TotalReturn)}  /  {FormatRatio(figures.SharpeRatio)}" : NoFigure;
 
         return new ResultRow(result.Name, FormatPercent(result.Total.TotalReturn),
-            FormatRatio(result.Total.SharpeRatio), FormatCount(result.Trades),
-            (result.TimeInMarket * 100).ToString("0", CultureInfo.InvariantCulture) + " %",
-            Regime(MarketRegime.Rising), Regime(MarketRegime.Flat), Regime(MarketRegime.Falling), result.Rule);
+            FormatRatio(result.Total.SharpeRatio), Pair(result.Tuning), Pair(result.Check),
+            FormatCount(result.Trades), (result.TimeInMarket * 100).ToString("0", CultureInfo.InvariantCulture) + " %",
+            Pair(result.Regimes.GetValueOrDefault(MarketRegime.Rising)),
+            Pair(result.Regimes.GetValueOrDefault(MarketRegime.Flat)),
+            Pair(result.Regimes.GetValueOrDefault(MarketRegime.Falling)), result.MissingHistory > 0
+                ? $"{result.Rule}\n⚠ The history before the period was {FormatCount(result.MissingHistory)} " +
+                  "candles shorter than the bot needs."
+                : result.Rule);
     }
 
     /// <summary>
-    /// Draws the value of the account of each tested strategy over time (an empty plot if there is no report).
+    /// Draws the value of the account of each tested bot over time (an empty plot if there is no report).
     /// </summary>
     private void DrawEquity()
     {
@@ -660,16 +936,28 @@ public partial class BacktestControl : INotifyPropertyChanged
             var times = new[] { _report.Begin }.Concat(_report.Days.Select(x => x.AddDays(1)))
                 .Select(x => x.ToOADate()).ToArray();
             times[^1] = _report.End.ToOADate();
-            var colors = new Queue<Color>(CurveColors);
 
-            foreach (var (result, i) in _report.Strategies.Select((x, i) => (x, i)).Where(x => x.x.IsAvailable))
+            for (var i = 0; i < _report.Strategies.Count; i++)
             {
+                var result = _report.Strategies[i];
+
+                if (!result.IsAvailable)
+                    continue;
+
+                var color = i < _reportColors.Length ? _reportColors[i] : ScottPlotPalette.ForegroundColor;
                 var values = new[] { 0.0 }.Concat(result.Equity.Select(x => 100 * (x - 1))).ToArray();
-                var color = i == 0 ? ScottPlotPalette.ForegroundColor :
-                    colors.Count > 0 ? colors.Dequeue() : ScottPlotPalette.ForegroundColor;
                 var line = plot.Add.ScatterLine(times, values, color);
                 line.LegendText = result.Name;
-                line.LineWidth = i == 0 ? 2 : 1.5f;
+                line.LineWidth = color == ScottPlotPalette.ForegroundColor ? 2 : 1.5f;
+            }
+
+            if (_report.CheckBegin is { } checkBegin)
+            {
+                var split = plot.Add.VerticalLine(checkBegin.ToOADate());
+                split.Color = ScottPlotPalette.ForegroundColor.WithAlpha(0.7);
+                split.LinePattern = LinePattern.Dashed;
+                split.LineWidth = 1;
+                split.LegendText = "check part begins";
             }
 
             plot.ShowLegend(Alignment.UpperLeft);

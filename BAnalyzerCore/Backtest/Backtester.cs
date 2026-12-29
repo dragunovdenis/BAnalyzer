@@ -26,7 +26,15 @@ namespace BAnalyzerCore.Backtest;
 /// <param name="FeeRate">The fee charged on every purchase and sale (a fraction, 0.001 = 0.1 %).</param>
 /// <param name="RegimeThreshold">How much the price has to change within a calendar month for the month
 /// to count as a rising or a falling one (a fraction, 0.1 = 10 %).</param>
-public sealed record BacktestOptions(double FeeRate = 0.001, double RegimeThreshold = 0.1);
+/// <param name="CheckShare">The share of the days at the end of the period that are set aside for checking
+/// what was tuned on the days before them (a fraction; 0 = the period is not split).</param>
+public sealed record BacktestOptions(double FeeRate = 0.001, double RegimeThreshold = 0.1, double CheckShare = 0)
+{
+    /// <summary>
+    /// The largest share of the period that can be set aside for checking.
+    /// </summary>
+    public const double MaxCheckShare = 0.9;
+}
 
 /// <summary>
 /// The kind of a calendar month, by what the price did in it.
@@ -75,6 +83,16 @@ public sealed record StrategyResult
     public PerformanceFigures Total { get; init; }
 
     /// <summary>
+    /// The figures over the tuning part of the period ("null" if the period is not split).
+    /// </summary>
+    public PerformanceFigures Tuning { get; init; }
+
+    /// <summary>
+    /// The figures over the check part of the period ("null" if the period is not split).
+    /// </summary>
+    public PerformanceFigures Check { get; init; }
+
+    /// <summary>
     /// The figures over the months of each kind; a kind without months is absent.
     /// </summary>
     public IReadOnlyDictionary<MarketRegime, PerformanceFigures> Regimes { get; init; } =
@@ -95,6 +113,12 @@ public sealed record StrategyResult
     /// per unit of value at the start.
     /// </summary>
     public IReadOnlyList<double> Equity { get; init; } = [];
+
+    /// <summary>
+    /// The number of candles at the beginning of the period after which the strategy had to decide with
+    /// less history than it asks for (see <see cref="IBacktestStrategy.WarmUp"/>); 0 if it had it all.
+    /// </summary>
+    public int MissingHistory { get; init; }
 
     /// <summary>
     /// "True" if the strategy was tested.
@@ -138,6 +162,12 @@ public sealed record BacktestReport
     public int FullDays { get; init; }
 
     /// <summary>
+    /// The first day of the check part of the period, or "null" if the period is not split.
+    /// The days before it are the tuning part.
+    /// </summary>
+    public DateTime? CheckBegin { get; init; }
+
+    /// <summary>
     /// The number of calendar months of each kind in the tested period.
     /// </summary>
     public IReadOnlyDictionary<MarketRegime, int> Months { get; init; } = new Dictionary<MarketRegime, int>();
@@ -170,6 +200,12 @@ public sealed record BacktestReport
 /// if the price rose by <see cref="BacktestOptions.RegimeThreshold"/> or more, a falling one if it fell
 /// by as much, and a flat one otherwise. Each strategy gets figures for the months of each kind,
 /// since a strategy that keeps up with a rising market may do nothing for a falling one.
+/// </para>
+/// <para>
+/// The period can be split into a tuning part and a check part (<see cref="BacktestOptions.CheckShare"/>):
+/// the last days are set aside, and each strategy gets its figures for the two parts. The strategies run
+/// through the whole period without interruption; only the figures are split. Parameters that were chosen
+/// by the results of the first part have not seen the second one, which shows what they are worth.
 /// </para>
 /// </remarks>
 public static class Backtester
@@ -218,6 +254,16 @@ public static class Backtester
         /// The kind of the month each day belongs to.
         /// </summary>
         public MarketRegime[] RegimeOf;
+
+        /// <summary>
+        /// Index of the first day of the check part; the number of days if the period is not split.
+        /// </summary>
+        public int CheckFrom;
+
+        /// <summary>
+        /// "True" if the period is split into a tuning part and a check part.
+        /// </summary>
+        public bool IsSplit => CheckFrom < Days.Length;
     }
 
     /// <summary>
@@ -243,11 +289,16 @@ public static class Backtester
             throw new ArgumentOutOfRangeException(nameof(options), options.RegimeThreshold,
                 "The threshold of the months must be in (0, 1).");
 
+        if (!(options.CheckShare >= 0 && options.CheckShare <= BacktestOptions.MaxCheckShare))
+            throw new ArgumentOutOfRangeException(nameof(options), options.CheckShare,
+                "The share of the period that is set aside for checking must be in [0, 0.9].");
+
         if (first < 1 || first >= candles.Count)
             throw new ArgumentOutOfRangeException(nameof(first), first,
                 "The tested period must have a candle, and a candle before it.");
 
         var timeline = CreateTimeline(candles, first, options.RegimeThreshold);
+        timeline.CheckFrom = GetCheckFrom(timeline.Days.Length, options.CheckShare);
         var last = candles.Count - 1;
 
         return new BacktestReport
@@ -258,12 +309,27 @@ public static class Backtester
             GapCount = Enumerable.Range(first, candles.Count - first).Count(x => !timeline.Tradable[x]),
             Days = timeline.Days,
             FullDays = timeline.IsFullDay.Count(x => x),
+            CheckBegin = timeline.IsSplit ? timeline.Days[timeline.CheckFrom] : null,
             Months = timeline.Days
                 .Select((x, i) => (Month: new DateTime(x.Year, x.Month, 1), Regime: timeline.RegimeOf[i]))
                 .Distinct().GroupBy(x => x.Regime).ToDictionary(x => x.Key, x => x.Count()),
             Strategies = strategies.Select(x => Replay(x, candles[first].OpenTime, timeline, options.FeeRate))
                 .ToArray(),
         };
+    }
+
+    /// <summary>
+    /// Returns the index of the first day of the check part of a period of the given number of days:
+    /// the given share of the days, at least one and at most all but one, is set aside at the end.
+    /// A period of a single day, or a share of zero, is not split (the number of days is returned).
+    /// </summary>
+    internal static int GetCheckFrom(int dayCount, double checkShare)
+    {
+        if (checkShare <= 0 || dayCount < 2)
+            return dayCount;
+
+        var checkDays = Math.Clamp((int)Math.Round(dayCount * checkShare), 1, dayCount - 1);
+        return dayCount - checkDays;
     }
 
     /// <summary>
@@ -371,12 +437,34 @@ public static class Backtester
             };
 
         var (closes, tradable, first) = (timeline.Closes, timeline.Tradable, timeline.First);
-        var decisions = strategy.Decide(closes);
+        var last = closes.Length - 1;
+        var warmUp = Math.Max(0, strategy.WarmUp);
 
-        if (decisions == null || decisions.Length != closes.Length)
+        // The decisions that count are made after the candles from the one before the period to the last
+        // but one. A strategy that has not seen the candles it asks for by then was not tested:
+        // it would be reported as one that made nothing.
+        if (warmUp >= last)
+            return new StrategyResult
+            {
+                Name = strategy.Name,
+                Rule = strategy.Rule,
+                Problem = FormattableString.Invariant(
+                    $"It needs {warmUp:N0} candles before it can decide, and there are only {closes.Length:N0} ") +
+                          "up to the end of the period. Test a longer period, or make the bot faster.",
+            };
+
+        // The strategy sees as many candles before its first decision as it asks for and no more. So what
+        // it does within the period does not depend on how much history was loaded for the other strategies.
+        var start = Math.Max(0, first - 1 - warmUp);
+        var decided = strategy.Decide(start == 0
+            ? closes
+            : new ArraySegment<double>(closes, start, closes.Length - start));
+
+        if (decided == null || decided.Length != closes.Length - start)
             throw new InvalidOperationException($"The strategy \"{strategy.Name}\" has not decided for every candle.");
 
-        var last = closes.Length - 1;
+        var decisions = new bool[closes.Length];
+        decided.CopyTo(decisions, start);
         var afterFee = 1 - feeRate;
         var growth = new double[timeline.Days.Length];
         var equity = new double[timeline.Days.Length];
@@ -423,15 +511,26 @@ public static class Backtester
                 within.Select((x, i) => x && timeline.IsFullDay[i]).ToArray());
         }
 
+        // The figures of a part of the period: of the days from one index up to another.
+        PerformanceFigures Part(int from, int to)
+        {
+            var within = Enumerable.Range(0, growth.Length).Select(x => x >= from && x < to).ToArray();
+            return PerformanceCalculator.Summarize(growth, within,
+                within.Select((x, i) => x && timeline.IsFullDay[i]).ToArray());
+        }
+
         return new StrategyResult
         {
             Name = strategy.Name,
             Rule = strategy.Rule,
+            Tuning = timeline.IsSplit ? Part(0, timeline.CheckFrom) : null,
+            Check = timeline.IsSplit ? Part(timeline.CheckFrom, growth.Length) : null,
             Total = PerformanceCalculator.Summarize(growth, all, timeline.IsFullDay),
             Regimes = regimes,
             Trades = trades,
             TimeInMarket = (double)candlesHeld / (last - first + 1),
             Equity = equity,
+            MissingHistory = Math.Max(0, warmUp + 1 - first),
         };
     }
 }

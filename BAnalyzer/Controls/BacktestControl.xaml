@@ -38,17 +38,26 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <Style x:Key="ActionButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonStyle}">
             <Setter Property="Margin" Value="3"/>
             <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+        </Style>
+        <!-- The small buttons of a bot in the list -->
+        <Style x:Key="BotButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonStyle}">
+            <Setter Property="Margin" Value="2,3"/>
+            <Setter Property="Padding" Value="5,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
     </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/> <!-- 0: market and period -->
-            <RowDefinition Height="Auto"/> <!-- 1: network -->
-            <RowDefinition Height="Auto"/> <!-- 2: status -->
-            <RowDefinition Height="Auto"/> <!-- 3: summary -->
-            <RowDefinition Height="Auto"/> <!-- 4: explanations of the results -->
-            <RowDefinition Height="Auto"/> <!-- 5: results -->
-            <RowDefinition Height="*"/>    <!-- 6: chart -->
+            <RowDefinition Height="Auto"/> <!-- 0: market, period, fee, check -->
+            <RowDefinition Height="Auto"/> <!-- 1: header of the bots -->
+            <RowDefinition Height="Auto"/> <!-- 2: bots -->
+            <RowDefinition Height="Auto"/> <!-- 3: status -->
+            <RowDefinition Height="Auto"/> <!-- 4: summary -->
+            <RowDefinition Height="Auto"/> <!-- 5: explanations of the results -->
+            <RowDefinition Height="Auto"/> <!-- 6: results -->
+            <RowDefinition Height="*"/>    <!-- 7: chart -->
         </Grid.RowDefinitions>
 
         <WrapPanel Grid.Row="0" Orientation="Horizontal">
@@ -62,7 +71,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Granularities}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedGranularity}"
                       Margin="3" Width="130" Style="{StaticResource ComboBoxStyle}"
-                      ToolTip="The size of the candles: every strategy decides once per candle"/>
+                      ToolTip="The size of the candles: every bot decides once per candle"/>
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Market}"/>
             <TextBlock Text="From" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
             <TextBox Name="FromBox" Width="90" Style="{StaticResource InputBoxStyle}"
@@ -72,44 +81,81 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                      ToolTip="The last day of the period to test (UTC), as year-month-day; empty for now"/>
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Period}"/>
             <TextBlock Text="Fee" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
-            <TextBox Name="FeeBox" Width="55" Style="{StaticResource InputBoxStyle}"
+            <TextBox Name="FeeBox" Width="50" Style="{StaticResource InputBoxStyle}"
                      ToolTip="The fee charged on every purchase and sale (0 – 10 %)"/>
             <TextBlock Text="%" Margin="0,3,3,3" Style="{StaticResource LabelStyle}"/>
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Fee}"/>
+            <TextBlock Text="Check the last" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <TextBox Name="CheckShareBox" Width="40" Style="{StaticResource InputBoxStyle}"
+                     ToolTip="The share of the period, at its end, that is set aside for checking (0 – 90 %)"/>
+            <TextBlock Text="%" Margin="0,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Check}"/>
             <Button Content="{Binding ElementName=Ui, Path=RunButtonText}" Width="80" Margin="15,3,3,3"
                     Style="{StaticResource ActionButtonStyle}" Click="Run_OnClick"/>
         </WrapPanel>
 
         <WrapPanel Grid.Row="1" Orientation="Horizontal">
-            <TextBlock Text="Network" Style="{StaticResource LabelStyle}"
-                       ToolTip="{Binding ElementName=Ui, Path=NetworkHint}"/>
-            <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Models}"
-                      SelectedItem="{Binding ElementName=Ui, Path=SelectedModel}"
-                      Margin="3" Width="330" Style="{StaticResource ComboBoxStyle}"
-                      ToolTip="{Binding ElementName=Ui, Path=NetworkHint}"/>
-            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Network}"/>
-            <TextBlock Text="P(up) >" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
-            <TextBox Name="ThresholdBox" Width="55" Style="{StaticResource InputBoxStyle}"
-                     ToolTip="{Binding ElementName=Ui, Path=ThresholdHint}"/>
-            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Threshold}"/>
+            <TextBlock Text="Bots" FontWeight="Bold" FontSize="13" Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Bots}"/>
+            <ComboBox Name="PresetBox" ItemsSource="{Binding ElementName=Ui, Path=Presets}"
+                      Margin="15,3,3,3" Width="130" Style="{StaticResource ComboBoxStyle}"
+                      ToolTip="The kind of bot to add"/>
+            <Button Content="Add" Style="{StaticResource ActionButtonStyle}" Click="AddBot_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=CanAddBot}"
+                    ToolTip="{Binding ElementName=Ui, Path=AddBotToolTip}"/>
+            <Button Content="Defaults" Style="{StaticResource ActionButtonStyle}" Click="DefaultBots_OnClick"
+                    ToolTip="Replace the list by the five bots it starts with (asks first)"/>
             <Button Content="{Binding ElementName=Ui, Path=UnseenButtonText}" Margin="15,3,3,3"
                     Style="{StaticResource ActionButtonStyle}" Click="StartAtUnseen_OnClick"
-                    ToolTip="Start the period at the first day the selected network has not been trained on"
-                    Visibility="{Binding ElementName=Ui, Path=HasModel,
+                    ToolTip="Start the period at the first day the networks in the list have not been trained on"
+                    Visibility="{Binding ElementName=Ui, Path=HasUnseenDay,
                          Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <TextBlock Text="{Binding ElementName=Ui, Path=ListHint}" Foreground="OrangeRed" Margin="15,3,3,3"
+                       Style="{StaticResource LabelStyle}"/>
         </WrapPanel>
 
-        <TextBlock Grid.Row="2" Text="{Binding ElementName=Ui, Path=StatusText}" TextWrapping="Wrap"
+        <ItemsControl Grid.Row="2" ItemsSource="{Binding ElementName=Ui, Path=Bots}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal"/>
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border BorderThickness="1" CornerRadius="3" Margin="3,2" Padding="3,0"
+                            BorderBrush="{DynamicResource ForegroundColor}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="●" Foreground="{Binding Color, Mode=OneTime}" Margin="2,3"
+                                       VerticalAlignment="Center" Background="Transparent"/>
+                            <TextBlock Text="{Binding Name, Mode=OneTime}" FontWeight="Bold"
+                                       Style="{StaticResource LabelStyle}"/>
+                            <ui:HelpButton Topic="{Binding Help, Mode=OneTime}"/>
+                            <Button Content="Edit" Style="{StaticResource BotButtonStyle}" Click="EditBot_OnClick"
+                                    ToolTip="Change the parameters of the bot"
+                                    Visibility="{Binding HasParameters, Mode=OneTime,
+                                         Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Button Content="Copy" Style="{StaticResource BotButtonStyle}" Click="CopyBot_OnClick"
+                                    ToolTip="Add a bot with the same parameters, to change one of them"
+                                    Visibility="{Binding HasParameters, Mode=OneTime,
+                                         Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Button Content="X" Style="{StaticResource BotButtonStyle}" Click="RemoveBot_OnClick"
+                                    ToolTip="Remove the bot from the list"
+                                    Visibility="{Binding CanRemove, Mode=OneTime,
+                                         Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Grid.Row="3" Text="{Binding ElementName=Ui, Path=StatusText}" TextWrapping="Wrap"
                    Foreground="{Binding ElementName=Ui, Path=StatusBrush}" Style="{StaticResource LabelStyle}"/>
 
-        <TextBlock Grid.Row="3" Text="{Binding ElementName=Ui, Path=SummaryText}" TextWrapping="Wrap"
-                   FontWeight="Bold" Style="{StaticResource LabelStyle}"
-                   ToolTip="{Binding ElementName=Ui, Path=SummaryHint}"/>
+        <TextBlock Grid.Row="4" Text="{Binding ElementName=Ui, Path=SummaryText}" TextWrapping="Wrap"
+                   FontWeight="Bold" Style="{StaticResource LabelStyle}"/>
 
-        <WrapPanel Grid.Row="4" Orientation="Horizontal">
-            <TextBlock Text="Strategies" Style="{StaticResource LabelStyle}"/>
-            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Strategies}"/>
-            <TextBlock Text="Return, Sharpe ratio, trades" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+        <WrapPanel Grid.Row="5" Orientation="Horizontal">
+            <TextBlock Text="Return, Sharpe ratio, trades" Style="{StaticResource LabelStyle}"/>
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Figures}"/>
             <TextBlock Text="Rising, flat and falling months" Margin="15,3,3,3"
                        Style="{StaticResource LabelStyle}"/>
@@ -118,19 +164,24 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Chart}"/>
         </WrapPanel>
 
-        <DataGrid Grid.Row="5" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
+        <DataGrid Grid.Row="6" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
                   ItemsSource="{Binding ElementName=Ui, Path=Results}" MaxHeight="230">
             <DataGrid.Columns>
-                <DataGridTemplateColumn Header="Strategy" Width="1.7*">
+                <!-- As wide as the longest name: that of a network bot shows which network it follows -->
+                <DataGridTemplateColumn Header="Bot" Width="Auto" MinWidth="150">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Strategy, Mode=OneWay}" FontWeight="Bold"
+                            <TextBlock Text="{Binding Strategy, Mode=OneWay}" FontWeight="Bold" Margin="0,0,8,0"
                                        ToolTip="{Binding ToolTip, Mode=OneWay}"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Return" Binding="{Binding Return, Mode=OneWay}" Width="*"/>
-                <DataGridTextColumn Header="Sharpe ratio" Binding="{Binding Sharpe, Mode=OneWay}" Width="*"/>
+                <DataGridTextColumn Header="Sharpe ratio" Binding="{Binding Sharpe, Mode=OneWay}" Width="0.9*"/>
+                <DataGridTextColumn x:Name="TuningColumn" Header="Tuning part"
+                                    Binding="{Binding Tuning, Mode=OneWay}" Width="1.5*"/>
+                <DataGridTextColumn x:Name="CheckColumn" Header="Check part"
+                                    Binding="{Binding Check, Mode=OneWay}" Width="1.5*"/>
                 <DataGridTextColumn Header="Trades" Binding="{Binding Trades, Mode=OneWay}" Width="0.7*"/>
                 <DataGridTextColumn Header="In the market" Binding="{Binding InMarket, Mode=OneWay}" Width="*"/>
                 <DataGridTextColumn x:Name="RisingColumn" Header="Rising months"
@@ -142,6 +193,6 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             </DataGrid.Columns>
         </DataGrid>
 
-        <wpf:WpfPlot Grid.Row="6" x:Name="EquityPlot" Margin="3" MinHeight="150"/>
+        <wpf:WpfPlot Grid.Row="7" x:Name="EquityPlot" Margin="3" MinHeight="150"/>
     </Grid>
 </UserControl>

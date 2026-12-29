@@ -18,7 +18,7 @@ place a real order.
 | [Asset analysis](#asset-analysis) | See the value and profit of your holdings, now and over time | **Tools → Asset analysis** |
 | [AI Helper](#ai-helper) | Ask questions about the market in plain language, by text or voice | **Tools → AI helper** |
 | [Trade Simulator](#trade-simulator) | Practise buying and selling at live prices without real money | **Tools → Trade Simulator** |
-| [Backtester](#backtester) | Replay history through simple strategies and your trained network | **Tools → Backtester** |
+| [Backtester](#backtester) | Replay history through trading bots you configure and your trained network | **Tools → Backtester** |
 | [Cache Manager](#cache-manager) | Download price history and keep it on disk | **Tools → Cache Manager** |
 | [RnnPredictor](#rnnpredictor) | Train a neural network to predict the direction of the next candle | `RnnPredictor.exe` |
 | [RnnSearch](#rnnsearch) | Search for better network settings from the command line | `RnnSearch.exe` |
@@ -78,9 +78,10 @@ would have made. Everything is saved, so you can continue later.
 
 ## Backtester
 
-Replay the history of a coin through buy-and-hold, moving averages, MACD, Bollinger Bands and a network trained with RnnPredictor.
-For each strategy you get the return and the Sharpe ratio after fees, separately for rising, flat and falling months, and a chart of
-the return over time. A network is tested only on candles it was not trained on.
+Replay the history of a coin through trading bots: buy-and-hold, moving averages, MACD, Bollinger Bands and a network trained with
+RnnPredictor. Add, copy and remove bots and change their parameters to see what each of them does. For each bot you get the return
+and the Sharpe ratio after fees, separately for rising, flat and falling months and for a tuning and a check part of the period, and
+a chart of the return over time. A network is tested only on candles it was not trained on.
 
 [More about the Backtester](docs/guide/backtester.md)
 

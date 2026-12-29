@@ -16,6 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzerCore.Backtest;
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.Cache;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
@@ -103,6 +104,23 @@ public class BacktestRunnerTest
     };
 
     /// <summary>
+    /// The folder of the test networks.
+    /// </summary>
+    private string ModelsFolder => Path.Combine(_folder, "Models");
+
+    /// <summary>
+    /// Stores the given network and returns the name of its file.
+    /// </summary>
+    private string Save(PredictorModel model) => Path.GetFileName(new PredictorModelStore(ModelsFolder).Save(model));
+
+    /// <summary>
+    /// Returns the bots every backtest starts with, followed by a bot that follows the network
+    /// stored in the given file.
+    /// </summary>
+    private static IReadOnlyList<BotDefinition> WithNetwork(string fileName, double threshold = 0.5) =>
+        [.. BotCatalog.CreateDefaultDefinitions(), NetworkPreset.CreateDefinition(fileName, threshold)];
+
+    /// <summary>
     /// Returns the storage of the test histories.
     /// </summary>
     private HistoryStore CreateStore() => new(Path.Combine(_folder, "Cache"));
@@ -117,9 +135,9 @@ public class BacktestRunnerTest
     [TestMethod]
     public async Task ReplaysTheStandardStrategiesOverTheRequestedPeriod()
     {
-        var candles = PredictionDatasetTest.RandomCandles(300);
+        var candles = PredictionDatasetTest.RandomCandles(400);
         _listed["BTCUSDT"] = candles;
-        var (from, to) = (candles[100].OpenTime, candles[250].OpenTime);
+        var (from, to) = (candles[200].OpenTime, candles[350].OpenTime);
         var messages = new List<string>();
         var progress = new SynchronousProgress(messages.Add);
 
@@ -130,14 +148,14 @@ public class BacktestRunnerTest
         outcome.Problem.Should().BeNull();
         outcome.Warning.Should().BeNull();
         outcome.Report.Begin.Should().Be(from);
-        outcome.Report.End.Should().Be(candles[249].CloseTime);
+        outcome.Report.End.Should().Be(candles[349].CloseTime);
         outcome.Report.CandleCount.Should().Be(150);
         outcome.Report.Strategies.Select(x => x.Name).Should().Equal(
             BacktestStrategies.CreateStandard().Select(x => x.Name));
         outcome.Report.Strategies.Should().OnlyContain(x => x.IsAvailable);
 
         // Bought at the close of the candle before the period, valued at the last close of the period.
-        var expected = 0.999 * candles[249].ClosePrice / candles[99].ClosePrice - 1;
+        var expected = 0.999 * candles[349].ClosePrice / candles[199].ClosePrice - 1;
         outcome.Report.Strategies[0].Total.TotalReturn.Should().BeApproximately(expected, 1e-12);
         _requested.Should().Equal("BTCUSDT");
         messages.Should().HaveCount(2);
@@ -257,18 +275,19 @@ public class BacktestRunnerTest
         var candles = _listed["BTCUSDT"];
         var request = new BacktestRequest(Exchange, "BTCUSDT", Hourly, candles[100].OpenTime, candles[250].OpenTime,
             Options);
-        var (trained, _, _) = PredictorModelStoreTest.TrainModel();
-        using var model = trained;
-        var path = new PredictorModelStore(Path.Combine(_folder, "Models")).Save(model);
+        var tooMany = Enumerable.Repeat(new MovingAveragePreset().CreateDefinition(), BotCatalog.MaxBots + 1).ToArray();
 
         (await RunAsync(request with { Options = new BacktestOptions(FeeRate: 1) })).Problem.Should().Contain("fee");
         (await RunAsync(request with { Options = new BacktestOptions(FeeRate: -0.1) })).Problem.Should().Contain("fee");
         (await RunAsync(request with { Options = null })).Problem.Should().Contain("fee");
         (await RunAsync(request with { Options = new BacktestOptions(0.001, 0) })).Problem.Should().Contain("month");
-        (await RunAsync(request with { ModelPath = path, ModelThreshold = 1 })).Problem
-            .Should().Contain("probability");
-        (await RunAsync(request with { ModelPath = path, ModelThreshold = double.NaN })).Problem
-            .Should().Contain("probability");
+        (await RunAsync(request with { Options = new BacktestOptions(CheckShare: 0.95) })).Problem
+            .Should().Contain("checking");
+        (await RunAsync(request with { Options = new BacktestOptions(CheckShare: -0.1) })).Problem
+            .Should().Contain("checking");
+        (await RunAsync(request with { Bots = [] })).Problem.Should().Contain("at least one bot");
+        (await RunAsync(request with { Bots = [null] })).Problem.Should().Contain("empty entry");
+        (await RunAsync(request with { Bots = tooMany })).Problem.Should().Contain($"{BotCatalog.MaxBots} bots");
         _requested.Should().BeEmpty();
 
         // A period that begins at the beginning of time is just a period before the history.
@@ -354,12 +373,12 @@ public class BacktestRunnerTest
     {
         var (trained, _, candles) = PredictorModelStoreTest.TrainModel();
         using var model = trained;
-        var path = new PredictorModelStore(Path.Combine(_folder, "Models")).Save(model);
         _listed["BTCUSDT"] = candles;
         var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
         var to = candles[^1].OpenTime.AddHours(1);
+        var fileName = Save(model);
         var request = new BacktestRequest(Exchange, "BTCUSDT", Hourly, unseen, to, new BacktestOptions(FeeRate: 0),
-            path, 0.5);
+            WithNetwork(fileName), ModelsFolder);
 
         var honest = await RunAsync(request);
         var tooEarly = await RunAsync(request with { FromUtc = unseen.AddHours(-1) });
@@ -369,7 +388,8 @@ public class BacktestRunnerTest
         honest.Report.Begin.Should().Be(unseen);
 
         var result = honest.Report.Strategies.Should().HaveCount(6).And.Subject.Last();
-        result.Name.Should().Be("RNN (P(up) > 0.50)");
+        result.Name.Should().Be(NetworkPreset.GetName(fileName, 0.5)).And.StartWith("RNN ")
+            .And.EndWith("(P(up) > 0.50)");
         result.IsAvailable.Should().BeTrue();
 
         // The position after each candle is the prediction the network makes from the candles up to it.
@@ -395,12 +415,11 @@ public class BacktestRunnerTest
     {
         var (trained, _, candles, auxiliary) = PredictorModelStoreTest.TrainAuxiliaryModel();
         using var model = trained;
-        var path = new PredictorModelStore(Path.Combine(_folder, "Models")).Save(model);
         _listed["SOLUSDT"] = candles;
         _listed["BTCUSDT"] = auxiliary;
         var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
         var request = new BacktestRequest(Exchange, "SOLUSDT", Hourly, unseen, candles[^1].OpenTime.AddHours(1),
-            new BacktestOptions(FeeRate: 0), path, 0.5);
+            new BacktestOptions(FeeRate: 0), WithNetwork(Save(model)), ModelsFolder);
 
         var outcome = await RunAsync(request);
 
@@ -423,11 +442,11 @@ public class BacktestRunnerTest
     {
         var (trained, _, candles, auxiliary) = PredictorModelStoreTest.TrainAuxiliaryModel();
         using var model = trained;
-        var path = new PredictorModelStore(Path.Combine(_folder, "Models")).Save(model);
         _listed["SOLUSDT"] = candles;
         var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
+        var fileName = Save(model);
         var request = new BacktestRequest(Exchange, "SOLUSDT", Hourly, unseen, candles[^1].OpenTime.AddHours(1),
-            new BacktestOptions(FeeRate: 0), path, 0.5);
+            new BacktestOptions(FeeRate: 0), WithNetwork(fileName), ModelsFolder);
 
         // The exchange has nothing of the auxiliary coin.
         var withoutAuxiliary = await RunAsync(request);
@@ -442,14 +461,14 @@ public class BacktestRunnerTest
         withoutAuxiliary.Report.Strategies.Take(5).Should().OnlyContain(x => x.IsAvailable);
         var result = withoutAuxiliary.Report.Strategies.Should().HaveCount(6).And.Subject.Last();
         result.IsAvailable.Should().BeFalse();
-        result.Name.Should().Be("RNN (P(up) > 0.50)");
+        result.Name.Should().Be(NetworkPreset.GetName(fileName, 0.5));
         result.Problem.Should().Contain("could not predict any candle").And.Contain("BTCUSDT");
         result.Total.Should().BeNull();
 
         // Every prediction that looks at the missing candle is missing: as many as the network looks back.
         withGap.Report.Strategies[5].IsAvailable.Should().BeTrue();
         withGap.Warning.Should().Contain($"no prediction after {model.Info.RequiredCandles} of ")
-            .And.Contain("BTCUSDT");
+            .And.Contain("BTCUSDT").And.StartWith(NetworkPreset.GetName(fileName, 0.5) + ": ");
     }
 
     [TestMethod]
@@ -462,12 +481,12 @@ public class BacktestRunnerTest
         var training = new TrainingOptions { HiddenLayers = [4], MaxEpochs = 1 };
         using var model = PredictorModel.Create(RnnTrainer.Train(data, training, null, CancellationToken.None), data,
             extractor, training, Exchange, "BTCUSDT", Hourly, new DateTime(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc));
-        var path = new PredictorModelStore(Path.Combine(_folder, "Models")).Save(model);
         _listed["BTCUSDT"] = candles;
         var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
 
         var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, unseen,
-            candles[^1].OpenTime.AddHours(1), new BacktestOptions(FeeRate: 0), path, 0.5));
+            candles[^1].OpenTime.AddHours(1), new BacktestOptions(FeeRate: 0), WithNetwork(Save(model)),
+            ModelsFolder));
 
         model.Info.RequiredCandles.Should().BeGreaterThan(BacktestStrategies.CreateStandard().Max(x => x.WarmUp));
         outcome.Problem.Should().BeNull();
@@ -495,28 +514,270 @@ public class BacktestRunnerTest
     }
 
     [TestMethod]
-    public async Task NetworkThatCanNotBeUsedIsReported()
+    public async Task NetworkThatCanNotBeUsedIsReportedAndTheOtherBotsAreStillTested()
     {
         var (trained, _, candles) = PredictorModelStoreTest.TrainModel();
         using var model = trained;
-        var folder = Path.Combine(_folder, "Models");
-        var path = new PredictorModelStore(folder).Save(model);
+        var fileName = Save(model);
         _listed["BTCUSDT"] = candles;
         _listed["ETHUSDT"] = candles;
         var request = new BacktestRequest(Exchange, "ETHUSDT", Hourly, candles[100].OpenTime, candles[250].OpenTime,
-            Options, path);
-        var broken = Path.Combine(folder, "broken.rnnmodel");
-        File.WriteAllText(broken, "not a model");
+            Options, WithNetwork(fileName), ModelsFolder);
+        File.WriteAllText(Path.Combine(ModelsFolder, "broken.rnnmodel"), "not a model");
+        var invalid = NetworkPreset.CreateDefinition(fileName, 0.5);
+        invalid.SetValue(NetworkPreset.Threshold.Key, "1.5");
+        var withoutNetwork = new NetworkPreset().CreateDefinition();
 
         var otherMarket = await RunAsync(request);
-        var unreadable = await RunAsync(request with { Symbol = "BTCUSDT", ModelPath = broken });
-        var missing = await RunAsync(request with { Symbol = "BTCUSDT", ModelPath = Path.Combine(folder, "none") });
+        var unreadable = await RunAsync(request with { Symbol = "BTCUSDT", Bots = WithNetwork("broken.rnnmodel") });
+        var missing = await RunAsync(request with { Symbol = "BTCUSDT", Bots = WithNetwork("none.rnnmodel") });
+        var noFolder = await RunAsync(request with { Symbol = "BTCUSDT", ModelsFolder = null });
+        var badValue = await RunAsync(request with { Symbol = "BTCUSDT", Bots = [invalid, withoutNetwork] });
 
-        otherMarket.Report.Should().BeNull();
-        otherMarket.Problem.Should().Contain("BTCUSDT").And.Contain("not the market");
-        unreadable.Problem.Should().Contain("could not be loaded");
-        missing.Problem.Should().Contain("could not be loaded");
+        foreach (var outcome in new[] { otherMarket, unreadable, missing, noFolder })
+        {
+            outcome.Problem.Should().BeNull();
+            outcome.Report.Strategies.Should().HaveCount(6);
+            outcome.Report.Strategies.Take(5).Should().OnlyContain(x => x.IsAvailable);
+            outcome.Report.Strategies[5].IsAvailable.Should().BeFalse();
+            outcome.Report.Strategies[5].Name.Should().StartWith("RNN ").And.EndWith(" (P(up) > 0.50)");
+            outcome.Report.Strategies[5].Rule.Should().NotBeNullOrEmpty();
+        }
+
+        // The name says which network could not be used.
+        otherMarket.Report.Strategies[5].Name.Should().Be(NetworkPreset.GetName(fileName, 0.5));
+        unreadable.Report.Strategies[5].Name.Should().Be("RNN broken (P(up) > 0.50)");
+        missing.Report.Strategies[5].Name.Should().Be("RNN none (P(up) > 0.50)");
+
+        otherMarket.Report.Strategies[5].Problem.Should().Contain("BTCUSDT").And.Contain("not the market");
+        unreadable.Report.Strategies[5].Problem.Should().Contain("could not be loaded");
+        missing.Report.Strategies[5].Problem.Should().Contain("could not be loaded");
+        noFolder.Report.Strategies[5].Problem.Should().Contain("folder");
+
+        // Nothing is downloaded for bots none of which can be tested.
+        _requested.Clear();
+        badValue.Report.Should().BeNull();
+        badValue.Problem.Should().Contain("None of the bots can be tested").And.Contain("0.5 to 0.99");
+        var single = await RunAsync(request with { Bots = [withoutNetwork] });
+        single.Problem.Should().Contain("RNN can't be tested").And.Contain("select a network");
         _requested.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public async Task ThresholdOfANetworkBotDecidesWhatItHolds()
+    {
+        var (trained, _, candles) = PredictorModelStoreTest.TrainModel();
+        using var model = trained;
+        var fileName = Save(model);
+        _listed["BTCUSDT"] = candles;
+        var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
+        var first = candles.FindIndex(x => x.OpenTime == unseen);
+        var probabilities = model.PredictSeries(candles);
+
+        // The lowest threshold that fewer predictions exceed than exceed one half.
+        var deciding = probabilities.Skip(first - 1).Take(candles.Count - first).ToArray();
+        var threshold = Enumerable.Range(51, 49).Select(x => x / 100.0)
+            .First(x => deciding.Count(y => y > x) < deciding.Count(y => y > 0.5));
+
+        // The network is given by a path into another folder: only the name of its file counts.
+        var selective = NetworkPreset.CreateDefinition(fileName, threshold);
+        selective.SetValue(NetworkPreset.Network.Key, Path.Combine(_folder, "Elsewhere", fileName));
+
+        var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, unseen,
+            candles[^1].OpenTime.AddHours(1), new BacktestOptions(FeeRate: 0),
+            [NetworkPreset.CreateDefinition(fileName, 0.5), selective], ModelsFolder));
+
+        outcome.Problem.Should().BeNull();
+        outcome.Report.Strategies.Should().OnlyContain(x => x.IsAvailable);
+        outcome.Report.Strategies.Select(x => x.Name).Should().Equal(NetworkPreset.GetName(fileName, 0.5),
+            NetworkPreset.GetName(fileName, threshold));
+
+        foreach (var (result, level) in outcome.Report.Strategies.Zip([0.5, threshold]))
+        {
+            var expected = 1.0;
+            var held = 0;
+
+            for (var i = first; i < candles.Count; i++)
+                if (probabilities[i - 1] > level)
+                {
+                    expected *= candles[i].ClosePrice / candles[i - 1].ClosePrice;
+                    held++;
+                }
+
+            result.Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
+            result.TimeInMarket.Should().BeApproximately((double)held / (candles.Count - first), 1e-12);
+        }
+
+        outcome.Report.Strategies[1].TimeInMarket.Should().BeLessThan(outcome.Report.Strategies[0].TimeInMarket);
+    }
+
+    [TestMethod]
+    public async Task ResultOfABotDoesNotDependOnTheOtherBotsOfTheList()
+    {
+        var slow = new MovingAveragePreset().CreateDefinition();
+        slow.SetValue(MovingAveragePreset.Period.Key, "400");
+        var bollinger = new BollingerPreset().CreateDefinition();
+        var macd = new MacdPreset().CreateDefinition();
+        var differing = 0;
+
+        for (var seed = 1; seed <= 12; seed++)
+        {
+            var symbol = $"COIN{seed}USDT";
+            var candles = PredictionDatasetTest.RandomCandles(2600, seed);
+            _listed[symbol] = candles;
+            var request = new BacktestRequest(Exchange, symbol, Hourly, candles[1500].OpenTime, candles[2500].OpenTime,
+                Options, [bollinger]);
+
+            var alone = await RunAsync(request);
+            var withFast = await RunAsync(request with { Bots = [macd, bollinger] });
+            var withSlow = await RunAsync(request with { Bots = [bollinger, slow, macd] });
+
+            foreach (var other in new[] { withFast.Report.Strategies[1], withSlow.Report.Strategies[0] })
+            {
+                other.Total.Should().Be(alone.Report.Strategies[0].Total);
+                other.Trades.Should().Be(alone.Report.Strategies[0].Trades);
+                other.Equity.Should().Equal(alone.Report.Strategies[0].Equity);
+            }
+
+            withSlow.Report.Strategies[2].Total.Should().Be(withFast.Report.Strategies[0].Total);
+
+            // With the whole history in front of it the bot would hold something else.
+            var closes = candles.Select(x => x.ClosePrice).ToArray();
+            var strategy = new BollingerStrategy();
+
+            if (!strategy.Decide(closes).Skip(1499).SequenceEqual(
+                    strategy.Decide(closes.Skip(1500 - 1 - strategy.WarmUp).ToArray()).Skip(strategy.WarmUp)))
+                differing++;
+        }
+
+        differing.Should().BeGreaterThan(0);
+    }
+
+    [TestMethod]
+    public async Task BotWithLongPeriodsGetsTheHistoryItNeeds()
+    {
+        var candles = PredictionDatasetTest.RandomCandles(1000);
+        _listed["BTCUSDT"] = candles;
+        var closes = candles.Select(x => x.ClosePrice).ToArray();
+        var slow = new MovingAveragePreset().CreateDefinition();
+        slow.SetValue(MovingAveragePreset.Period.Key, "400");
+
+        var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, candles[600].OpenTime,
+            candles[900].OpenTime, new BacktestOptions(FeeRate: 0), [.. BotCatalog.CreateDefaultDefinitions(), slow]));
+
+        // The history starts as early as the slowest bot of the list needs, which is not one of the defaults.
+        _requestedFrom.Should().Equal(candles[600 - 400 - 1].OpenTime);
+        outcome.Warning.Should().BeNull();
+        outcome.Report.Strategies.Should().OnlyContain(x => x.IsAvailable && x.MissingHistory == 0);
+
+        var decisions = new MovingAverageStrategy(400).Decide(closes);
+        var expected = 1.0;
+
+        for (var i = 600; i < 900; i++)
+            if (decisions[i - 1])
+                expected *= closes[i] / closes[i - 1];
+
+        var result = outcome.Report.Strategies[^1];
+        result.Name.Should().Be("SMA(400)");
+        result.Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
+        result.Trades.Should().BeGreaterThan(0);
+    }
+
+    [TestMethod]
+    public async Task BotWithTooLittleHistoryIsNotReportedAsIfItHadDecided()
+    {
+        var candles = PredictionDatasetTest.RandomCandles(700);
+        _listed["BTCUSDT"] = candles;
+        var slow = new MovingAveragePreset().CreateDefinition();
+        slow.SetValue(MovingAveragePreset.Period.Key, "500");
+        var slowest = new CrossoverPreset().CreateDefinition();
+        slowest.SetValue(CrossoverPreset.LongPeriod.Key, "1000");
+        var fast = new MovingAveragePreset().CreateDefinition();
+
+        var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, candles[100].OpenTime,
+            candles[^1].OpenTime.AddHours(1), Options, [fast, slow, slowest]));
+
+        outcome.Problem.Should().BeNull();
+        var results = outcome.Report.Strategies;
+        results.Select(x => x.Name).Should().Equal("SMA(20)", "SMA(500)", "SMA(20/1000) crossover");
+        results.Select(x => x.IsAvailable).Should().Equal(true, true, false);
+
+        // A bot that could never decide was not tested: it did not make 0 % with 0 trades.
+        results[2].Problem.Should().Contain("1,000 candles").And.Contain("only 700");
+        results[2].Total.Should().BeNull();
+
+        // A bot that could decide for a part of the period only is tested, and the report says so.
+        results[0].MissingHistory.Should().Be(0);
+        results[1].MissingHistory.Should().Be(401);
+        outcome.Warning.Should().Contain("too short for SMA(500) (by 401 candles)").And.NotContain("SMA(20)");
+    }
+
+    [TestMethod]
+    public async Task BotsAreReportedInTheRequestedOrderWithTheirOwnParameters()
+    {
+        var candles = PredictionDatasetTest.RandomCandles(600);
+        _listed["BTCUSDT"] = candles;
+        var closes = candles.Select(x => x.ClosePrice).ToArray();
+        var fast = new MovingAveragePreset().CreateDefinition();
+        fast.SetValue(MovingAveragePreset.Period.Key, "5");
+        var unknown = new BotDefinition { PresetId = "from-the-future" };
+        var invalid = new CrossoverPreset().CreateDefinition();
+        invalid.SetValue(CrossoverPreset.ShortPeriod.Key, "60");
+        var hold = new BuyAndHoldPreset().CreateDefinition();
+
+        var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, candles[300].OpenTime,
+            candles[550].OpenTime, new BacktestOptions(FeeRate: 0), [fast, unknown, hold, invalid, fast]));
+
+        outcome.Problem.Should().BeNull();
+        var results = outcome.Report.Strategies;
+        results.Select(x => x.Name).Should().Equal("SMA(5)", "Unknown kind of bot \"from-the-future\"",
+            "Buy and hold", "SMA crossover", "SMA(5)");
+        results.Select(x => x.IsAvailable).Should().Equal(true, false, true, false, true);
+        results[1].Problem.Should().Contain("not known");
+        results[3].Problem.Should().Contain("short period must be smaller");
+
+        // The bot with the changed period decides as the strategy with that period does.
+        var decisions = new MovingAverageStrategy(5).Decide(closes);
+        var expected = 1.0;
+
+        for (var i = 300; i < 550; i++)
+            if (decisions[i - 1])
+                expected *= closes[i] / closes[i - 1];
+
+        results[0].Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
+        results[4].Total.Should().Be(results[0].Total);
+        results[2].Total.TotalReturn.Should().BeApproximately(closes[549] / closes[299] - 1, 1e-12);
+    }
+
+    [TestMethod]
+    public async Task PeriodCanBeSplitIntoATuningAndACheckPart()
+    {
+        var candles = PredictionDatasetTest.RandomCandles(300);
+        _listed["BTCUSDT"] = candles;
+        var request = new BacktestRequest(Exchange, "BTCUSDT", Hourly, candles[48].OpenTime, candles[288].OpenTime,
+            new BacktestOptions(FeeRate: 0, CheckShare: 0.3));
+
+        var split = await RunAsync(request);
+        var whole = await RunAsync(request with { Options = new BacktestOptions(FeeRate: 0) });
+
+        // Ten days, the last three of which are set aside.
+        split.Report.Days.Should().HaveCount(10);
+        split.Report.CheckBegin.Should().Be(split.Report.Days[7]);
+        whole.Report.CheckBegin.Should().BeNull();
+
+        foreach (var (result, i) in split.Report.Strategies.Select((x, i) => (x, i)))
+        {
+            ((1 + result.Tuning.TotalReturn) * (1 + result.Check.TotalReturn))
+                .Should().BeApproximately(1 + result.Total.TotalReturn, 1e-12);
+            result.Total.Should().Be(whole.Report.Strategies[i].Total);
+            whole.Report.Strategies[i].Tuning.Should().BeNull();
+            whole.Report.Strategies[i].Check.Should().BeNull();
+        }
+
+        var closes = candles.Select(x => x.ClosePrice).ToArray();
+        var hold = split.Report.Strategies[0];
+        hold.Tuning.TotalReturn.Should().BeApproximately(closes[47 + 7 * 24] / closes[47] - 1, 1e-12);
+        hold.Check.TotalReturn.Should().BeApproximately(closes[287] / closes[47 + 7 * 24] - 1, 1e-12);
     }
 
     [TestMethod]

@@ -16,6 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Runtime.Serialization;
+using BAnalyzerCore.Bots;
 
 namespace BAnalyzer.DataStructures;
 
@@ -29,6 +30,11 @@ public class BacktestSettings
     /// The default symbol.
     /// </summary>
     public const string DefaultSymbol = "BTCUSDT";
+
+    /// <summary>
+    /// The share of the period that is set aside for checking by default, in percent.
+    /// </summary>
+    public const int DefaultCheckPercent = 30;
 
     /// <summary>
     /// The exchange last selected.
@@ -61,8 +67,25 @@ public class BacktestSettings
     public decimal FeePercent { get; set; } = 0.1m;
 
     /// <summary>
-    /// The probability of "up" last entered, above which a network holds the coin.
+    /// The share of the period last set aside for checking, in percent (0 = the period is not split).
     /// </summary>
     [DataMember]
-    public decimal ModelThreshold { get; set; } = (decimal)BAnalyzerCore.Backtest.BacktestRunner.DefaultModelThreshold;
+    public int CheckPercent { get; set; } = DefaultCheckPercent;
+
+    /// <summary>
+    /// The bots last tested, in the order of the list; "null" for the default ones.
+    /// </summary>
+    [DataMember]
+    public List<BotDefinition> Bots { get; set; }
+
+    /// <summary>
+    /// Gives the members that settings written by an earlier version do not have their default values:
+    /// the serializer does not run the initializers above.
+    /// </summary>
+    [OnDeserializing]
+    private void OnDeserializing(StreamingContext context)
+    {
+        FeePercent = 0.1m;
+        CheckPercent = DefaultCheckPercent;
+    }
 }

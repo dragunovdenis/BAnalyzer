@@ -36,8 +36,9 @@ public interface IBacktestStrategy
     string Rule { get; }
 
     /// <summary>
-    /// The number of candles the strategy needs before the tested period, so that its decisions
-    /// within the period do not depend on where the history starts.
+    /// The number of candles the strategy needs before the candle of its first decision (the last candle
+    /// before the tested period), so that its decisions within the period do not depend on where the
+    /// history starts. A backtest gives the strategy that many candles and no more.
     /// </summary>
     int WarmUp { get; }
 
@@ -51,7 +52,8 @@ public interface IBacktestStrategy
     /// Returns, for each candle, whether the coin is held after the candle has closed. The decision
     /// for a candle must depend on that candle and the ones before it only.
     /// </summary>
-    /// <param name="closes">The closing prices of the candles, the oldest first.</param>
+    /// <param name="closes">The closing prices of the candles, the oldest first. A backtest passes the
+    /// last candles of its history: the tested period and <see cref="WarmUp"/> + 1 candles before it.</param>
     bool[] Decide(IReadOnlyList<double> closes);
 }
 
@@ -268,7 +270,9 @@ public sealed class MacdStrategy : IBacktestStrategy
 /// </summary>
 /// <remarks>
 /// Between the bands it keeps what it has, so what it holds depends on what happened before; at the
-/// beginning of the history it holds USDT.
+/// beginning of the candles it is given it holds USDT. In a backtest those begin <see cref="WarmUp"/> + 1
+/// candles before the tested period, which is exactly what the first bands need: the strategy starts
+/// without the coin, and the first thing it decides on is the last candle before the period.
 /// </remarks>
 public sealed class BollingerStrategy : IBacktestStrategy
 {
@@ -304,7 +308,11 @@ public sealed class BollingerStrategy : IBacktestStrategy
                           "and sells when it closes above the upper one.";
 
     /// <inheritdoc/>
-    public int WarmUp => _period;
+    /// <remarks>
+    /// One candle less than the period: the candle of the first decision is the last one of the first
+    /// bands. With more candles the strategy could already hold the coin when it decides first.
+    /// </remarks>
+    public int WarmUp => _period - 1;
 
     /// <inheritdoc/>
     public DateTime? AvailableFrom => null;
@@ -354,7 +362,8 @@ public sealed class ProbabilityStrategy : IBacktestStrategy
     /// </summary>
     /// <param name="name">Name of the strategy.</param>
     /// <param name="probabilities">For each candle of the history the strategy is going to be replayed on,
-    /// the probability that the next candle closes higher ("not a number" if there is no prediction).</param>
+    /// the probability that the next candle closes higher ("not a number" if there is no prediction).
+    /// The strategy decides on the last candles of that history, however many it is given.</param>
     /// <param name="threshold">The probability above which the coin is held.</param>
     /// <param name="availableFrom">The open time of the first candle the model has not been fitted to.</param>
     public ProbabilityStrategy(string name, IReadOnlyList<double> probabilities, double threshold,
@@ -396,11 +405,12 @@ public sealed class ProbabilityStrategy : IBacktestStrategy
     {
         ArgumentNullException.ThrowIfNull(closes);
 
-        if (closes.Count != _probabilities.Length)
+        // The probabilities are those of the whole history; the candles are the last ones of it.
+        if (closes.Count > _probabilities.Length)
             throw new ArgumentException("The probabilities were calculated for another history.", nameof(closes));
 
         // Without a prediction ("not a number") there is no reason to hold the coin.
-        return _probabilities.Select(x => x > _threshold).ToArray();
+        return _probabilities.Skip(_probabilities.Length - closes.Count).Select(x => x > _threshold).ToArray();
     }
 }
 

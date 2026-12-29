@@ -61,7 +61,9 @@ public class BacktesterTest
         public string Rule => "Does what it is told.";
         public int WarmUp => 0;
         public DateTime? AvailableFrom { get; init; }
-        public bool[] Decide(IReadOnlyList<double> closes) => decisions;
+        // The decisions are those of the whole history; a backtest asks for the last candles of it.
+        public bool[] Decide(IReadOnlyList<double> closes) =>
+            decisions.Skip(decisions.Length - closes.Count).ToArray();
     }
 
     /// <summary>
@@ -315,6 +317,163 @@ public class BacktesterTest
     }
 
     [TestMethod]
+    public void LastDaysOfThePeriodCanBeSetAsideForChecking()
+    {
+        // Ten days: +10 % a day for six days, then -10 % a day for four.
+        var closes = new double?[] { 100 }
+            .Concat(Enumerable.Range(1, 6).Select(x => (double?)(100 * Math.Pow(1.1, x))))
+            .Concat(Enumerable.Range(1, 4).Select(x => (double?)(100 * Math.Pow(1.1, 6) * Math.Pow(0.9, x)))).ToArray();
+        var candles = Candles(Start, Day, closes);
+        IBacktestStrategy[] strategies = [new BuyAndHoldStrategy()];
+
+        var split = Backtester.Run(candles, 1, strategies, new BacktestOptions(FeeRate: 0, CheckShare: 0.4));
+        var whole = Backtester.Run(candles, 1, strategies, NoFee);
+
+        split.CheckBegin.Should().Be(Start.AddDays(7));
+        whole.CheckBegin.Should().BeNull();
+        whole.Strategies[0].Tuning.Should().BeNull();
+        whole.Strategies[0].Check.Should().BeNull();
+
+        var result = split.Strategies[0];
+        result.Total.Should().Be(whole.Strategies[0].Total);
+        result.Tuning.TotalReturn.Should().BeApproximately(Math.Pow(1.1, 6) - 1, Precision);
+        result.Tuning.MeanDailyReturn.Should().BeApproximately(0.1, Precision);
+        result.Tuning.DailyDeviation.Should().BeApproximately(0, 1e-9);
+        result.Check.TotalReturn.Should().BeApproximately(Math.Pow(0.9, 4) - 1, Precision);
+        result.Check.MeanDailyReturn.Should().BeApproximately(-0.1, Precision);
+    }
+
+    [TestMethod]
+    public void DailyFiguresOfThePartsAreThoseOfTheirFullDays()
+    {
+        // A day of history, four full days and half a day; the last two days are set aside.
+        var closes = RandomCloses(24 + 4 * 24 + 12);
+        var candles = Candles(Start, Hour, closes.Select(x => (double?)x).ToArray());
+
+        var report = Backtester.Run(candles, 24, [new BuyAndHoldStrategy()],
+            new BacktestOptions(FeeRate: 0, CheckShare: 0.4));
+
+        report.Days.Should().HaveCount(5);
+        report.FullDays.Should().Be(4);
+        report.CheckBegin.Should().Be(Start.AddDays(4));
+
+        // The check part is a full day and half a day: its return is that of both,
+        // its daily figures are those of the full day alone.
+        var check = report.Strategies[0].Check;
+        check.TotalReturn.Should().BeApproximately(closes[131] / closes[95] - 1, Precision);
+        check.MeanDailyReturn.Should().BeApproximately(closes[119] / closes[95] - 1, Precision);
+
+        var tuning = report.Strategies[0].Tuning;
+        tuning.TotalReturn.Should().BeApproximately(closes[95] / closes[23] - 1, Precision);
+        tuning.MeanDailyReturn.Should().BeApproximately(
+            (closes[47] / closes[23] + closes[71] / closes[47] + closes[95] / closes[71]) / 3 - 1, Precision);
+    }
+
+    [TestMethod]
+    public void StrategySeesNoMoreHistoryThanItAsksFor()
+    {
+        // What the Bollinger strategy holds depends on what happened before, so it would matter how much
+        // history there is before the period, if the strategy were shown all of it.
+        var differing = 0;
+
+        for (var seed = 1; seed <= 12; seed++)
+        {
+            var closes = RandomCloses(2600, seed);
+            var candles = Candles(Start, Hour, closes.Select(x => (double?)x).ToArray());
+            IBacktestStrategy[] strategies = [new BollingerStrategy(), new MacdStrategy(), new MovingAverageStrategy()];
+
+            var longHistory = Backtester.Run(candles, 1500, strategies, new BacktestOptions());
+            var shortHistory = Backtester.Run(candles.Skip(1500 - 200).ToList(), 200, strategies,
+                new BacktestOptions());
+
+            for (var i = 0; i < strategies.Length; i++)
+            {
+                shortHistory.Strategies[i].Total.Should().Be(longHistory.Strategies[i].Total, strategies[i].Name);
+                shortHistory.Strategies[i].Trades.Should().Be(longHistory.Strategies[i].Trades);
+                longHistory.Strategies[i].MissingHistory.Should().Be(0);
+            }
+
+            // The strategy is given the candles from the one its warm-up begins with.
+            var bollinger = new BollingerStrategy();
+            var shown = bollinger.Decide(closes.Skip(1500 - 1 - bollinger.WarmUp).ToArray()).Skip(bollinger.WarmUp);
+            var whole = bollinger.Decide(closes).Skip(1499);
+            var expected = 1.0;
+            var held = shown.ToArray();
+
+            for (var i = 1500; i < closes.Length; i++)
+                if (held[i - 1500])
+                    expected *= closes[i] / closes[i - 1];
+
+            if (!whole.SequenceEqual(held))
+                differing++;
+
+            var trades = held.Take(held.Length - 1).Zip(held.Skip(1).Take(held.Length - 2))
+                .Count(x => x.First != x.Second) + (held[0] ? 1 : 0);
+            longHistory.Strategies[0].Trades.Should().Be(trades);
+            Backtester.Run(candles, 1500, strategies, NoFee).Strategies[0].Total.TotalReturn
+                .Should().BeApproximately(expected - 1, 1e-9);
+        }
+
+        // The test would say nothing if the whole history gave the same decisions anyway.
+        differing.Should().BeGreaterThan(0);
+    }
+
+    [TestMethod]
+    public void StrategyWithoutEnoughHistoryIsMarkedOrNotTested()
+    {
+        var closes = RandomCloses(200);
+        var candles = Candles(Start, Hour, closes.Select(x => (double?)x).ToArray());
+        IBacktestStrategy[] strategies =
+        [
+            new BuyAndHoldStrategy(), new MovingAverageStrategy(20), new MovingAverageStrategy(50),
+            new MovingAverageStrategy(198), new MovingAverageStrategy(199), new CrossoverStrategy(20, 1000),
+        ];
+
+        var report = Backtester.Run(candles, 30, strategies, NoFee);
+
+        report.Strategies.Select(x => x.IsAvailable).Should().Equal(true, true, true, true, false, false);
+        // 29 candles before the candle of the first decision: enough for 20, 21 short of 50.
+        report.Strategies.Take(4).Select(x => x.MissingHistory).Should().Equal(0, 0, 21, 169);
+        report.Strategies[4].Problem.Should().Contain("199 candles").And.Contain("only 200");
+        report.Strategies[5].Problem.Should().Contain("1,000 candles");
+        report.Strategies[5].Total.Should().BeNull();
+
+        // What can still be tested decides on all there is.
+        var decisions = new MovingAverageStrategy(50).Decide(closes);
+        var expected = 1.0;
+
+        for (var i = 30; i < closes.Length; i++)
+            if (decisions[i - 1])
+                expected *= closes[i] / closes[i - 1];
+
+        report.Strategies[2].Total.TotalReturn.Should().BeApproximately(expected - 1, Precision);
+    }
+
+    [TestMethod]
+    public void CheckPartIsAtLeastOneDayAndLeavesAtLeastOneForTuning()
+    {
+        Backtester.GetCheckFrom(10, 0).Should().Be(10);
+        Backtester.GetCheckFrom(10, 0.3).Should().Be(7);
+        Backtester.GetCheckFrom(10, 0.25).Should().Be(8);
+        // The share is rounded to whole days, not cut off.
+        Backtester.GetCheckFrom(10, 0.29).Should().Be(7);
+        Backtester.GetCheckFrom(10, 0.34).Should().Be(7);
+        Backtester.GetCheckFrom(10, 0.36).Should().Be(6);
+        Backtester.GetCheckFrom(10, 0.01).Should().Be(9);
+        Backtester.GetCheckFrom(10, 0.9).Should().Be(1);
+        Backtester.GetCheckFrom(2, 0.9).Should().Be(1);
+        Backtester.GetCheckFrom(2, 0.01).Should().Be(1);
+        // A single day can't be split.
+        Backtester.GetCheckFrom(1, 0.5).Should().Be(1);
+        Backtester.GetCheckFrom(0, 0.5).Should().Be(0);
+
+        var candles = Candles(Start, Day, 100, 110);
+        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], new BacktestOptions(0, 0.1, 0.5));
+        report.CheckBegin.Should().BeNull();
+        report.Strategies[0].Tuning.Should().BeNull();
+    }
+
+    [TestMethod]
     public void KindOfMonthThatDoesNotOccurHasNoFigures()
     {
         var candles = Candles(Start, Day, 100, 101, 102, 103);
@@ -341,6 +500,9 @@ public class BacktesterTest
             () => Backtester.Run(candles, 1, strategies, new BacktestOptions(FeeRate: 1)),
             () => Backtester.Run(candles, 1, strategies, new BacktestOptions(FeeRate: -0.1)),
             () => Backtester.Run(candles, 1, strategies, new BacktestOptions(RegimeThreshold: 0)),
+            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(CheckShare: 0.91)),
+            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(CheckShare: -0.01)),
+            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(CheckShare: double.NaN)),
             () => Backtester.Run(candles, 1, [new ScriptedStrategy(true)], NoFee),
             () => Backtester.Run(null, 1, strategies, NoFee),
         };
@@ -356,7 +518,7 @@ public class BacktesterTest
 
         strategies.Select(x => x.Name).Should().Equal("Buy and hold", "SMA(20)", "SMA(20/50) crossover",
             "MACD(12,26,9)", "Bollinger(20,2)");
-        strategies.Select(x => x.WarmUp).Should().Equal(0, 20, 50, 175, 20);
+        strategies.Select(x => x.WarmUp).Should().Equal(0, 20, 50, 175, 19);
         strategies.Should().OnlyContain(x => x.AvailableFrom == null && !string.IsNullOrEmpty(x.Rule));
     }
 
@@ -459,7 +621,14 @@ public class BacktesterTest
         strategy.Name.Should().Be("RNN");
         strategy.Rule.Should().Contain("0.5");
 
-        var wrongLength = () => strategy.Decide([1, 2, 3]);
+        // The probabilities are those of a whole history; the strategy decides for the last candles of it.
+        strategy.Decide([2, 3, 4]).Should().Equal(false, false, true);
+        strategy.Decide([4]).Should().Equal(true);
+        strategy.HasPrediction(0).Should().BeTrue();
+        strategy.HasPrediction(2).Should().BeFalse();
+        strategy.HasPrediction(4).Should().BeFalse();
+
+        var wrongLength = () => strategy.Decide([1, 2, 3, 4, 5]);
         wrongLength.Should().Throw<ArgumentException>();
         var wrongThreshold = () => new ProbabilityStrategy("RNN", [0.6], 1, null);
         wrongThreshold.Should().Throw<ArgumentOutOfRangeException>();
