@@ -26,6 +26,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 using BAnalyzerCore.Ollama;
 
 namespace BAnalyzer.Controls;
@@ -219,8 +220,15 @@ public class ChatMessageVm : INotifyPropertyChanged
             field = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsPlainText));
+            OnPropertyChanged(nameof(FormattedContent));
         }
     }
+
+    /// <summary>
+    /// The "markdown" to render: "null" until the answer is complete, because
+    /// rendering is expensive even if the result is not visible.
+    /// </summary>
+    public string FormattedContent => IsFormatted ? Content : null;
 
     /// <summary>
     /// Indicates that the answer is displayed as a plain text.
@@ -281,10 +289,9 @@ public class ChatMessageVm : INotifyPropertyChanged
     public void AppendThinking(string text)
     {
         if (_thinkingBreakPending && HasThinking)
-        {
             Thinking = Thinking.TrimEnd() + Environment.NewLine + Environment.NewLine;
-            _thinkingBreakPending = false;
-        }
+
+        _thinkingBreakPending = false;
 
         Thinking += text;
     }
@@ -833,8 +840,10 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             var response = new ChatMessageVm(model, string.Empty, isRequest: false,
                 model, text, DateTime.Now);
 
-            result = await _agent.SendAsync(model, text, options,
-                new TranscriptObserver(this, response, model)).ConfigureAwait(true);
+            var observer = new TranscriptObserver(this, response, model);
+
+            result = await _agent.SendAsync(model, text, options, observer).ConfigureAwait(true);
+            observer.Flush();
 
             // A turn that did not work out is rolled back, so its figures
             // describe a conversation that does not exist.
@@ -1012,10 +1021,28 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     /// unaware of the user interface and therefore reports on whatever thread
     /// happens to be carrying the response. Marshalling is consequently the
     /// job of this class: every callback is routed through <see cref="Dispatch"/>.
+    /// The text arrives in tiny portions and each change of it makes the whole
+    /// answer be laid out anew, so the portions are collected and displayed
+    /// together, once per <see cref="RefreshPeriod"/>.
     /// </remarks>
     private sealed class TranscriptObserver(AiHelperWindow window, ChatMessageVm response, string model)
         : IChatTurnObserver
     {
+        /// <summary>
+        /// Time between two updates of the displayed text.
+        /// </summary>
+        private static readonly TimeSpan RefreshPeriod = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// The "reasoning" and the answer that are not displayed yet.
+        /// </summary>
+        private readonly StringBuilder _pendingThinking = new(), _pendingContent = new();
+
+        /// <summary>
+        /// Displays the collected text; runs only while the text keeps arriving.
+        /// </summary>
+        private DispatcherTimer _timer;
+
         /// <summary>
         /// Executes the given <paramref name="action"/> on the thread of the
         /// user interface.
@@ -1053,35 +1080,83 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             window.AddToTranscript(response);
         }
 
+        /// <summary>
+        /// Adds the given text to the given collected one, which is displayed
+        /// at once if nothing has been displayed recently.
+        /// </summary>
+        private void Collect(StringBuilder pending, string text)
+        {
+            BeginStreaming();
+            pending.Append(text);
+
+            if (_timer is { IsEnabled: true }) return;
+
+            Flush();
+            _timer ??= new DispatcherTimer(RefreshPeriod, DispatcherPriority.Background, Timer_OnTick,
+                window.Dispatcher);
+            _timer.Start();
+        }
+
+        /// <summary>
+        /// Displays the text collected since the previous call or stops the timer if there is none.
+        /// </summary>
+        private void Timer_OnTick(object sender, EventArgs e)
+        {
+            if (_pendingThinking.Length == 0 && _pendingContent.Length == 0)
+                _timer.Stop();
+            else
+                Flush();
+        }
+
+        /// <summary>
+        /// Displays the collected text. Has to be called on the thread of the user
+        /// interface before anything else is done with the item being filled in.
+        /// </summary>
+        public void Flush()
+        {
+            if (_pendingThinking.Length > 0)
+            {
+                // Keep the reasoning unfolded while it is being produced.
+                response.IsReasoningExpanded = true;
+                response.AppendThinking(_pendingThinking.ToString());
+                _pendingThinking.Clear();
+            }
+
+            if (_pendingContent.Length > 0)
+            {
+                // The answer has started, so the reasoning is no longer the
+                // center of attention and can be folded away.
+                response.IsReasoningExpanded = false;
+                response.AppendContent(_pendingContent.ToString());
+                _pendingContent.Clear();
+            }
+
+            window.ScrollIfPinned();
+        }
+
         /// <inheritdoc/>
         public void OnThinking(string text) => Dispatch(() =>
         {
-            BeginStreaming();
+            // The answer collected before has to be displayed before the reasoning that follows it.
+            if (_pendingContent.Length > 0) Flush();
 
-            // Keep the reasoning unfolded while it is being produced.
-            response.IsReasoningExpanded = true;
-            response.AppendThinking(text);
-            window.ScrollIfPinned();
+            Collect(_pendingThinking, text);
         });
 
         /// <inheritdoc/>
-        public void OnContent(string text) => Dispatch(() =>
+        public void OnContent(string text) => Dispatch(() => Collect(_pendingContent, text));
+
+        /// <inheritdoc/>
+        public void OnThinkingBreak() => Dispatch(() =>
         {
-            BeginStreaming();
-
-            // The answer has started, so the reasoning is no longer the
-            // center of attention and can be folded away.
-            response.IsReasoningExpanded = false;
-            response.AppendContent(text);
-            window.ScrollIfPinned();
+            Flush();
+            response.BreakThinking();
         });
-
-        /// <inheritdoc/>
-        public void OnThinkingBreak() => Dispatch(response.BreakThinking);
 
         /// <inheritdoc/>
         public void OnToolCallStarted() => Dispatch(() =>
         {
+            Flush();
             window.Status = AiHelperStatus.Busy;
             window.StatusText = "Retrieving the market data requested by the model...";
         });

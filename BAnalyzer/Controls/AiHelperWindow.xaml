@@ -223,7 +223,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                                  Foreground="{DynamicResource ForegroundColor}"
                                                  HorizontalScrollBarVisibility="Auto"
                                                  VerticalScrollBarVisibility="Disabled"
-                                                 utils:MarkdownPresenter.Markdown="{Binding Content}"
+                                                 utils:MarkdownPresenter.Markdown="{Binding FormattedContent}"
                                                  Visibility="{Binding IsFormatted, Converter={StaticResource BoolToVisibility}}"/>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                                 Visibility="{Binding CanSave, Converter={StaticResource BoolToVisibility}}">
