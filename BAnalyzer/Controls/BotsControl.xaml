@@ -1,0 +1,134 @@
+<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="BAnalyzer.Controls.BotsControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             xmlns:utils="clr-namespace:BAnalyzer.Utils"
+             mc:Ignorable="d" d:DesignHeight="350" d:DesignWidth="900" Name="Ui">
+    <UserControl.Resources>
+        <Style x:Key="LabelStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextBlockStyle}">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="3"/>
+        </Style>
+        <Style x:Key="ActionButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonStyle}">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel>
+        <WrapPanel Orientation="Horizontal">
+            <TextBlock Text="Show" FontWeight="Bold" FontSize="13" Style="{StaticResource LabelStyle}"/>
+            <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Accounts}"
+                      SelectedItem="{Binding ElementName=Ui, Path=SelectedAccount}"
+                      Margin="3" Width="360" Style="{StaticResource ComboBoxStyle}"
+                      ToolTip="Whose simulated account is shown: yours, or that of a bot"/>
+            <Button Content="Start a bot…" Margin="15,3,3,3" Style="{StaticResource ActionButtonStyle}"
+                    Click="Start_OnClick" IsEnabled="{Binding ElementName=Ui, Path=CanRunBots}"
+                    ToolTip="{Binding ElementName=Ui, Path=StartToolTip}"/>
+            <ui:HelpButton Topic="{x:Static utils:BotsHelp.Bots}"/>
+        </WrapPanel>
+
+        <TextBlock Text="{Binding ElementName=Ui, Path=Notice}" Foreground="OrangeRed" TextWrapping="Wrap"
+                   Style="{StaticResource LabelStyle}"
+                   Visibility="{Binding ElementName=Ui, Path=HasNotice,
+                        Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+        <DataGrid MaxHeight="150" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
+                  ItemsSource="{Binding ElementName=Ui, Path=Bots}"
+                  SelectedItem="{Binding ElementName=Ui, Path=SelectedBot}" SelectionMode="Single"
+                  Visibility="{Binding ElementName=Ui, Path=HasBots,
+                       Converter={StaticResource BooleanToVisibilityConverter}}">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Bot" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name, Mode=OneWay}" FontWeight="Bold"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Name, Mode=OneWay}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Market" Binding="{Binding Market, Mode=OneWay}" Width="1.6*"/>
+                <DataGridTemplateColumn Header="State" Width="85">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding State, Mode=OneWay}" ToolTip="{Binding Problem, Mode=OneWay}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Value, USDT" Binding="{Binding Value, Mode=OneWay}" Width="90"/>
+                <DataGridTextColumn Header="Return" Binding="{Binding Return, Mode=OneWay}" Width="72"/>
+                <DataGridTextColumn Header="Holding" Binding="{Binding Holding, Mode=OneWay}" Width="72"/>
+                <DataGridTextColumn Header="Trades" Binding="{Binding Trades, Mode=OneWay}" Width="52"/>
+                <DataGridTemplateColumn Header="Last action" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding LastAction, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding LastAction, Mode=OneWay}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- The selected bot -->
+        <StackPanel Visibility="{Binding ElementName=Ui, Path=IsBotSelected,
+                         Converter={StaticResource BooleanToVisibilityConverter}}">
+            <WrapPanel Orientation="Horizontal">
+                <Button Content="Pause" Style="{StaticResource ActionButtonStyle}" Click="Pause_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanPause}"
+                        ToolTip="The bot does nothing until it is resumed; what it holds stays as it is"/>
+                <Button Content="Resume" Style="{StaticResource ActionButtonStyle}" Click="Resume_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanResume}"
+                        ToolTip="Let the bot go on, from the market as it is now"/>
+                <Button Content="Stop…" Style="{StaticResource ActionButtonStyle}" Click="Stop_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanStop}"
+                        ToolTip="End the bot for good; its account stays"/>
+                <Button Content="Delete…" Style="{StaticResource ActionButtonStyle}" Click="Delete_OnClick"
+                        ToolTip="Remove the bot with its account and its journal"/>
+            </WrapPanel>
+            <TextBlock Text="{Binding ElementName=Ui, Path=Description}" TextWrapping="Wrap"
+                       Style="{StaticResource LabelStyle}"/>
+            <TextBlock Text="{Binding ElementName=Ui, Path=BotStatusText}" TextWrapping="Wrap"
+                       Foreground="{Binding ElementName=Ui, Path=BotStatusBrush}"
+                       Style="{StaticResource LabelStyle}"/>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Journal" FontWeight="Bold" FontSize="13" Style="{StaticResource LabelStyle}"/>
+                <ui:HelpButton Topic="{x:Static utils:BotsHelp.Journal}"/>
+            </StackPanel>
+            <DataGrid Height="130" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
+                      ItemsSource="{Binding ElementName=Ui, Path=Journal}"
+                      EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Time" Binding="{Binding Time, Mode=OneWay}" Width="135"/>
+                    <DataGridTemplateColumn Header="Event" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Text, Mode=OneWay}" TextWrapping="Wrap"
+                                           Foreground="{Binding Brush, Mode=OneWay}"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

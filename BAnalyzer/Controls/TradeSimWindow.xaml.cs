@@ -30,11 +30,30 @@ public partial class TradeSimWindow
     /// <summary>
     /// Constructor.
     /// </summary>
-    public TradeSimWindow(IMultiExchange client, TradeSimSettings settings, TradeSimController controller)
+    public TradeSimWindow(IMultiExchange client, TradeSimSettings settings, TradeSimController controller,
+        BotController bots)
     {
         InitializeComponent();
         SimControl.Initialize(client, settings, controller);
+        BotsPanel.Initialize(controller, bots, client, settings);
+        BotsPanel.AccountSelected += (_, account) => SimControl.ShowAccount(account);
     }
+
+    /// <summary>
+    /// The height that is left to the account at least.
+    /// </summary>
+    private const double MinAccountHeight = 400;
+
+    /// <summary>
+    /// The height the bots can be shrunk to.
+    /// </summary>
+    private const double MinBotsHeight = 120;
+
+    /// <summary>
+    /// Leaves enough of the height of the window to the account below the bots.
+    /// </summary>
+    private void Content_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
+        BotsScroll.MaxHeight = Math.Max(MinBotsHeight, e.NewSize.Height - MinAccountHeight);
 
     /// <summary>
     /// "Minimize" button click event handler.
@@ -56,7 +75,11 @@ public partial class TradeSimWindow
     /// <summary>
     /// Handles "on-closed" event (e.g. caused by "Alt+F4" or by the closing of the main window).
     /// </summary>
-    private void TradeSimWindow_OnClosed(object sender, EventArgs e) => SimControl.Deactivate();
+    private void TradeSimWindow_OnClosed(object sender, EventArgs e)
+    {
+        SimControl.Deactivate();
+        BotsPanel.Release();
+    }
 
     /// <summary>
     /// Header left mouse button click event handler.
@@ -76,8 +99,14 @@ public partial class TradeSimWindow
     private void TradeSimWindow_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (IsVisible)
+        {
             SimControl.Activate();
+            BotsPanel.Activate();
+        }
         else
+        {
             SimControl.Deactivate();
+            BotsPanel.Deactivate();
+        }
     }
 }

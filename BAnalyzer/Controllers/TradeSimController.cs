@@ -15,14 +15,15 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.TradeSim;
 
 namespace BAnalyzer.Controllers;
 
 /// <summary>
-/// Owns the trade simulation and keeps it persisted.
+/// Owns the trade simulation of the user and keeps it persisted.
 /// </summary>
-public class TradeSimController
+public class TradeSimController : ISimulatedAccount
 {
     private const string FilePath = "trade-sim.xml";
 
@@ -34,6 +35,9 @@ public class TradeSimController
     /// The simulation.
     /// </summary>
     public TradeSimulator Simulator { get; }
+
+    /// <inheritdoc/>
+    public RunningBot Bot => null;
 
     /// <summary>
     /// Message of the last failed save or "null" if the last save succeeded.

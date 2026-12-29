@@ -191,6 +191,8 @@ public static class BacktestHelp
             "Edit: change the parameters of a bot.\n" +
             "Copy: add a second bot of the same kind with the same parameters, to change one of them and see the " +
             "two side by side, e.g. SMA(20) next to SMA(50).\n" +
+            "▶: start a bot with these parameters in the Trade Simulator, where it trades from now on with " +
+            "pretend money.\n" +
             "X: remove the bot. \"Buy and hold\" stays: it is what the others are compared with.\n" +
             "Defaults: back to the five bots the list starts with, after a question.\n" +
             $"Up to {BotCatalog.MaxBots} bots can be tested at once. The list is remembered."),

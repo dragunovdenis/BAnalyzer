@@ -1,0 +1,118 @@
+//Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+//Permission is hereby granted, free of charge, to any person obtaining a copy
+//of this software and associated documentation files(the "Software"), to deal
+//in the Software without restriction, including without limitation the rights
+//to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+//copies of the Software, and to permit persons to whom the Software is furnished
+//to do so, subject to the following conditions :
+
+//The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+//THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+//INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+//PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+//HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+//OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+//SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+using BAnalyzerCore.Bots;
+using BAnalyzerCore.TradeSim;
+
+namespace BAnalyzer.Controllers;
+
+/// <summary>
+/// A simulated account the Trade Simulator can show: that of the user or that of a bot.
+/// </summary>
+public interface ISimulatedAccount
+{
+    /// <summary>
+    /// The account.
+    /// </summary>
+    TradeSimulator Simulator { get; }
+
+    /// <summary>
+    /// The bot that trades in the account, or "null" if it is the account of the user.
+    /// </summary>
+    RunningBot Bot { get; }
+
+    /// <summary>
+    /// Message of the last failed save or "null" if the last save succeeded.
+    /// </summary>
+    string LastSaveError { get; }
+
+    /// <summary>
+    /// Raised after the account has changed and the change has been (attempted to be) saved.
+    /// </summary>
+    event EventHandler Updated;
+
+    /// <summary>
+    /// Returns the warning produced when the account was loaded (if any), only once.
+    /// </summary>
+    string TakeLoadWarning();
+
+    /// <summary>
+    /// Saves the account if the last attempt to do so failed.
+    /// </summary>
+    void Flush();
+}
+
+/// <summary>
+/// The account of a bot. Only the bot trades in it, and the <see cref="BotRunner"/> saves it.
+/// </summary>
+public sealed class BotAccount : ISimulatedAccount, IDisposable
+{
+    /// <summary>
+    /// The number of trades <see cref="Updated"/> was last raised for.
+    /// </summary>
+    private int _tradeCount;
+
+    /// <summary>
+    /// The outcome of the last save <see cref="Updated"/> was last raised for.
+    /// </summary>
+    private string _saveError;
+
+    /// <summary>
+    /// Constructor.
+    /// </summary>
+    public BotAccount(RunningBot bot)
+    {
+        Bot = bot ?? throw new ArgumentNullException(nameof(bot));
+        (_tradeCount, _saveError) = (Simulator.Trades.Count, LastSaveError);
+        bot.Changed += Bot_Changed;
+    }
+
+    /// <inheritdoc/>
+    public RunningBot Bot { get; }
+
+    /// <inheritdoc/>
+    public TradeSimulator Simulator => Bot.Simulator;
+
+    /// <inheritdoc/>
+    public string LastSaveError => Bot.SaveError;
+
+    /// <inheritdoc/>
+    public event EventHandler Updated;
+
+    /// <inheritdoc/>
+    public string TakeLoadWarning() => null;
+
+    /// <inheritdoc/>
+    public void Flush() {}
+
+    /// <summary>
+    /// Stops following the bot.
+    /// </summary>
+    public void Dispose() => Bot.Changed -= Bot_Changed;
+
+    /// <summary>
+    /// Handles changes of the bot, which are mostly changes of the price.
+    /// </summary>
+    private void Bot_Changed(object sender, EventArgs e)
+    {
+        if (_tradeCount == Simulator.Trades.Count && _saveError == LastSaveError)
+            return;
+
+        (_tradeCount, _saveError) = (Simulator.Trades.Count, LastSaveError);
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+}

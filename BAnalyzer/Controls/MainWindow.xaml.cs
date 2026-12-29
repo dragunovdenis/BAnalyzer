@@ -97,6 +97,7 @@ public partial class MainWindow
         _exchangeControls = SetUpExchangeControls();
         
         ApplyTheme();
+        BotController.Instance.Start(BinanceClientController.Client);
 
         Closing += MainWindow_Closing;
     }
@@ -186,6 +187,7 @@ public partial class MainWindow
         _aiHelperWindow?.Close();
 
         _tradeSimWindow?.Close();
+        BotController.Instance.Shutdown();
     }
 
     /// <summary>
@@ -250,7 +252,7 @@ public partial class MainWindow
         if (_tradeSimWindow == null)
         {
             _tradeSimWindow = new TradeSimWindow(BinanceClientController.Client, Settings.TradeSim,
-                TradeSimController.Instance)
+                TradeSimController.Instance, BotController.Instance)
             {
                 Owner = Application.Current.MainWindow
             };

@@ -39,6 +39,8 @@ namespace BAnalyzer.Controls;
 /// <remarks>
 /// Usage: <see cref="Initialize"/> once, then <see cref="Activate"/> while the control is shown
 /// and <see cref="Deactivate"/> while it is not (an inactive control does not poll the exchanges).
+/// <see cref="ShowAccount"/> switches between the account of the user and those of the bots; in the account
+/// of a bot only the bot trades, so the inputs are hidden there.
 /// </remarks>
 public partial class TradeSimControl : INotifyPropertyChanged
 {
@@ -231,7 +233,10 @@ public partial class TradeSimControl : INotifyPropertyChanged
 
     private TradeSimSettings _settings;
 
-    private TradeSimController _controller;
+    /// <summary>
+    /// The account that is shown.
+    /// </summary>
+    private ISimulatedAccount _controller;
 
     private bool _isActive;
 
@@ -336,7 +341,10 @@ public partial class TradeSimControl : INotifyPropertyChanged
             if (!SetField(ref _selectedExchange, value))
                 return;
 
-            _settings.Exchange = value;
+            // The market of a bot is not a choice of the user.
+            if (IsOwnAccount)
+                _settings.Exchange = value;
+
             OnMarketChanged();
             // The holdings are priced on the selected exchange first.
             RequestValuation();
@@ -358,7 +366,8 @@ public partial class TradeSimControl : INotifyPropertyChanged
             if (value == null || !SetField(ref _selectedSymbol, value))
                 return;
 
-            _settings.Symbol = value;
+            if (IsOwnAccount)
+                _settings.Symbol = value;
 
             // An amount of the old coin means nothing for the new one.
             if (_primary == AmountUnit.Coin)
@@ -634,6 +643,16 @@ public partial class TradeSimControl : INotifyPropertyChanged
     private TradeSimulator Sim => _controller.Simulator;
 
     /// <summary>
+    /// "True" if the account of the user is shown, "false" if it is that of a bot.
+    /// </summary>
+    public bool IsOwnAccount => _controller?.Bot == null;
+
+    /// <summary>
+    /// The label of the row of the performance that is about the trades of the account.
+    /// </summary>
+    public string TradingLabel => IsOwnAccount ? "Your trading" : "The bot";
+
+    /// <summary>
     /// Text box of the primary amount.
     /// </summary>
     private TextBox PrimaryBox => _primary == AmountUnit.Coin ? CoinBox : QuoteBox;
@@ -651,7 +670,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
     /// <summary>
     /// Binds the control to the given simulation; must be called once, before the control is activated.
     /// </summary>
-    public void Initialize(IMultiExchange client, TradeSimSettings settings, TradeSimController controller)
+    public void Initialize(IMultiExchange client, TradeSimSettings settings, ISimulatedAccount controller)
     {
         if (_controller != null)
             throw new InvalidOperationException("The control is already initialized.");
@@ -664,15 +683,66 @@ public partial class TradeSimControl : INotifyPropertyChanged
         Exchanges = client.Exchanges;
         Symbols = client.Symbols;
 
-        SelectedExchange = Exchanges.Contains(settings.Exchange) ? settings.Exchange : Exchanges.FirstOrDefault();
-        SelectedSymbol = Symbols.Contains(settings.Symbol) ? settings.Symbol :
-            Symbols.Contains(TradeSimSettings.DefaultSymbol) ? TradeSimSettings.DefaultSymbol : Symbols.FirstOrDefault();
+        SelectMarket();
+        FeeBox.Text = FormatFeePercent(Sim.FeeRate);
+    }
+
+    /// <summary>
+    /// Selects the market of the bot whose account is shown, or the one the user has selected last.
+    /// </summary>
+    private void SelectMarket()
+    {
+        if (_controller.Bot is { } bot)
+        {
+            SelectedExchange = Enum.TryParse<ExchangeId>(bot.Exchange, out var exchange)
+                ? exchange : Exchanges.FirstOrDefault();
+            SelectedSymbol = bot.Symbol;
+            return;
+        }
+
+        SelectedExchange = Exchanges.Contains(_settings.Exchange) ? _settings.Exchange : Exchanges.FirstOrDefault();
+        SelectedSymbol = Symbols.Contains(_settings.Symbol) ? _settings.Symbol :
+            Symbols.Contains(TradeSimSettings.DefaultSymbol) ? TradeSimSettings.DefaultSymbol :
+            Symbols.FirstOrDefault();
 
         // The setters do nothing if the values have not changed.
-        settings.Exchange = SelectedExchange;
-        settings.Symbol = SelectedSymbol;
+        _settings.Exchange = SelectedExchange;
+        _settings.Symbol = SelectedSymbol;
+    }
 
+    /// <summary>
+    /// Shows another account.
+    /// </summary>
+    public void ShowAccount(ISimulatedAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        if (_controller == null)
+            throw new InvalidOperationException("The control is not initialized yet.");
+
+        if (_controller == account)
+            return;
+
+        var wasActive = _isActive;
+        Deactivate();
+
+        // Nothing of the account that was shown before may be taken for something of this one.
+        _controller = account;
+        _coinPrices.Clear();
+        (_priceHistory, _priceHistoryNeeds) = (PriceHistory.Empty, null);
+        Performance = new PerformanceView { Message = "…" };
+        CashBox.Text = string.Empty;
+        SetStatus(null, null);
+        SetAccountStatus(null, null);
+        OnPropertyChanged(nameof(IsOwnAccount));
+        OnPropertyChanged(nameof(TradingLabel));
+
+        SelectMarket();
+        ClearAmounts();
         FeeBox.Text = FormatFeePercent(Sim.FeeRate);
+
+        if (wasActive)
+            Activate();
     }
 
     /// <summary>
@@ -1013,12 +1083,14 @@ public partial class TradeSimControl : INotifyPropertyChanged
     {
         var order = CreateOrder(side);
 
-        if (_busy || order == null || _priceState != PriceState.Valid || IsPriceStale)
+        if (_busy || !IsOwnAccount || order == null || _priceState != PriceState.Valid || IsPriceStale)
             return;
 
         var exchange = SelectedExchange;
         var symbol = SelectedSymbol;
         var referencePrice = _price;
+        // Another account may be shown by the time the price arrives.
+        var account = _controller;
 
         SetBusy(true);
         SetStatus("Executing…", null);
@@ -1026,6 +1098,13 @@ public partial class TradeSimControl : INotifyPropertyChanged
         try
         {
             var data = await FetchExecutionPriceAsync(exchange, symbol);
+
+            if (account != _controller)
+            {
+                SetAccountStatus($"✖ Your order for {symbol} was dropped: another account was selected before " +
+                                 "its price arrived.", Brushes.Red);
+                return;
+            }
 
             if (data == null || !TradeSimulator.TryToDecimalPrice(data.Price, out var executionPrice))
             {
@@ -1211,11 +1290,16 @@ public partial class TradeSimControl : INotifyPropertyChanged
         if (!_isActive)
             return;
 
+        var account = _controller;
         var selected = SelectedExchange;
         var exchanges = _client.Exchanges.OrderBy(x => x != selected).ToArray();
         var assets = Sim.Balances.Keys.Where(x => x != QuoteAsset).ToArray();
 
         var prices = await Task.WhenAll(assets.Select(x => PriceAssetAsync(x + QuoteAsset, exchanges)));
+
+        // The prices of the account shown before are of no use (another update is requested already).
+        if (account != _controller)
+            return;
 
         // A failed request keeps the last known price; the prices of the coins not held anymore are dropped.
         foreach (var asset in _coinPrices.Keys.Except(assets).ToArray())
@@ -1249,7 +1333,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
     /// </summary>
     private void HoldingsGrid_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_rebuildingHoldings || e.AddedItems.Count == 0 || e.AddedItems[0] is not HoldingRow row)
+        if (_rebuildingHoldings || !IsOwnAccount || e.AddedItems.Count == 0 || e.AddedItems[0] is not HoldingRow row)
             return;
 
         var symbol = row.Coin + QuoteAsset;
@@ -1310,6 +1394,9 @@ public partial class TradeSimControl : INotifyPropertyChanged
     /// </summary>
     private void ApplyFee()
     {
+        if (!IsOwnAccount)
+            return;
+
         var percent = NumericTextBoxBehavior.Parse(FeeBox.Text);
         var previous = Sim.FeeRate;
 
@@ -1373,6 +1460,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
         if (!_isActive)
             return;
 
+        var account = _controller;
         var needs = PerformanceCalculator.GetPriceNeeds(Sim);
         var history = PriceHistory.Empty;
 
@@ -1384,6 +1472,10 @@ public partial class TradeSimControl : INotifyPropertyChanged
 
             history = await Task.Run(() => PriceHistoryLoader.LoadAsync(clients, needs, DateTime.UtcNow, previous));
         }
+
+        // The prices for the account shown before are of no use (another update is requested already).
+        if (account != _controller)
+            return;
 
         _priceHistory = history;
         _priceHistoryNeeds = needs;

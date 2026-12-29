@@ -2,7 +2,8 @@
 
 [← Back to the overview](../../README.md)
 
-**Tools → Trade Simulator** lets you practise spot trading of USDT coins at live Binance or Bybit prices. No real money is involved.
+**Tools → Trade Simulator** lets you practise spot trading of USDT coins at live Binance or Bybit prices, and lets
+[bots](#bots) trade by a rule of your choice. No real money is involved.
 
 ![Trade Simulator](../../Image/BAnalyzer_trade_simulator.png)
 
@@ -54,8 +55,70 @@ Good to know:
 A simulation that was started with an earlier version of BAnalyzer has no record of when the money was deposited. Its measurement
 starts when this version opens it for the first time, with the balances it has at that moment. Earlier trades stay in the history.
 
+## Bots
+
+A bot trades by a rule, on its own and with pretend money, while BAnalyzer is running. It is the same kind of bot as in the
+[Backtester](backtester.md), so you can tune a rule on the past there and see here how it does from now on. Every bot has an account
+of its own, apart from yours and from those of the other bots.
+
+### Start a bot
+
+Press **Start a bot…** in the Trade Simulator, or **▶** next to a bot in the Backtester. Choose the exchange, the coin, the candle
+size, the kind of bot and its **Parameters…**, the capital and the fee. The **?** buttons explain each of them.
+
+* A bot that decides on candles (SMA, MACD, RSI, a network, …) makes its first decision when the current candle closes, and then one
+  decision per candle, a few seconds after it has closed.
+* A bot on the price itself (Grid, Buy and hold, Custom on the price) looks at the price every few seconds and trades when the
+  price reaches one of its levels. Levels in percent refer to the price of its first look.
+
+Up to 10 bots can run at the same time.
+
+### Follow it
+
+The list shows the state of every bot, the value of its account, its **Return**, what **Holding** the coin since the start would have
+made, and its last action. ⚠ means that something keeps the bot from deciding at the moment, for example an exchange that does not
+answer; hover over it to see what. The bot goes on by itself when that is over.
+
+Select a bot in the list, or under **Show**, to see its account below: the coins, the performance and the trades, as for your own
+account, but without the buttons to trade, since only the bot trades there. The holding figure in the performance section can differ a
+little from the one in the list: it is calculated from the price history by the minute.
+
+The **Journal** says what the bot has done and why: every trade with the value that caused it, the pauses, the orders its account
+has refused, and the stretches of time it was not following the market.
+
+* **Pause** and **Resume** interrupt a bot. What it holds stays as it is.
+* **Stop…** ends a bot for good. You can let it sell what it holds, so that its result is final, or keep the coins.
+* **Delete…** removes a bot with its account and its journal.
+
+The parameters of a bot do not change while it exists. To change one, stop the bot and start another.
+
+### When BAnalyzer is closed
+
+The bots stand still. When BAnalyzer runs again, each bot looks at the market as it is then and brings its steps to what its rule
+asks for at that moment, at the price of that moment. The trades it would have made in between are not made up afterwards, because
+nobody could trade at those prices any more. The journal records how long the bot was not following the market. The same happens
+after a pause, a sleep of the computer or a lost connection.
+
+### Why it is not the backtest
+
+The rule is the same, the surroundings are not:
+
+| | Backtest | Trade Simulator |
+|---|---|---|
+| A bot on candles trades at | the closing price | the price a few seconds after the close |
+| A grid trades at | its level | the price at the moment the level was seen to be reached |
+| Changes of a grid within a candle | one per step | as many as the price makes |
+| Interruptions | none | whenever BAnalyzer is not running |
+| A coin with too few candles for the bot | decides with what there is and says so | waits until there are enough |
+| A bot started soon after a break in trading of days | uses the price before the break | waits until there are enough candles |
+| A network whose second coin is not traded any more | holds USDT | waits, keeping what it holds, and says so |
+
 ## Saving
 
-The account is saved after every change to `trade-sim.xml` next to the program, so you can continue where you left off. A file
+Your account is saved after every change to `trade-sim.xml` next to the program, so you can continue where you left off. A file
 written by this version cannot be read by an older one, which sets it aside and starts a new simulation. The file of the older
 version is kept as `trade-sim.v1.xml`.
+
+Each bot is saved whenever it has decided on a candle or traded, and otherwise every few minutes, to a file of its own in the `bots`
+folder next to the program. A file that cannot be read is reported in the Trade Simulator and left alone. If BAnalyzer is started
+twice from the same folder, only the first one runs the bots.

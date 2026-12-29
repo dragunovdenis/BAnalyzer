@@ -22,6 +22,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
+using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Backtest;
@@ -110,11 +111,6 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// The folder the downloaded histories are kept in, next to the settings of the application.
     /// </summary>
     private static readonly string HistoryFolder = Path.Combine("BacktestData", "Cache");
-
-    /// <summary>
-    /// The folder RnnPredictor keeps its networks in.
-    /// </summary>
-    private static readonly string ModelsFolder = Path.Combine(AppContext.BaseDirectory, "RnnPredictorData", "Models");
 
     /// <summary>
     /// The storage of the downloaded histories. There is one for the whole application, so that
@@ -496,43 +492,6 @@ public partial class BacktestControl : INotifyPropertyChanged
         : null;
 
     /// <summary>
-    /// Returns the networks of RnnPredictor that predict the selected market, the newest first.
-    /// </summary>
-    private IReadOnlyList<PredictorModelEntry> FindNetworks()
-    {
-        try
-        {
-            return SelectedGranularity.IsValid && !string.IsNullOrEmpty(SelectedSymbol)
-                ? BacktestRunner.FindModels(ModelsFolder, SelectedExchange.ToString(), SelectedSymbol,
-                    SelectedGranularity)
-                : [];
-        }
-        catch (Exception)
-        {
-            // A folder that can't be read is a folder without networks.
-            return [];
-        }
-    }
-
-    /// <summary>
-    /// Returns the first day (UTC) that lies entirely in what the given network has not been trained on.
-    /// </summary>
-    private static DateTime GetFirstUnseenDay(PredictorModelInfo model)
-    {
-        var unseen = BacktestRunner.GetFirstUnseenTime(model);
-        return unseen == unseen.Date ? unseen : unseen.Date.AddDays(1);
-    }
-
-    /// <summary>
-    /// Describes the given network in the list of the editor. It begins with what the name of a bot
-    /// that follows the network shows of it, so that the two can be matched.
-    /// </summary>
-    private static string DescribeNetwork(PredictorModelEntry network) =>
-        $"{NetworkPreset.GetTag(network.FilePath)} · depth {network.Info.Depth}" +
-        (network.Info.HasAuxiliary ? $" · with {network.Info.AuxiliarySymbol}" : string.Empty) +
-        $" · unseen from {FormatDate(GetFirstUnseenDay(network.Info))}";
-
-    /// <summary>
     /// Finds the first day all the networks of the list (those of the selected market) can be tested from.
     /// </summary>
     private void RefreshUnseenDay()
@@ -548,8 +507,9 @@ public partial class BacktestControl : INotifyPropertyChanged
 
             if (used.Count > 0)
             {
-                var days = FindNetworks().Where(x => used.Contains(Path.GetFileName(x.FilePath)))
-                    .Select(x => GetFirstUnseenDay(x.Info)).ToArray();
+                var days = BotNetworks.Find(SelectedExchange, SelectedSymbol, SelectedGranularity)
+                    .Where(x => used.Contains(Path.GetFileName(x.FilePath)))
+                    .Select(x => BotNetworks.GetFirstUnseenDay(x.Info)).ToArray();
                 day = days.Length > 0 ? days.Max() : null;
             }
         }
@@ -563,21 +523,8 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// Opens the parameters of a bot with the given definition; returns the edited definition,
     /// or "null" if the user has given up.
     /// </summary>
-    private BotDefinition Edit(BotDefinition definition)
-    {
-        var preset = BotCatalog.Find(definition);
-
-        if (preset == null)
-            return null;
-
-        var networks = preset.Parameters.Any(x => x.Kind == BotParameterKind.Network)
-            ? FindNetworks().Select(x => new BotEditorWindow.NetworkChoice(Path.GetFileName(x.FilePath),
-                DescribeNetwork(x))).ToArray()
-            : [];
-
-        var editor = new BotEditorWindow(preset, definition, networks) { Owner = Window.GetWindow(this) };
-        return editor.ShowDialog() == true ? editor.Definition : null;
-    }
+    private BotDefinition Edit(BotDefinition definition) => BotNetworks.Edit(Window.GetWindow(this), definition,
+        SelectedExchange, SelectedSymbol, SelectedGranularity);
 
     /// <summary>
     /// Returns the bot of the list the given button belongs to.
@@ -637,6 +584,23 @@ public partial class BacktestControl : INotifyPropertyChanged
         var entries = GetEntries();
         entries.Insert(Bots.IndexOf(row) + 1, new BotEntry(copy, NoColor));
         SetBots(entries);
+    }
+
+    /// <summary>
+    /// "▶" click handler: starts a bot with the parameters of the one of the list in the Trade Simulator.
+    /// </summary>
+    private void StartBot_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetRow(sender) is not { } row)
+            return;
+
+        var fee = NumericTextBoxBehavior.Parse(FeeBox.Text) ?? _settings.FeePercent;
+        var window = new StartBotWindow(BotController.Instance, _client, row.Definition, SelectedExchange,
+            SelectedSymbol, SelectedGranularity, fee) { Owner = Window.GetWindow(this) };
+
+        if (window.ShowDialog() == true)
+            SetStatus($"✔ {window.Bot.Name} is running on {window.Bot.Symbol} with an account of its own: " +
+                      "see Tools → Trade Simulator.", Brushes.Green);
     }
 
     /// <summary>
@@ -766,7 +730,7 @@ public partial class BacktestControl : INotifyPropertyChanged
 
         request = new BacktestRequest(SelectedExchange.ToString(), SelectedSymbol, SelectedGranularity, from, to,
             new BacktestOptions(FeeRate: (double)(fee / 100), CheckShare: (double)(check / 100)),
-            GetDefinitions().Select(x => x.Clone()).ToArray(), ModelsFolder);
+            GetDefinitions().Select(x => x.Clone()).ToArray(), BotNetworks.Folder);
         error = null;
         return true;
     }

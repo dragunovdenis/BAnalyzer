@@ -72,6 +72,9 @@ Practise spot trading with pretend money at live prices. Deposit any amount of U
 follow your balance and trade history. The window shows your return and Sharpe ratio next to what simply holding the same coins
 would have made. Everything is saved, so you can continue later.
 
+Or let bots trade: start a rule you have tried in the Backtester, such as a moving average, a grid or your own network, with pretend
+money in an account of its own, and see how it does from now on.
+
 ![Trade Simulator](Image/BAnalyzer_trade_simulator.png)
 
 [More about the Trade Simulator](docs/guide/trade-simulator.md)

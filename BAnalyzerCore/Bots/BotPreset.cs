@@ -104,6 +104,11 @@ public abstract class PreparedBot : IDisposable
     public virtual int WarmUp => 0;
 
     /// <summary>
+    /// "True" if the bot has orders waiting at levels of the price (see <see cref="IBotIndicator.TradesAtLevel"/>).
+    /// </summary>
+    public virtual bool TradesAtLevel => false;
+
+    /// <summary>
     /// The symbol of a second coin whose candles the bot needs, or "null" if it needs none.
     /// </summary>
     public virtual string AuxiliarySymbol => null;
@@ -143,6 +148,9 @@ public sealed class PreparedLadder(LadderSetup setup) : PreparedBot
 {
     /// <inheritdoc/>
     public override int WarmUp => setup.WarmUp;
+
+    /// <inheritdoc/>
+    public override bool TradesAtLevel => setup.Indicator.TradesAtLevel;
 
     /// <inheritdoc/>
     public override LadderSetup CreateSetup(IReadOnlyList<KLine> candles,

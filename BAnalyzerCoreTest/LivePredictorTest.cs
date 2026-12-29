@@ -24,13 +24,6 @@ namespace BAnalyzerCoreTest;
 [TestClass]
 public class LivePredictorTest
 {
-    private sealed class ManualTimeProvider(DateTime utcNow) : TimeProvider
-    {
-        public DateTime UtcNow { get; set; } = utcNow;
-
-        public override DateTimeOffset GetUtcNow() => new(UtcNow, TimeSpan.Zero);
-    }
-
     /// <summary>
     /// Candle source backed by <see cref="FakeKLineExchange"/> (whose closed candles always go up by one).
     /// </summary>

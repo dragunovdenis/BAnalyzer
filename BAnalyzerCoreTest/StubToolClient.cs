@@ -77,7 +77,14 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
     public Task<IList<string>> GetSymbolsAsync() => throw new NotSupportedException();
     public IList<string> GetSymbols() => throw new NotSupportedException();
     public IPriceData GetCachedPrice(string symbol, int acceptableStalenessMs) => throw new NotSupportedException();
-    public Task<IPriceData> GetPriceAsync(string symbol, int acceptableStalenessMs) => throw new NotSupportedException();
+    public Task<IPriceData> GetPriceAsync(string symbol, int acceptableStalenessMs) =>
+        PriceHandler?.Invoke(symbol) ?? throw new NotSupportedException();
+
+    /// <summary>
+    /// Handler of <see cref="GetPriceAsync"/> calls (the calls fail if the handler is not set).
+    /// </summary>
+    public Func<string, Task<IPriceData>> PriceHandler { get; init; }
+
     public Task SaveCacheAsync(string folderPath, GeneralProgressReportingDelegate p) => throw new NotSupportedException();
     public Task LoadCacheAsync(string folderPath, GeneralProgressReportingDelegate p) => throw new NotSupportedException();
     public Task ReadOutData(string symbol, Cache storage, CachingProgressReport c) => throw new NotSupportedException();

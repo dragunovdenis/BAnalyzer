@@ -82,16 +82,20 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <StackPanel Grid.Row="0" Orientation="Horizontal">
             <ComboBox Name="ExchangeBox" ItemsSource="{Binding ElementName=Ui, Path=Exchanges}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedExchange}"
+                      IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"
                       Margin="3" Width="100" Style="{StaticResource ComboBoxStyle}"/>
             <ComboBox Name="SymbolBox" ItemsSource="{Binding ElementName=Ui, Path=Symbols}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedSymbol}"
+                      IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"
                       Margin="3" Width="120" Style="{StaticResource ComboBoxStyle}"
                       IsEditable="True" IsTextSearchEnabled="True"/>
             <TextBlock Text="{Binding ElementName=Ui, Path=PriceText}" FontWeight="Bold" FontSize="13"
                        Margin="20,3,3,3" Style="{StaticResource LabelStyle}"/>
         </StackPanel>
 
-        <Grid Grid.Row="1" Margin="0,5,0,0">
+        <Grid Grid.Row="1" Margin="0,5,0,0"
+              Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                        Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="200"/>
@@ -119,9 +123,13 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         </Grid>
 
         <TextBlock Grid.Row="2" Text="{Binding ElementName=Ui, Path=FeePreview}" TextWrapping="Wrap"
-                   Style="{StaticResource LabelStyle}"/>
+                   Style="{StaticResource LabelStyle}"
+                   Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                        Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5">
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5"
+                    Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                        Converter={StaticResource BooleanToVisibilityConverter}}">
             <Button Content="Buy" Width="110" Height="28" Margin="10,3" Style="{StaticResource ActionButtonStyle}"
                     IsEnabled="{Binding ElementName=Ui, Path=CanBuy}"
                     ToolTip="{Binding ElementName=Ui, Path=BuyToolTip}" Click="Buy_OnClick"/>
@@ -132,7 +140,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
         <TextBlock Grid.Row="4" Text="{Binding ElementName=Ui, Path=StatusText}"
                    Foreground="{Binding ElementName=Ui, Path=StatusBrush}" TextWrapping="Wrap"
-                   Style="{StaticResource LabelStyle}"/>
+                   Style="{StaticResource LabelStyle}"
+                   Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                        Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
         <TextBlock Grid.Row="5" Text="{Binding ElementName=Ui, Path=SaveWarning}" Foreground="OrangeRed"
                    TextWrapping="Wrap" Style="{StaticResource LabelStyle}"
@@ -146,10 +156,14 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <TextBlock Text="USDT" FontWeight="Bold" Width="45" Style="{StaticResource LabelStyle}"/>
             <TextBlock Text="{Binding ElementName=Ui, Path=UsdtBalanceText}" MinWidth="150"
                        Style="{StaticResource LabelStyle}"/>
-            <TextBox Name="CashBox" Width="130" Style="{StaticResource AmountBoxStyle}"
-                     ToolTip="Amount of USDT to deposit or withdraw"/>
-            <Button Content="Deposit" Style="{StaticResource ActionButtonStyle}" Click="Deposit_OnClick"/>
-            <Button Content="Withdraw" Style="{StaticResource ActionButtonStyle}" Click="Withdraw_OnClick"/>
+            <StackPanel Orientation="Horizontal"
+                        Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                        Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBox Name="CashBox" Width="130" Style="{StaticResource AmountBoxStyle}"
+                         ToolTip="Amount of USDT to deposit or withdraw"/>
+                <Button Content="Deposit" Style="{StaticResource ActionButtonStyle}" Click="Deposit_OnClick"/>
+                <Button Content="Withdraw" Style="{StaticResource ActionButtonStyle}" Click="Withdraw_OnClick"/>
+            </StackPanel>
         </StackPanel>
 
         <DataGrid Name="HoldingsGrid" Grid.Row="8" MaxHeight="170" Margin="3" IsReadOnly="True"
@@ -168,9 +182,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <TextBlock DockPanel.Dock="Left" Text="{Binding ElementName=Ui, Path=TotalText}" FontWeight="Bold"
                        Style="{StaticResource LabelStyle}"/>
             <Button DockPanel.Dock="Right" Content="Reset…" Style="{StaticResource ActionButtonStyle}"
-                    Click="Reset_OnClick" ToolTip="Delete all the balances and the trade history"/>
+                    Click="Reset_OnClick" ToolTip="Delete all the balances and the trade history"
+                    Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                        Converter={StaticResource BooleanToVisibilityConverter}}"/>
             <TextBlock DockPanel.Dock="Right" Text="%" Margin="0,3,15,3" Style="{StaticResource LabelStyle}"/>
             <TextBox DockPanel.Dock="Right" Name="FeeBox" Width="60" Style="{StaticResource AmountBoxStyle}"
+                     IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"
                      KeyDown="FeeBox_OnKeyDown" LostKeyboardFocus="FeeBox_OnLostKeyboardFocus"
                      ToolTip="Fee charged on every future trade (0 – 10 %); press Enter to apply"/>
             <TextBlock DockPanel.Dock="Right" Text="Fee" Style="{StaticResource LabelStyle}"/>
@@ -219,7 +236,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <TextBlock Grid.Row="0" Grid.Column="4" Text="Daily deviation" Style="{StaticResource LabelStyle}"
                            ToolTip="{Binding ElementName=Ui, Path=DailyHint}"/>
 
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="Your trading" FontWeight="Bold"
+                <TextBlock Grid.Row="1" Grid.Column="0" FontWeight="Bold"
+                           Text="{Binding ElementName=Ui, Path=TradingLabel}"
                            Style="{StaticResource LabelStyle}"/>
                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ElementName=Ui, Path=Performance.TradingReturn}"
                            FontWeight="Bold" Style="{StaticResource LabelStyle}"/>

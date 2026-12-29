@@ -44,6 +44,8 @@ These kinds can be added:
 * **Edit:** change the parameters of a bot, for example the period of an average.
 * **Copy:** add a second bot of the same kind, to change one parameter and see the two side by side, such as SMA(20) next to
   SMA(50).
+* **▶:** start a bot with these parameters in the [Trade Simulator](trade-simulator.md#bots), where it trades from now on with
+  pretend money.
 * **X:** remove a bot.
 * **Defaults:** go back to the five bots above, after a question.
 

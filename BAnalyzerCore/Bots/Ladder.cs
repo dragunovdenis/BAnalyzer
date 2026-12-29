@@ -204,6 +204,46 @@ public sealed class LadderBot
     }
 
     /// <summary>
+    /// Constructor: a bot that has started before and goes on from where it was.
+    /// </summary>
+    /// <param name="setup">What the bot is.</param>
+    /// <param name="startPrice">The price the bot has started at.</param>
+    /// <param name="inCoin">For each step, whether its slot is in the coin.</param>
+    public LadderBot(LadderSetup setup, double startPrice, IReadOnlyList<bool> inCoin) : this(setup)
+    {
+        ArgumentNullException.ThrowIfNull(inCoin);
+
+        if (inCoin.Count != _inCoin.Length)
+            throw new ArgumentException($"The bot has {_inCoin.Length} steps, not {inCoin.Count}.", nameof(inCoin));
+
+        Begin(startPrice);
+
+        for (var i = 0; i < _inCoin.Length; i++)
+            _inCoin[i] = inCoin[i];
+    }
+
+    /// <summary>
+    /// Marks the bot as started at the given price, which places the levels that are relative to it.
+    /// </summary>
+    private void Begin(double price)
+    {
+        if (!(double.IsFinite(price) && price > 0))
+            throw new ArgumentOutOfRangeException(nameof(price), price, "The price must be positive.");
+
+        IsStarted = true;
+        StartPrice = price;
+
+        if (!_setup.RelativeToStartPrice)
+            return;
+
+        for (var i = 0; i < _inCoin.Length; i++)
+        {
+            _buyLevels[i] = price * _setup.Steps[i].BuyLevel;
+            _sellLevels[i] = price * _setup.Steps[i].SellLevel;
+        }
+    }
+
+    /// <summary>
     /// The number of steps.
     /// </summary>
     public int StepCount => _inCoin.Length;
@@ -260,20 +300,10 @@ public sealed class LadderBot
         if (IsStarted)
             throw new InvalidOperationException("The bot has already started.");
 
-        if (!(double.IsFinite(price) && price > 0))
-            throw new ArgumentOutOfRangeException(nameof(price), price, "The price must be positive.");
-
-        IsStarted = true;
-        StartPrice = price;
+        Begin(price);
 
         for (var i = 0; i < _inCoin.Length; i++)
         {
-            if (_setup.RelativeToStartPrice)
-            {
-                _buyLevels[i] = price * _setup.Steps[i].BuyLevel;
-                _sellLevels[i] = price * _setup.Steps[i].SellLevel;
-            }
-
             if (!IsToBuy(value, _buyLevels[i]))
                 continue;
 

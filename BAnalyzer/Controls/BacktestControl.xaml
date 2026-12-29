@@ -138,6 +138,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                     ToolTip="Add a bot with the same parameters, to change one of them"
                                     Visibility="{Binding HasParameters, Mode=OneTime,
                                          Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <Button Content="▶" Style="{StaticResource BotButtonStyle}" Click="StartBot_OnClick"
+                                    ToolTip="Start this bot in the Trade Simulator, with pretend money"/>
                             <Button Content="X" Style="{StaticResource BotButtonStyle}" Click="RemoveBot_OnClick"
                                     ToolTip="Remove the bot from the list"
                                     Visibility="{Binding CanRemove, Mode=OneTime,
