@@ -15,15 +15,17 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.TechnicalAnalysis;
 
-namespace BAnalyzerCore.Backtest;
+namespace BAnalyzerCoreTest;
 
 /// <summary>
-/// A trading rule that can be replayed on a history of prices: after each candle it either
-/// holds the coin or holds USDT, with everything it has.
+/// A trading rule as the backtester knew it before its bots became ladders: after each candle it either
+/// holds the coin or holds USDT, with everything it has. The rules are kept here, unchanged, as what the
+/// presets of the bots are compared with.
 /// </summary>
-public interface IBacktestStrategy
+public interface IReferenceStrategy
 {
     /// <summary>
     /// Name of the strategy, e.g. "SMA(20)".
@@ -60,7 +62,7 @@ public interface IBacktestStrategy
 /// <summary>
 /// Buys at the start and never sells: the yardstick of the other strategies.
 /// </summary>
-public sealed class BuyAndHoldStrategy : IBacktestStrategy
+public sealed class BuyAndHoldStrategy : IReferenceStrategy
 {
     /// <inheritdoc/>
     public string Name => "Buy and hold";
@@ -88,7 +90,7 @@ public sealed class BuyAndHoldStrategy : IBacktestStrategy
 /// <summary>
 /// Holds the coin while its price is above its simple moving average.
 /// </summary>
-public sealed class MovingAverageStrategy : IBacktestStrategy
+public sealed class MovingAverageStrategy : IReferenceStrategy
 {
     /// <summary>
     /// The period of the moving average.
@@ -136,7 +138,7 @@ public sealed class MovingAverageStrategy : IBacktestStrategy
 /// <summary>
 /// Holds the coin while its short moving average is above the long one.
 /// </summary>
-public sealed class CrossoverStrategy : IBacktestStrategy
+public sealed class CrossoverStrategy : IReferenceStrategy
 {
     /// <summary>
     /// The period of the short moving average.
@@ -194,7 +196,7 @@ public sealed class CrossoverStrategy : IBacktestStrategy
 /// <summary>
 /// Holds the coin while the MACD line is above its signal line.
 /// </summary>
-public sealed class MacdStrategy : IBacktestStrategy
+public sealed class MacdStrategy : IReferenceStrategy
 {
     /// <summary>
     /// The period of the fast exponential average.
@@ -274,7 +276,7 @@ public sealed class MacdStrategy : IBacktestStrategy
 /// candles before the tested period, which is exactly what the first bands need: the strategy starts
 /// without the coin, and the first thing it decides on is the last candle before the period.
 /// </remarks>
-public sealed class BollingerStrategy : IBacktestStrategy
+public sealed class BollingerStrategy : IReferenceStrategy
 {
     /// <summary>
     /// The period of the moving average in the middle of the band.
@@ -345,7 +347,7 @@ public sealed class BollingerStrategy : IBacktestStrategy
 /// Holds the coin after each candle for which the given probability that the next one closes higher
 /// exceeds a threshold. The probabilities are those of a model that was fitted to a part of the history.
 /// </summary>
-public sealed class ProbabilityStrategy : IBacktestStrategy
+public sealed class ProbabilityStrategy : IReferenceStrategy
 {
     /// <summary>
     /// The probability that the next candle closes higher, for each candle.
@@ -415,16 +417,85 @@ public sealed class ProbabilityStrategy : IBacktestStrategy
 }
 
 /// <summary>
-/// The strategies every backtest runs.
+/// The strategies every backtest ran, and what makes them comparable with the bots.
 /// </summary>
-public static class BacktestStrategies
+public static class ReferenceStrategies
 {
     /// <summary>
     /// Returns the strategies that need nothing but the prices, with their conventional parameters.
     /// </summary>
-    public static IReadOnlyList<IBacktestStrategy> CreateStandard() =>
+    public static IReadOnlyList<IReferenceStrategy> CreateStandard() =>
     [
         new BuyAndHoldStrategy(), new MovingAverageStrategy(), new CrossoverStrategy(), new MacdStrategy(),
         new BollingerStrategy(),
     ];
+
+    /// <summary>
+    /// An indicator that is 1 after the candles the given strategy holds the coin after, and 0 otherwise.
+    /// </summary>
+    private sealed class DecisionIndicator(IReferenceStrategy strategy) : IBotIndicator
+    {
+        public string Description => strategy.Name;
+        public int WarmUp => strategy.WarmUp;
+        public DateTime? AvailableFrom => strategy.AvailableFrom;
+        public bool TradesAtLevel => false;
+
+        public double[] Compute(IReadOnlyList<double> closes) =>
+            strategy.Decide(closes)?.Select(x => x ? 1.0 : 0.0).ToArray();
+    }
+
+    /// <summary>
+    /// Returns the bot that does what the given strategy decides: one step that holds the coin
+    /// after the candles the strategy holds it after.
+    /// </summary>
+    public static LadderSetup ToBot(IReferenceStrategy strategy) => new(strategy.Name, strategy.Rule,
+        new DecisionIndicator(strategy), LadderDirection.Trend, [new LadderStep(0.5, 0.5)]);
+
+    /// <summary>
+    /// What a strategy made, as the engine calculated it before its bots became ladders.
+    /// </summary>
+    /// <param name="Equity">The value of the account after each candle of the period.</param>
+    /// <param name="Trades">The number of purchases and sales.</param>
+    /// <param name="CandlesHeld">The number of candles of the period the coin was held during.</param>
+    public sealed record Outcome(double[] Equity, int Trades, int CandlesHeld);
+
+    /// <summary>
+    /// Replays the given decisions the way the engine did before its bots became ladders: everything
+    /// into the coin or out of it at the close, the fee taken from what is received.
+    /// </summary>
+    /// <param name="closes">The closing prices; a candle without trading repeats the price before it.</param>
+    /// <param name="tradable">"True" for the candles with trading.</param>
+    /// <param name="first">Index of the first candle of the period.</param>
+    /// <param name="decisions">Whether the coin is held after each candle.</param>
+    /// <param name="feeRate">The fee.</param>
+    public static Outcome Replay(double[] closes, bool[] tradable, int first, bool[] decisions, double feeRate)
+    {
+        var last = closes.Length - 1;
+        var afterFee = 1 - feeRate;
+        var equity = new double[closes.Length - first];
+        var holding = tradable[first - 1] && decisions[first - 1];
+        var value = holding ? afterFee : 1.0;
+        var trades = holding ? 1 : 0;
+        var candlesHeld = 0;
+
+        for (var i = first; i <= last; i++)
+        {
+            if (holding)
+            {
+                value *= closes[i] / closes[i - 1];
+                candlesHeld++;
+            }
+
+            if (i < last && tradable[i] && decisions[i] != holding)
+            {
+                holding = decisions[i];
+                value *= afterFee;
+                trades++;
+            }
+
+            equity[i - first] = value;
+        }
+
+        return new Outcome(equity, trades, candlesHeld);
+    }
 }

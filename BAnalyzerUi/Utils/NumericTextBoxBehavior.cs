@@ -22,9 +22,9 @@ using System.Windows.Controls;
 namespace BAnalyzer.Utils;
 
 /// <summary>
-/// Restricts the input of a text box to non-negative decimal numbers
-/// ("." as the separator, limited number of decimal places) by reverting the edits that break the format.
-/// An empty text (or a lone ".") is allowed and means "no value".
+/// Restricts the input of a text box to decimal numbers ("." as the separator, limited number of decimal
+/// places; non-negative unless a minus sign is asked for) by reverting the edits that break the format.
+/// An empty text (or a lone "." or "-") is allowed and means "no value".
 /// </summary>
 public sealed class NumericTextBoxBehavior
 {
@@ -39,18 +39,24 @@ public sealed class NumericTextBoxBehavior
     /// Attach before subscribing other "TextChanged" handlers
     /// so that they never observe a text that is about to be reverted.
     /// </remarks>
-    public static NumericTextBoxBehavior Attach(TextBox textBox, int maxDecimals) => new(textBox, maxDecimals);
+    /// <param name="textBox">The text box.</param>
+    /// <param name="maxDecimals">The largest number of decimal places.</param>
+    /// <param name="allowNegative">"True" if a minus sign may be entered in front of the number.</param>
+    public static NumericTextBoxBehavior Attach(TextBox textBox, int maxDecimals, bool allowNegative = false) =>
+        new(textBox, maxDecimals, allowNegative);
 
     /// <summary>
     /// Constructor.
     /// </summary>
-    private NumericTextBoxBehavior(TextBox textBox, int maxDecimals)
+    private NumericTextBoxBehavior(TextBox textBox, int maxDecimals, bool allowNegative)
     {
         ArgumentNullException.ThrowIfNull(textBox);
         ArgumentOutOfRangeException.ThrowIfNegative(maxDecimals);
 
-        _format = new Regex(maxDecimals > 0 ? $@"^\d{{0,{MaxIntegerDigits}}}(\.\d{{0,{maxDecimals}}})?$" :
-            $@"^\d{{0,{MaxIntegerDigits}}}$", RegexOptions.CultureInvariant);
+        var sign = allowNegative ? "-?" : string.Empty;
+        _format = new Regex(maxDecimals > 0
+            ? $@"^{sign}\d{{0,{MaxIntegerDigits}}}(\.\d{{0,{maxDecimals}}})?$"
+            : $@"^{sign}\d{{0,{MaxIntegerDigits}}}$", RegexOptions.CultureInvariant);
 
         textBox.TextChanged += TextBox_TextChanged;
     }
@@ -64,8 +70,8 @@ public sealed class NumericTextBoxBehavior
     /// Parses the text of a text box with this behavior attached; returns "null" if it holds no value.
     /// </summary>
     public static decimal? Parse(string text) =>
-        decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) ?
-            value : null;
+        decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+            CultureInfo.InvariantCulture, out var value) ? value : null;
 
     /// <summary>
     /// Reverts the edits that make the text invalid, the rightmost first.

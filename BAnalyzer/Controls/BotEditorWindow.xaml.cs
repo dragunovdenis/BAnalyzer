@@ -45,9 +45,31 @@ public partial class BotEditorWindow
     }
 
     /// <summary>
+    /// A choice of a parameter in its list.
+    /// </summary>
+    /// <param name="Key">The value that is stored.</param>
+    /// <param name="Label">What the list shows.</param>
+    private sealed record ChoiceItem(string Key, string Label)
+    {
+        /// <inheritdoc/>
+        public override string ToString() => Label;
+    }
+
+    /// <summary>
     /// The preset of the edited bot.
     /// </summary>
     private readonly BotPreset _preset;
+
+    /// <summary>
+    /// What is shown of each parameter (the label, the input and the "?" button), by the key of the
+    /// parameter. A parameter the bot does not have with the entered values is hidden.
+    /// </summary>
+    private readonly Dictionary<string, UIElement[]> _rows = new();
+
+    /// <summary>
+    /// "True" while the inputs are being built: nothing reacts to their changes yet.
+    /// </summary>
+    private bool _isBuilding = true;
 
     /// <summary>
     /// The input of each parameter, by the key of the parameter.
@@ -94,7 +116,10 @@ public partial class BotEditorWindow
         InitializeComponent();
 
         foreach (var parameter in preset.Parameters)
-            AddRow(parameter, Definition.GetValue(parameter.Key) ?? parameter.Default, networks);
+            AddRow(parameter, preset.GetValue(Definition, parameter), networks);
+
+        _isBuilding = false;
+        RefreshRows();
 
         Loaded += (_, _) => _inputs.Values.FirstOrDefault()?.Focus();
     }
@@ -108,13 +133,18 @@ public partial class BotEditorWindow
         ParametersGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var label = new TextBlock { Text = parameter.Label, Style = (Style)FindResource("LabelStyle") };
-        Control input = parameter.Kind == BotParameterKind.Network
-            ? CreateNetworkInput(value, networks)
-            : CreateNumberInput(parameter, value);
+        Control input = parameter.Kind switch
+        {
+            BotParameterKind.Network => CreateNetworkInput(value, networks),
+            BotParameterKind.Choice => CreateChoiceInput(parameter, value),
+            _ => CreateNumberInput(parameter, value),
+        };
         var help = new HelpButton { Topic = BacktestHelp.ForParameter(_preset, parameter) };
 
-        input.ToolTip = parameter.IsNumeric ? $"From {parameter.DescribeRange()}" : null;
+        input.ToolTip = !parameter.IsNumeric ? null :
+            parameter.AllowedNote != null ? $"Allowed: {parameter.AllowedNote}" : $"From {parameter.DescribeRange()}";
         _inputs[parameter.Key] = input;
+        _rows[parameter.Key] = [label, input, help];
 
         foreach (var (element, column) in new (UIElement, int)[] { (label, 0), (input, 1), (help, 2) })
         {
@@ -130,9 +160,75 @@ public partial class BotEditorWindow
     private TextBox CreateNumberInput(BotParameter parameter, string value)
     {
         var result = new TextBox { Style = (Style)FindResource("InputBoxStyle"), MinWidth = 90 };
-        NumericTextBoxBehavior.Attach(result, parameter.Decimals);
+        NumericTextBoxBehavior.Attach(result, parameter.Decimals, allowNegative: parameter.Min < 0);
         result.Text = value;
+        // Which parameters a bot has may depend on a number too (a bot with one step has no last level).
+        result.TextChanged += (_, _) => RefreshRows();
         return result;
+    }
+
+    /// <summary>
+    /// Returns the input of a parameter that is one of a few choices.
+    /// </summary>
+    private ComboBox CreateChoiceInput(BotParameter parameter, string value)
+    {
+        var result = new ComboBox { Style = (Style)FindResource("ComboBoxStyle"), Margin = new Thickness(3) };
+
+        foreach (var choice in parameter.Choices)
+            result.Items.Add(new ChoiceItem(choice.Key, choice.Label));
+
+        // A choice this version does not know is replaced by the default one.
+        result.SelectedItem = result.Items.Cast<ChoiceItem>().FirstOrDefault(x => x.Key == value) ??
+                              result.Items.Cast<ChoiceItem>().First(x => x.Key == parameter.Default);
+        result.SelectionChanged += (_, _) => RefreshRows();
+        return result;
+    }
+
+    /// <summary>
+    /// Returns a copy of the edited definition with the values the inputs hold.
+    /// </summary>
+    private BotDefinition ReadInputs()
+    {
+        var entered = Definition.Clone();
+
+        foreach (var parameter in _preset.Parameters)
+        {
+            var value = ReadValue(_inputs[parameter.Key], parameter);
+
+            // Without a network for the selected market there is nothing to choose: a new bot stays
+            // without one and is refused when it is taken over.
+            if (parameter.Kind != BotParameterKind.Network || value.Length > 0)
+                entered.SetValue(parameter.Key, value);
+        }
+
+        var result = Definition.Clone();
+
+        // What is entered for a parameter the bot does not have is not taken over: the input is hidden,
+        // so whatever it holds was not entered for this bot.
+        foreach (var parameter in _preset.Parameters.Where(x => x.AppliesTo(entered)))
+            if (entered.GetValue(parameter.Key) is { } value)
+                result.SetValue(parameter.Key, value);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Shows the parameters the bot has with the entered values and hides the others.
+    /// </summary>
+    private void RefreshRows()
+    {
+        if (_isBuilding)
+            return;
+
+        var entered = ReadInputs();
+
+        foreach (var parameter in _preset.Parameters)
+        {
+            var visibility = parameter.AppliesTo(entered) ? Visibility.Visible : Visibility.Collapsed;
+
+            foreach (var element in _rows[parameter.Key])
+                element.Visibility = visibility;
+        }
     }
 
     /// <summary>
@@ -173,7 +269,8 @@ public partial class BotEditorWindow
     private static string ReadValue(Control input, BotParameter parameter)
     {
         if (input is ComboBox list)
-            return (list.SelectedItem as NetworkChoice)?.FileName ?? string.Empty;
+            return (list.SelectedItem as NetworkChoice)?.FileName ?? (list.SelectedItem as ChoiceItem)?.Key ??
+                   string.Empty;
 
         var text = ((TextBox)input).Text;
 
@@ -188,19 +285,7 @@ public partial class BotEditorWindow
     /// </summary>
     private void Ok_OnClick(object sender, RoutedEventArgs e)
     {
-        var edited = Definition.Clone();
-
-        foreach (var parameter in _preset.Parameters)
-        {
-            var value = ReadValue(_inputs[parameter.Key], parameter);
-
-            // Without a network for the selected market there is nothing to choose: a new bot stays
-            // without one and is refused below.
-            if (parameter.Kind == BotParameterKind.Network && value.Length == 0)
-                continue;
-
-            edited.SetValue(parameter.Key, value);
-        }
+        var edited = ReadInputs();
 
         if (_preset.GetProblem(edited) is { } problem)
         {

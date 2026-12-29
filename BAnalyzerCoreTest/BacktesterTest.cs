@@ -16,6 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzerCore.Backtest;
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.DataStructures;
 using FluentAssertions;
 
@@ -53,9 +54,16 @@ public class BacktesterTest
     private static readonly BacktestOptions NoFee = new(FeeRate: 0);
 
     /// <summary>
+    /// Replays the given candles through the bots that do what the given strategies decide.
+    /// </summary>
+    private static BacktestReport Run(IReadOnlyList<KLine> candles, int first,
+        IReadOnlyList<IReferenceStrategy> strategies, BacktestOptions options) => Backtester.Run(candles, first,
+        strategies?.Select(ReferenceStrategies.ToBot).ToArray(), options);
+
+    /// <summary>
     /// A strategy that makes the given decisions.
     /// </summary>
-    private sealed class ScriptedStrategy(params bool[] decisions) : IBacktestStrategy
+    private sealed class ScriptedStrategy(params bool[] decisions) : IReferenceStrategy
     {
         public string Name => "Scripted";
         public string Rule => "Does what it is told.";
@@ -111,7 +119,7 @@ public class BacktesterTest
     {
         var candles = Candles(Start, Day, 100, 110, 121, 108.9);
 
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
+        var report = Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
 
         report.Begin.Should().Be(Start.AddDays(1));
         report.End.Should().Be(candles[^1].CloseTime);
@@ -120,7 +128,7 @@ public class BacktesterTest
         report.Days.Should().Equal(Start.AddDays(1), Start.AddDays(2), Start.AddDays(3));
         report.FullDays.Should().Be(3);
 
-        var result = report.Strategies.Should().ContainSingle().Subject;
+        var result = report.Bots.Should().ContainSingle().Subject;
         result.Name.Should().Be("Buy and hold");
         result.IsAvailable.Should().BeTrue();
         result.Trades.Should().Be(1);
@@ -141,7 +149,7 @@ public class BacktesterTest
         // In for the second candle, out for the third, in for the fourth and the fifth.
         var strategy = new ScriptedStrategy(true, false, true, true, false);
 
-        var result = Backtester.Run(candles, 1, [strategy], NoFee).Strategies[0];
+        var result = Run(candles, 1, [strategy], NoFee).Bots[0];
 
         result.Equity.Select(x => Math.Round(x, 12)).Should().Equal(
             1.1, 1.1, Math.Round(1.1 * 0.9, 12), Math.Round(1.1 * 0.9 * 130 / 108.9, 12));
@@ -156,22 +164,22 @@ public class BacktesterTest
         var candles = Candles(Start, Day, 100, 110, 121, 108.9);
         var options = new BacktestOptions(FeeRate: 0.01);
 
-        IBacktestStrategy[] strategies =
+        IReferenceStrategy[] strategies =
         [
             new BuyAndHoldStrategy(), new ScriptedStrategy(true, false, true, true),
             new ScriptedStrategy(new bool[4]),
         ];
 
-        var report = Backtester.Run(candles, 1, strategies, options);
+        var report = Run(candles, 1, strategies, options);
 
-        report.Strategies[0].Total.TotalReturn.Should().BeApproximately(0.99 * 1.089 - 1, Precision);
-        report.Strategies[0].Equity[0].Should().BeApproximately(0.99 * 1.1, Precision);
-        report.Strategies[1].Total.TotalReturn.Should()
+        report.Bots[0].Total.TotalReturn.Should().BeApproximately(0.99 * 1.089 - 1, Precision);
+        report.Bots[0].Equity[0].Should().BeApproximately(0.99 * 1.1, Precision);
+        report.Bots[1].Total.TotalReturn.Should()
             .BeApproximately(0.99 * 1.1 * 0.99 * 0.99 * 0.9 - 1, Precision);
-        report.Strategies[1].Trades.Should().Be(3);
-        report.Strategies[2].Total.TotalReturn.Should().Be(0);
-        report.Strategies[2].Trades.Should().Be(0);
-        report.Strategies[2].TimeInMarket.Should().Be(0);
+        report.Bots[1].Trades.Should().Be(3);
+        report.Bots[2].Total.TotalReturn.Should().Be(0);
+        report.Bots[2].Trades.Should().Be(0);
+        report.Bots[2].TimeInMarket.Should().Be(0);
     }
 
     [TestMethod]
@@ -182,13 +190,13 @@ public class BacktesterTest
         var leaving = new ScriptedStrategy(true, false, true, true, true, true);
         var entering = new ScriptedStrategy(false, false, false, false, true, false);
 
-        var report = Backtester.Run(candles, 1, [leaving, entering], NoFee);
+        var report = Run(candles, 1, [leaving, entering], NoFee);
 
         report.GapCount.Should().Be(2);
-        report.Strategies[0].Total.TotalReturn.Should().BeApproximately(0.32, Precision);
-        report.Strategies[0].Trades.Should().Be(1);
-        report.Strategies[1].Total.TotalReturn.Should().Be(0);
-        report.Strategies[1].Trades.Should().Be(0);
+        report.Bots[0].Total.TotalReturn.Should().BeApproximately(0.32, Precision);
+        report.Bots[0].Trades.Should().Be(1);
+        report.Bots[1].Total.TotalReturn.Should().Be(0);
+        report.Bots[1].Trades.Should().Be(0);
     }
 
     [TestMethod]
@@ -198,14 +206,14 @@ public class BacktesterTest
         var tooEarly = new ScriptedStrategy(true, true, true) { AvailableFrom = Start.AddDays(1).AddHours(1) };
         var inTime = new ScriptedStrategy(true, true, true) { AvailableFrom = Start.AddDays(1) };
 
-        var report = Backtester.Run(candles, 1, [tooEarly, inTime], NoFee);
+        var report = Run(candles, 1, [tooEarly, inTime], NoFee);
 
-        report.Strategies[0].IsAvailable.Should().BeFalse();
-        report.Strategies[0].Problem.Should().Contain("fitted").And.Contain("2026-03-02 01:00");
-        report.Strategies[0].Total.Should().BeNull();
-        report.Strategies[0].Equity.Should().BeEmpty();
-        report.Strategies[1].IsAvailable.Should().BeTrue();
-        report.Strategies[1].Total.TotalReturn.Should().BeApproximately(0.21, Precision);
+        report.Bots[0].IsAvailable.Should().BeFalse();
+        report.Bots[0].Problem.Should().Contain("fitted").And.Contain("2026-03-02 01:00");
+        report.Bots[0].Total.Should().BeNull();
+        report.Bots[0].Equity.Should().BeEmpty();
+        report.Bots[1].IsAvailable.Should().BeTrue();
+        report.Bots[1].Total.TotalReturn.Should().BeApproximately(0.21, Precision);
     }
 
     [TestMethod]
@@ -215,24 +223,24 @@ public class BacktesterTest
         var closes = Enumerable.Range(0, 49).Select(x => (double?)(100 + x)).ToArray();
         var candles = Candles(Start.AddHours(11), Hour, closes);
 
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
+        var report = Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
 
         report.Days.Should().Equal(Start, Start.AddDays(1), Start.AddDays(2));
         report.FullDays.Should().Be(1);
 
-        var figures = report.Strategies[0].Total;
+        var figures = report.Bots[0].Total;
         figures.TotalReturn.Should().BeApproximately(0.48, Precision);
         // The only full day runs from the close of 23:00 (112) to the close of 23:00 of the next day (136).
         figures.MeanDailyReturn.Should().BeApproximately(136.0 / 112 - 1, Precision);
         figures.DailyDeviation.Should().BeNull();
 
         // The figures of the months are taken from the full days as well.
-        var month = report.Strategies[0].Regimes.Should().ContainSingle().Subject;
+        var month = report.Bots[0].Regimes.Should().ContainSingle().Subject;
         month.Key.Should().Be(MarketRegime.Rising);
         month.Value.TotalReturn.Should().BeApproximately(0.48, Precision);
         month.Value.MeanDailyReturn.Should().BeApproximately(136.0 / 112 - 1, Precision);
         month.Value.DailyDeviation.Should().BeNull();
-        report.Strategies[0].Equity.Select(x => Math.Round(x, 12)).Should().Equal(1.12, 1.36, 1.48);
+        report.Bots[0].Equity.Select(x => Math.Round(x, 12)).Should().Equal(1.12, 1.36, 1.48);
     }
 
     [TestMethod]
@@ -245,14 +253,14 @@ public class BacktesterTest
         closes.AddRange(Enumerable.Range(1, 31).Select(x => (double?)(102 + 3.06 * x / 31)));
         var candles = Candles(Start.AddDays(-1), Day, closes.ToArray());
 
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy(), new ScriptedStrategy(new bool[93])], NoFee);
+        var report = Run(candles, 1, [new BuyAndHoldStrategy(), new ScriptedStrategy(new bool[93])], NoFee);
 
         report.Months.Should().BeEquivalentTo(new Dictionary<MarketRegime, int>
         {
             [MarketRegime.Rising] = 1, [MarketRegime.Falling] = 1, [MarketRegime.Flat] = 1,
         });
 
-        var hold = report.Strategies[0];
+        var hold = report.Bots[0];
         hold.Regimes[MarketRegime.Rising].TotalReturn.Should().BeApproximately(0.2, Precision);
         hold.Regimes[MarketRegime.Falling].TotalReturn.Should().BeApproximately(-0.15, Precision);
         hold.Regimes[MarketRegime.Flat].TotalReturn.Should().BeApproximately(0.03, Precision);
@@ -260,7 +268,7 @@ public class BacktesterTest
         hold.Regimes[MarketRegime.Falling].MeanDailyReturn.Should().BeLessThan(0);
         hold.Total.TotalReturn.Should().BeApproximately(1.2 * 0.85 * 1.03 - 1, Precision);
 
-        var cash = report.Strategies[1];
+        var cash = report.Bots[1];
         cash.Regimes.Values.Should().OnlyContain(x => x.TotalReturn == 0);
     }
 
@@ -271,10 +279,10 @@ public class BacktesterTest
         var closes = new double?[] { 100 }.Concat(Enumerable.Repeat((double?)112, 31)).ToArray();
         var candles = Candles(Start.AddDays(-1), Day, closes);
 
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
+        var report = Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
 
         report.Months.Should().BeEquivalentTo(new Dictionary<MarketRegime, int> { [MarketRegime.Rising] = 1 });
-        report.Strategies[0].Regimes[MarketRegime.Rising].TotalReturn.Should().BeApproximately(0.12, Precision);
+        report.Bots[0].Regimes[MarketRegime.Rising].TotalReturn.Should().BeApproximately(0.12, Precision);
     }
 
     [TestMethod]
@@ -286,7 +294,7 @@ public class BacktesterTest
             .Concat(Enumerable.Repeat((double?)115, 20)).ToArray();
         var candles = Candles(new DateTime(2026, 3, 29, 23, 0, 0, DateTimeKind.Utc), Hour, closes);
 
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
+        var report = Run(candles, 1, [new BuyAndHoldStrategy()], NoFee);
 
         report.Days.Should().HaveCount(3);
         report.FullDays.Should().Be(2);
@@ -295,7 +303,7 @@ public class BacktesterTest
             [MarketRegime.Flat] = 1, [MarketRegime.Rising] = 1,
         });
 
-        var regimes = report.Strategies[0].Regimes;
+        var regimes = report.Bots[0].Regimes;
         regimes[MarketRegime.Flat].TotalReturn.Should().Be(0);
         regimes[MarketRegime.Flat].MeanDailyReturn.Should().Be(0);
         regimes[MarketRegime.Rising].TotalReturn.Should().BeApproximately(0.15, Precision);
@@ -308,7 +316,7 @@ public class BacktesterTest
     {
         var candles = Candles(Start, Day, 100, null, 110, 121);
 
-        var result = Backtester.Run(candles, 2, [new BuyAndHoldStrategy()], NoFee).Strategies[0];
+        var result = Run(candles, 2, [new BuyAndHoldStrategy()], NoFee).Bots[0];
 
         // Nothing can be bought at the candle without trading, so the first candle of the period is missed.
         result.Total.TotalReturn.Should().BeApproximately(0.1, Precision);
@@ -324,18 +332,18 @@ public class BacktesterTest
             .Concat(Enumerable.Range(1, 6).Select(x => (double?)(100 * Math.Pow(1.1, x))))
             .Concat(Enumerable.Range(1, 4).Select(x => (double?)(100 * Math.Pow(1.1, 6) * Math.Pow(0.9, x)))).ToArray();
         var candles = Candles(Start, Day, closes);
-        IBacktestStrategy[] strategies = [new BuyAndHoldStrategy()];
+        IReferenceStrategy[] strategies = [new BuyAndHoldStrategy()];
 
-        var split = Backtester.Run(candles, 1, strategies, new BacktestOptions(FeeRate: 0, CheckShare: 0.4));
-        var whole = Backtester.Run(candles, 1, strategies, NoFee);
+        var split = Run(candles, 1, strategies, new BacktestOptions(FeeRate: 0, CheckShare: 0.4));
+        var whole = Run(candles, 1, strategies, NoFee);
 
         split.CheckBegin.Should().Be(Start.AddDays(7));
         whole.CheckBegin.Should().BeNull();
-        whole.Strategies[0].Tuning.Should().BeNull();
-        whole.Strategies[0].Check.Should().BeNull();
+        whole.Bots[0].Tuning.Should().BeNull();
+        whole.Bots[0].Check.Should().BeNull();
 
-        var result = split.Strategies[0];
-        result.Total.Should().Be(whole.Strategies[0].Total);
+        var result = split.Bots[0];
+        result.Total.Should().Be(whole.Bots[0].Total);
         result.Tuning.TotalReturn.Should().BeApproximately(Math.Pow(1.1, 6) - 1, Precision);
         result.Tuning.MeanDailyReturn.Should().BeApproximately(0.1, Precision);
         result.Tuning.DailyDeviation.Should().BeApproximately(0, 1e-9);
@@ -350,7 +358,7 @@ public class BacktesterTest
         var closes = RandomCloses(24 + 4 * 24 + 12);
         var candles = Candles(Start, Hour, closes.Select(x => (double?)x).ToArray());
 
-        var report = Backtester.Run(candles, 24, [new BuyAndHoldStrategy()],
+        var report = Run(candles, 24, [new BuyAndHoldStrategy()],
             new BacktestOptions(FeeRate: 0, CheckShare: 0.4));
 
         report.Days.Should().HaveCount(5);
@@ -359,11 +367,11 @@ public class BacktesterTest
 
         // The check part is a full day and half a day: its return is that of both,
         // its daily figures are those of the full day alone.
-        var check = report.Strategies[0].Check;
+        var check = report.Bots[0].Check;
         check.TotalReturn.Should().BeApproximately(closes[131] / closes[95] - 1, Precision);
         check.MeanDailyReturn.Should().BeApproximately(closes[119] / closes[95] - 1, Precision);
 
-        var tuning = report.Strategies[0].Tuning;
+        var tuning = report.Bots[0].Tuning;
         tuning.TotalReturn.Should().BeApproximately(closes[95] / closes[23] - 1, Precision);
         tuning.MeanDailyReturn.Should().BeApproximately(
             (closes[47] / closes[23] + closes[71] / closes[47] + closes[95] / closes[71]) / 3 - 1, Precision);
@@ -380,17 +388,18 @@ public class BacktesterTest
         {
             var closes = RandomCloses(2600, seed);
             var candles = Candles(Start, Hour, closes.Select(x => (double?)x).ToArray());
-            IBacktestStrategy[] strategies = [new BollingerStrategy(), new MacdStrategy(), new MovingAverageStrategy()];
+            IReferenceStrategy[] strategies =
+                [new BollingerStrategy(), new MacdStrategy(), new MovingAverageStrategy()];
 
-            var longHistory = Backtester.Run(candles, 1500, strategies, new BacktestOptions());
-            var shortHistory = Backtester.Run(candles.Skip(1500 - 200).ToList(), 200, strategies,
+            var longHistory = Run(candles, 1500, strategies, new BacktestOptions());
+            var shortHistory = Run(candles.Skip(1500 - 200).ToList(), 200, strategies,
                 new BacktestOptions());
 
             for (var i = 0; i < strategies.Length; i++)
             {
-                shortHistory.Strategies[i].Total.Should().Be(longHistory.Strategies[i].Total, strategies[i].Name);
-                shortHistory.Strategies[i].Trades.Should().Be(longHistory.Strategies[i].Trades);
-                longHistory.Strategies[i].MissingHistory.Should().Be(0);
+                shortHistory.Bots[i].Total.Should().Be(longHistory.Bots[i].Total, strategies[i].Name);
+                shortHistory.Bots[i].Trades.Should().Be(longHistory.Bots[i].Trades);
+                longHistory.Bots[i].MissingHistory.Should().Be(0);
             }
 
             // The strategy is given the candles from the one its warm-up begins with.
@@ -409,8 +418,8 @@ public class BacktesterTest
 
             var trades = held.Take(held.Length - 1).Zip(held.Skip(1).Take(held.Length - 2))
                 .Count(x => x.First != x.Second) + (held[0] ? 1 : 0);
-            longHistory.Strategies[0].Trades.Should().Be(trades);
-            Backtester.Run(candles, 1500, strategies, NoFee).Strategies[0].Total.TotalReturn
+            longHistory.Bots[0].Trades.Should().Be(trades);
+            Run(candles, 1500, strategies, NoFee).Bots[0].Total.TotalReturn
                 .Should().BeApproximately(expected - 1, 1e-9);
         }
 
@@ -423,20 +432,20 @@ public class BacktesterTest
     {
         var closes = RandomCloses(200);
         var candles = Candles(Start, Hour, closes.Select(x => (double?)x).ToArray());
-        IBacktestStrategy[] strategies =
+        IReferenceStrategy[] strategies =
         [
             new BuyAndHoldStrategy(), new MovingAverageStrategy(20), new MovingAverageStrategy(50),
             new MovingAverageStrategy(198), new MovingAverageStrategy(199), new CrossoverStrategy(20, 1000),
         ];
 
-        var report = Backtester.Run(candles, 30, strategies, NoFee);
+        var report = Run(candles, 30, strategies, NoFee);
 
-        report.Strategies.Select(x => x.IsAvailable).Should().Equal(true, true, true, true, false, false);
+        report.Bots.Select(x => x.IsAvailable).Should().Equal(true, true, true, true, false, false);
         // 29 candles before the candle of the first decision: enough for 20, 21 short of 50.
-        report.Strategies.Take(4).Select(x => x.MissingHistory).Should().Equal(0, 0, 21, 169);
-        report.Strategies[4].Problem.Should().Contain("199 candles").And.Contain("only 200");
-        report.Strategies[5].Problem.Should().Contain("1,000 candles");
-        report.Strategies[5].Total.Should().BeNull();
+        report.Bots.Take(4).Select(x => x.MissingHistory).Should().Equal(0, 0, 21, 169);
+        report.Bots[4].Problem.Should().Contain("199 candles").And.Contain("only 200");
+        report.Bots[5].Problem.Should().Contain("1,000 candles");
+        report.Bots[5].Total.Should().BeNull();
 
         // What can still be tested decides on all there is.
         var decisions = new MovingAverageStrategy(50).Decide(closes);
@@ -446,7 +455,7 @@ public class BacktesterTest
             if (decisions[i - 1])
                 expected *= closes[i] / closes[i - 1];
 
-        report.Strategies[2].Total.TotalReturn.Should().BeApproximately(expected - 1, Precision);
+        report.Bots[2].Total.TotalReturn.Should().BeApproximately(expected - 1, Precision);
     }
 
     [TestMethod]
@@ -468,9 +477,9 @@ public class BacktesterTest
         Backtester.GetCheckFrom(0, 0.5).Should().Be(0);
 
         var candles = Candles(Start, Day, 100, 110);
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], new BacktestOptions(0, 0.1, 0.5));
+        var report = Run(candles, 1, [new BuyAndHoldStrategy()], new BacktestOptions(0, 0.1, 0.5));
         report.CheckBegin.Should().BeNull();
-        report.Strategies[0].Tuning.Should().BeNull();
+        report.Bots[0].Tuning.Should().BeNull();
     }
 
     [TestMethod]
@@ -478,33 +487,33 @@ public class BacktesterTest
     {
         var candles = Candles(Start, Day, 100, 101, 102, 103);
 
-        var report = Backtester.Run(candles, 1, [new BuyAndHoldStrategy()], new BacktestOptions(0, 0.5));
+        var report = Run(candles, 1, [new BuyAndHoldStrategy()], new BacktestOptions(0, 0.5));
 
         report.Months.Should().BeEquivalentTo(new Dictionary<MarketRegime, int> { [MarketRegime.Flat] = 1 });
-        report.Strategies[0].Regimes.Keys.Should().Equal(MarketRegime.Flat);
+        report.Bots[0].Regimes.Keys.Should().Equal(MarketRegime.Flat);
     }
 
     [TestMethod]
     public void InvalidArgumentsAreRefused()
     {
         var candles = Candles(Start, Day, 100, 110, 121);
-        IBacktestStrategy[] strategies = [new BuyAndHoldStrategy()];
+        IReferenceStrategy[] strategies = [new BuyAndHoldStrategy()];
 
         var actions = new Action[]
         {
-            () => Backtester.Run(candles, 0, strategies, NoFee),
-            () => Backtester.Run(candles, 3, strategies, NoFee),
-            () => Backtester.Run(Candles(Start, Day, null, 110, 121), 1, strategies, NoFee),
-            () => Backtester.Run(Candles(Start, 7 * Day, 100, 110, 121), 1, strategies, NoFee),
-            () => Backtester.Run(Candles(Start, 7 * Hour, 100, 110, 121), 1, strategies, NoFee),
-            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(FeeRate: 1)),
-            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(FeeRate: -0.1)),
-            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(RegimeThreshold: 0)),
-            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(CheckShare: 0.91)),
-            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(CheckShare: -0.01)),
-            () => Backtester.Run(candles, 1, strategies, new BacktestOptions(CheckShare: double.NaN)),
-            () => Backtester.Run(candles, 1, [new ScriptedStrategy(true)], NoFee),
-            () => Backtester.Run(null, 1, strategies, NoFee),
+            () => Run(candles, 0, strategies, NoFee),
+            () => Run(candles, 3, strategies, NoFee),
+            () => Run(Candles(Start, Day, null, 110, 121), 1, strategies, NoFee),
+            () => Run(Candles(Start, 7 * Day, 100, 110, 121), 1, strategies, NoFee),
+            () => Run(Candles(Start, 7 * Hour, 100, 110, 121), 1, strategies, NoFee),
+            () => Run(candles, 1, strategies, new BacktestOptions(FeeRate: 1)),
+            () => Run(candles, 1, strategies, new BacktestOptions(FeeRate: -0.1)),
+            () => Run(candles, 1, strategies, new BacktestOptions(RegimeThreshold: 0)),
+            () => Run(candles, 1, strategies, new BacktestOptions(CheckShare: 0.91)),
+            () => Run(candles, 1, strategies, new BacktestOptions(CheckShare: -0.01)),
+            () => Run(candles, 1, strategies, new BacktestOptions(CheckShare: double.NaN)),
+            () => Run(candles, 1, [new ScriptedStrategy(true)], NoFee),
+            () => Run(null, 1, strategies, NoFee),
         };
 
         foreach (var action in actions)
@@ -514,7 +523,7 @@ public class BacktesterTest
     [TestMethod]
     public void StandardStrategiesAreTheConventionalOnes()
     {
-        var strategies = BacktestStrategies.CreateStandard();
+        var strategies = ReferenceStrategies.CreateStandard();
 
         strategies.Select(x => x.Name).Should().Equal("Buy and hold", "SMA(20)", "SMA(20/50) crossover",
             "MACD(12,26,9)", "Bollinger(20,2)");
@@ -527,7 +536,7 @@ public class BacktesterTest
     {
         var closes = RandomCloses(300);
 
-        foreach (var strategy in BacktestStrategies.CreateStandard())
+        foreach (var strategy in ReferenceStrategies.CreateStandard())
         {
             var decisions = strategy.Decide(closes);
             decisions.Should().HaveCount(closes.Length);
@@ -544,7 +553,7 @@ public class BacktesterTest
         var closes = RandomCloses(300);
         // The number of candles each indicator needs for its first value.
         var needed = new[] { 20, 50, 34, 20 };
-        var strategies = BacktestStrategies.CreateStandard().Skip(1).ToArray();
+        var strategies = ReferenceStrategies.CreateStandard().Skip(1).ToArray();
 
         for (var i = 0; i < strategies.Length; i++)
         {
@@ -560,7 +569,7 @@ public class BacktesterTest
     {
         var closes = RandomCloses(2000, seed: 11);
 
-        foreach (var strategy in BacktestStrategies.CreateStandard().Where(x => x is not BollingerStrategy))
+        foreach (var strategy in ReferenceStrategies.CreateStandard().Where(x => x is not BollingerStrategy))
         {
             var decisions = strategy.Decide(closes);
 

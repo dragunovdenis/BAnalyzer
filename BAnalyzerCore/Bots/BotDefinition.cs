@@ -102,7 +102,19 @@ public enum BotParameterKind
     /// A neural network trained with RnnPredictor; the value is the name of its file.
     /// </summary>
     Network = 2,
+
+    /// <summary>
+    /// One of a few given choices; the value is the key of the choice.
+    /// </summary>
+    Choice = 3,
 }
+
+/// <summary>
+/// One of the choices of a parameter.
+/// </summary>
+/// <param name="Key">The value that is stored for the choice; it must never change.</param>
+/// <param name="Label">What the choice is called in the list.</param>
+public sealed record BotChoice(string Key, string Label);
 
 /// <summary>
 /// Explanation of a parameter of a bot, shown by its "?" button.
@@ -153,6 +165,23 @@ public sealed record BotParameter
     public int Decimals { get; private init; }
 
     /// <summary>
+    /// The choices (for a choice only).
+    /// </summary>
+    public IReadOnlyList<BotChoice> Choices { get; private init; } = [];
+
+    /// <summary>
+    /// What is said about the allowed values instead of the range, or "null": for a number whose limits
+    /// depend on other parameters.
+    /// </summary>
+    public string AllowedNote { get; private init; }
+
+    /// <summary>
+    /// Tells whether a bot with the given values has this parameter, or "null" if every bot of the preset
+    /// has it. A parameter a bot does not have is neither shown nor checked.
+    /// </summary>
+    public Func<BotDefinition, bool> Condition { get; private init; }
+
+    /// <summary>
     /// The explanation.
     /// </summary>
     public BotParameterHelp Help { get; private init; }
@@ -182,6 +211,45 @@ public sealed record BotParameter
     /// </summary>
     public static BotParameter Network(string key, string label, BotParameterHelp help) =>
         new() { Key = key, Label = label, Kind = BotParameterKind.Network, Help = help };
+
+    /// <summary>
+    /// Describes a parameter that is one of the given choices.
+    /// </summary>
+    public static BotParameter Choice(string key, string label, string defaultKey, IReadOnlyList<BotChoice> choices,
+        BotParameterHelp help)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+
+        if (choices.All(x => x.Key != defaultKey))
+            throw new ArgumentException("The default must be one of the choices.", nameof(defaultKey));
+
+        return new BotParameter
+        {
+            Key = key, Label = label, Kind = BotParameterKind.Choice, Choices = choices.ToArray(), Help = help,
+            Default = defaultKey,
+        };
+    }
+
+    /// <summary>
+    /// Returns this parameter as one that only the bots have for which the given condition holds.
+    /// </summary>
+    public BotParameter When(Func<BotDefinition, bool> condition) =>
+        this with { Condition = condition ?? throw new ArgumentNullException(nameof(condition)) };
+
+    /// <summary>
+    /// Returns this parameter with the given note on its allowed values in place of its range.
+    /// </summary>
+    public BotParameter WithAllowedNote(string note) => this with { AllowedNote = note };
+
+    /// <summary>
+    /// Returns "true" if a bot with the given values has this parameter.
+    /// </summary>
+    public bool AppliesTo(BotDefinition definition) => Condition == null || Condition(definition);
+
+    /// <summary>
+    /// Returns the label of the choice with the given key, or the key itself if there is no such choice.
+    /// </summary>
+    public string GetChoiceLabel(string key) => Choices.FirstOrDefault(x => x.Key == (key ?? Default))?.Label ?? key;
 
     /// <summary>
     /// "True" if the value is a number.
@@ -215,6 +283,9 @@ public sealed record BotParameter
 
         if (Kind == BotParameterKind.Network)
             return string.IsNullOrWhiteSpace(value) ? $"{Label}: select a network." : null;
+
+        if (Kind == BotParameterKind.Choice)
+            return Choices.Any(x => x.Key == value) ? null : $"{Label}: select one of the choices.";
 
         if (!TryGetNumber(value, out var number))
             return $"{Label}: enter a number from {DescribeRange()}.";

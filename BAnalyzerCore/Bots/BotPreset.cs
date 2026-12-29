@@ -99,7 +99,7 @@ public abstract class PreparedBot : IDisposable
 
     /// <summary>
     /// The number of candles the bot needs before the candle of its first decision
-    /// (see <see cref="IBacktestStrategy.WarmUp"/>).
+    /// (see <see cref="IBotIndicator.WarmUp"/>).
     /// </summary>
     public virtual int WarmUp => 0;
 
@@ -109,22 +109,21 @@ public abstract class PreparedBot : IDisposable
     public virtual string AuxiliarySymbol => null;
 
     /// <summary>
-    /// Returns the strategy of the bot for the given candles.
+    /// Returns the bot for the given candles: its indicator, its direction and its steps.
     /// </summary>
-    /// <param name="candles">The candles the strategy is going to be replayed on, the oldest first.</param>
+    /// <param name="candles">The candles the bot is going to be replayed on, the oldest first.</param>
     /// <param name="auxiliaryCandles">The candles of <see cref="AuxiliarySymbol"/>, or "null" if there is none.</param>
-    public abstract IBacktestStrategy CreateStrategy(IReadOnlyList<KLine> candles,
-        IReadOnlyList<KLine> auxiliaryCandles);
+    public abstract LadderSetup CreateSetup(IReadOnlyList<KLine> candles, IReadOnlyList<KLine> auxiliaryCandles);
 
     /// <summary>
-    /// Checks that the given strategy of the bot is able to decide on the given candles. Returns the reason
+    /// Checks that the given bot is able to decide on the given candles. Returns the reason
     /// the bot can't be tested, or "null" if it can; a lesser problem is told in <paramref name="warning"/>.
     /// </summary>
-    /// <param name="strategy">The strategy returned by <see cref="CreateStrategy"/>.</param>
-    /// <param name="candles">The candles the strategy is replayed on.</param>
+    /// <param name="setup">The bot returned by <see cref="CreateSetup"/>.</param>
+    /// <param name="candles">The candles the bot is replayed on.</param>
     /// <param name="first">Index of the first candle of the tested period.</param>
     /// <param name="warning">What to keep in mind about the result of the bot, or "null".</param>
-    public virtual string Check(IBacktestStrategy strategy, IReadOnlyList<KLine> candles, int first,
+    public virtual string Check(LadderSetup setup, IReadOnlyList<KLine> candles, int first,
         out string warning)
     {
         warning = null;
@@ -138,16 +137,16 @@ public abstract class PreparedBot : IDisposable
 }
 
 /// <summary>
-/// A bot that is a strategy needing nothing but the prices.
+/// A bot that needs nothing but the prices.
 /// </summary>
-public sealed class PreparedStrategy(IBacktestStrategy strategy) : PreparedBot
+public sealed class PreparedLadder(LadderSetup setup) : PreparedBot
 {
     /// <inheritdoc/>
-    public override int WarmUp => strategy.WarmUp;
+    public override int WarmUp => setup.WarmUp;
 
     /// <inheritdoc/>
-    public override IBacktestStrategy CreateStrategy(IReadOnlyList<KLine> candles,
-        IReadOnlyList<KLine> auxiliaryCandles) => strategy;
+    public override LadderSetup CreateSetup(IReadOnlyList<KLine> candles,
+        IReadOnlyList<KLine> auxiliaryCandles) => setup;
 }
 
 /// <summary>
@@ -161,17 +160,18 @@ public sealed class UnusableBot : PreparedBot
     public UnusableBot(string problem) => Problem = problem ?? throw new ArgumentNullException(nameof(problem));
 
     /// <inheritdoc/>
-    public override IBacktestStrategy CreateStrategy(IReadOnlyList<KLine> candles,
+    public override LadderSetup CreateSetup(IReadOnlyList<KLine> candles,
         IReadOnlyList<KLine> auxiliaryCandles) => throw new InvalidOperationException(Problem);
 }
 
 /// <summary>
-/// A kind of bot: a named trading rule with parameters that describe themselves.
+/// A kind of bot: a named way to fill in the general bot (<see cref="LadderSetup"/>), with a short list
+/// of parameters that describe themselves.
 /// </summary>
 /// <remarks>
 /// A preset is all the user interface knows of a bot: it builds the inputs from <see cref="Parameters"/>,
 /// shows <see cref="Describe"/> in its lists and hands the definition back for testing. What a preset makes
-/// of a definition is its own business, so the rules behind the presets can change without the windows.
+/// of a definition is its own business: an indicator, a direction and steps.
 /// </remarks>
 public abstract class BotPreset
 {
@@ -218,11 +218,24 @@ public abstract class BotPreset
         if (definition.PresetId != Id)
             return $"The bot is not a \"{Name}\" bot.";
 
+        // A parameter the bot does not have is not checked: what it holds does not matter.
         foreach (var parameter in Parameters)
-            if (parameter.GetProblem(definition.GetValue(parameter.Key)) is { } problem)
+            if (parameter.AppliesTo(definition) && parameter.GetProblem(GetValue(definition, parameter)) is { } problem)
                 return problem;
 
         return GetCombinationProblem(definition);
+    }
+
+    /// <summary>
+    /// Returns the value the given definition has for the given parameter of this preset, written the way
+    /// the values are stored: the stored one, or the one that stands for a missing one.
+    /// </summary>
+    public virtual string GetValue(BotDefinition definition, BotParameter parameter)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(parameter);
+
+        return definition.GetValue(parameter.Key) ?? parameter.Default;
     }
 
     /// <summary>
@@ -234,8 +247,39 @@ public abstract class BotPreset
     /// Returns the name of the bot with the given definition, e.g. "SMA(20)";
     /// the name of the preset if the definition is not valid.
     /// </summary>
-    public string Describe(BotDefinition definition) =>
-        definition != null && GetProblem(definition) == null ? DescribeValid(definition) : Name;
+    public string Describe(BotDefinition definition)
+    {
+        try
+        {
+            return definition != null && GetProblem(definition) == null ? DescribeValid(definition) : Name;
+        }
+        catch (Exception)
+        {
+            // A bot that can't be made of its values, whatever the check said, has no name of its own.
+            return Name;
+        }
+    }
+
+    /// <summary>
+    /// Returns what is wrong with the given steps of a bot of the given direction, or "null" if they can be
+    /// told apart: levels that were entered as different numbers may be the same number once they are
+    /// calculated with.
+    /// </summary>
+    protected static string GetStepsProblem(IReadOnlyList<LadderStep> steps, LadderDirection direction)
+    {
+        var isValid = steps.All(x => double.IsFinite(x.BuyLevel) && !double.IsNaN(x.SellLevel) &&
+                                     (direction == LadderDirection.Trend
+                                         ? x.SellLevel <= x.BuyLevel
+                                         : x.BuyLevel < x.SellLevel && double.IsFinite(x.SellLevel)));
+
+        return isValid ? null : LevelsTooClose;
+    }
+
+    /// <summary>
+    /// What is said of levels that can't be told apart.
+    /// </summary>
+    protected const string LevelsTooClose =
+        "The levels are too close to each other to be told apart: widen the range or use fewer steps.";
 
     /// <summary>
     /// Returns the name of the bot with the given valid definition.
@@ -271,14 +315,14 @@ public abstract class BotPreset
     /// <summary>
     /// Returns the value of the given whole-number parameter of the given valid definition.
     /// </summary>
-    protected static int GetInteger(BotDefinition definition, BotParameter parameter) =>
+    protected int GetInteger(BotDefinition definition, BotParameter parameter) =>
         (int)GetNumber(definition, parameter);
 
     /// <summary>
     /// Returns the value of the given numeric parameter of the given valid definition.
     /// </summary>
-    protected static decimal GetNumber(BotDefinition definition, BotParameter parameter) =>
-        parameter.TryGetNumber(definition.GetValue(parameter.Key), out var result)
+    protected decimal GetNumber(BotDefinition definition, BotParameter parameter) =>
+        parameter.TryGetNumber(GetValue(definition, parameter), out var result)
             ? result
             : throw new ArgumentException($"The value of \"{parameter.Label}\" is not a number.", nameof(definition));
 }

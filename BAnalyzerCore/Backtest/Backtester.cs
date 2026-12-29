@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.TradeSim;
 
@@ -58,27 +59,27 @@ public enum MarketRegime
 }
 
 /// <summary>
-/// What a strategy made in a backtest.
+/// What a bot made in a backtest.
 /// </summary>
-public sealed record StrategyResult
+public sealed record BotResult
 {
     /// <summary>
-    /// Name of the strategy.
+    /// Name of the bot.
     /// </summary>
     public string Name { get; init; }
 
     /// <summary>
-    /// The rule of the strategy in words.
+    /// The rule of the bot in words.
     /// </summary>
     public string Rule { get; init; }
 
     /// <summary>
-    /// Why the strategy was not tested, or "null" if it was.
+    /// Why the bot was not tested, or "null" if it was.
     /// </summary>
     public string Problem { get; init; }
 
     /// <summary>
-    /// The figures over the whole period ("null" if the strategy was not tested).
+    /// The figures over the whole period ("null" if the bot was not tested).
     /// </summary>
     public PerformanceFigures Total { get; init; }
 
@@ -104,7 +105,8 @@ public sealed record StrategyResult
     public int Trades { get; init; }
 
     /// <summary>
-    /// The share of the candles the coin was held during (a fraction).
+    /// The share of the time the money was in the coin (a fraction): the average, over the candles of the
+    /// period, of the share of the slots that were in the coin.
     /// </summary>
     public double TimeInMarket { get; init; }
 
@@ -115,13 +117,13 @@ public sealed record StrategyResult
     public IReadOnlyList<double> Equity { get; init; } = [];
 
     /// <summary>
-    /// The number of candles at the beginning of the period after which the strategy had to decide with
-    /// less history than it asks for (see <see cref="IBacktestStrategy.WarmUp"/>); 0 if it had it all.
+    /// The number of candles at the beginning of the period after which the bot had to decide with
+    /// less history than it asks for (see <see cref="IBotIndicator.WarmUp"/>); 0 if it had it all.
     /// </summary>
     public int MissingHistory { get; init; }
 
     /// <summary>
-    /// "True" if the strategy was tested.
+    /// "True" if the bot was tested.
     /// </summary>
     public bool IsAvailable => Problem == null;
 }
@@ -173,21 +175,24 @@ public sealed record BacktestReport
     public IReadOnlyDictionary<MarketRegime, int> Months { get; init; } = new Dictionary<MarketRegime, int>();
 
     /// <summary>
-    /// The results of the strategies, in the order the strategies were given in.
+    /// The results of the bots, in the order the bots were given in.
     /// </summary>
-    public IReadOnlyList<StrategyResult> Strategies { get; init; } = [];
+    public IReadOnlyList<BotResult> Bots { get; init; } = [];
 }
 
 /// <summary>
-/// Replays a history of candles through trading strategies.
+/// Replays a history of candles through trading bots (see <see cref="LadderSetup"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// A strategy decides after the close of each candle whether to hold the coin or USDT, and the change is
-/// made at that closing price, with everything the account has. So the position taken after a candle earns
-/// the return of the next one, and a decision never uses a price that was not known when it was made.
+/// The money of a bot is split into as many slots as the bot has steps, and a step moves its whole slot
+/// into the coin or back into USDT (<see cref="SlotAccount"/>). A bot decides after the close of each
+/// candle, and the change is made at that closing price. So what is bought after a candle earns the
+/// return of the next one, and a decision never uses a price that was not known when it was made. A bot
+/// on the price itself has orders waiting at its levels instead, which were fixed before the candle began:
+/// they are filled when the candle reaches them (<see cref="LadderBot"/>).
 /// The fee is charged on what is received, as in the Trade Simulator. Nothing is traded at a candle
-/// without trading (a gap in the history): the position stays as it is. What is held at the end
+/// without trading (a gap in the history): the steps stay as they are. What is held at the end
 /// is valued at the last closing price, without a fee.
 /// </para>
 /// <para>
@@ -198,12 +203,12 @@ public sealed record BacktestReport
 /// <para>
 /// The calendar months of the period are sorted by what the price did in them: a month is a rising one
 /// if the price rose by <see cref="BacktestOptions.RegimeThreshold"/> or more, a falling one if it fell
-/// by as much, and a flat one otherwise. Each strategy gets figures for the months of each kind,
-/// since a strategy that keeps up with a rising market may do nothing for a falling one.
+/// by as much, and a flat one otherwise. Each bot gets figures for the months of each kind,
+/// since a bot that keeps up with a rising market may do nothing for a falling one.
 /// </para>
 /// <para>
 /// The period can be split into a tuning part and a check part (<see cref="BacktestOptions.CheckShare"/>):
-/// the last days are set aside, and each strategy gets its figures for the two parts. The strategies run
+/// the last days are set aside, and each bot gets its figures for the two parts. The bots run
 /// through the whole period without interruption; only the figures are split. Parameters that were chosen
 /// by the results of the first part have not seen the second one, which shows what they are worth.
 /// </para>
@@ -216,7 +221,7 @@ public static class Backtester
     private const int SecondsInDay = 24 * 60 * 60;
 
     /// <summary>
-    /// What the candles of a backtest have in common for all the strategies.
+    /// What the candles of a backtest have in common for all the bots.
     /// </summary>
     private sealed class Timeline
     {
@@ -224,6 +229,21 @@ public static class Backtester
         /// The closing prices; a candle without trading repeats the price of the one before it.
         /// </summary>
         public double[] Closes;
+
+        /// <summary>
+        /// The opening prices; that of a candle without trading is its closing price.
+        /// </summary>
+        public double[] Opens;
+
+        /// <summary>
+        /// The lowest prices; that of a candle without trading is its closing price.
+        /// </summary>
+        public double[] Lows;
+
+        /// <summary>
+        /// The highest prices; that of a candle without trading is its closing price.
+        /// </summary>
+        public double[] Highs;
 
         /// <summary>
         /// "True" for the candles with trading.
@@ -267,19 +287,19 @@ public static class Backtester
     }
 
     /// <summary>
-    /// Replays the given candles through the given strategies.
+    /// Replays the given candles through the given bots.
     /// </summary>
     /// <param name="candles">Consecutive closed candles of one size (a day at most), the oldest first;
     /// the gaps in trading are filled with invalid candles, the first candle is a valid one.</param>
     /// <param name="first">Index of the first candle of the tested period (1 or greater). The candles
     /// before it are the history the first decisions are made from.</param>
-    /// <param name="strategies">The strategies.</param>
+    /// <param name="bots">The bots.</param>
     /// <param name="options">The settings.</param>
     public static BacktestReport Run(IReadOnlyList<KLine> candles, int first,
-        IReadOnlyList<IBacktestStrategy> strategies, BacktestOptions options)
+        IReadOnlyList<LadderSetup> bots, BacktestOptions options)
     {
         ArgumentNullException.ThrowIfNull(candles);
-        ArgumentNullException.ThrowIfNull(strategies);
+        ArgumentNullException.ThrowIfNull(bots);
         ArgumentNullException.ThrowIfNull(options);
 
         if (!(options.FeeRate >= 0 && options.FeeRate < 1))
@@ -313,8 +333,7 @@ public static class Backtester
             Months = timeline.Days
                 .Select((x, i) => (Month: new DateTime(x.Year, x.Month, 1), Regime: timeline.RegimeOf[i]))
                 .Distinct().GroupBy(x => x.Regime).ToDictionary(x => x.Key, x => x.Count()),
-            Strategies = strategies.Select(x => Replay(x, candles[first].OpenTime, timeline, options.FeeRate))
-                .ToArray(),
+            Bots = bots.Select(x => Replay(x, candles[first].OpenTime, timeline, options.FeeRate)).ToArray(),
         };
     }
 
@@ -339,7 +358,7 @@ public static class Backtester
         candle != null && !candle.IsInvalid() && double.IsFinite(candle.ClosePrice) && candle.ClosePrice > 0;
 
     /// <summary>
-    /// Prepares what the given candles have in common for all the strategies.
+    /// Prepares what the given candles have in common for all the bots.
     /// </summary>
     private static Timeline CreateTimeline(IReadOnlyList<KLine> candles, int first, double regimeThreshold)
     {
@@ -352,12 +371,18 @@ public static class Backtester
             throw new ArgumentException("The candles must be of a size that a day is a multiple of.", nameof(candles));
 
         var closes = new double[candles.Count];
+        var opens = new double[candles.Count];
+        var lows = new double[candles.Count];
+        var highs = new double[candles.Count];
         var tradable = new bool[candles.Count];
 
         for (var i = 0; i < candles.Count; i++)
         {
             tradable[i] = IsTradable(candles[i]);
             closes[i] = tradable[i] ? candles[i].ClosePrice : closes[i - 1];
+            (opens[i], lows[i], highs[i]) = tradable[i]
+                ? (candles[i].OpenPrice, candles[i].LowPrice, candles[i].HighPrice)
+                : (closes[i], closes[i], closes[i]);
         }
 
         var dayOf = new int[candles.Count];
@@ -406,6 +431,9 @@ public static class Backtester
         return new Timeline
         {
             Closes = closes,
+            Opens = opens,
+            Lows = lows,
+            Highs = highs,
             Tradable = tradable,
             First = first,
             DayOf = dayOf,
@@ -416,21 +444,21 @@ public static class Backtester
     }
 
     /// <summary>
-    /// Replays the given strategy.
+    /// Replays the given bot.
     /// </summary>
-    /// <param name="strategy">The strategy.</param>
+    /// <param name="setup">The bot.</param>
     /// <param name="begin">The open time of the first candle of the tested period.</param>
     /// <param name="timeline">The candles.</param>
     /// <param name="feeRate">The fee charged on every purchase and sale.</param>
-    private static StrategyResult Replay(IBacktestStrategy strategy, DateTime begin, Timeline timeline, double feeRate)
+    private static BotResult Replay(LadderSetup setup, DateTime begin, Timeline timeline, double feeRate)
     {
-        ArgumentNullException.ThrowIfNull(strategy);
+        ArgumentNullException.ThrowIfNull(setup);
 
-        if (strategy.AvailableFrom is { } availableFrom && begin < availableFrom)
-            return new StrategyResult
+        if (setup.AvailableFrom is { } availableFrom && begin < availableFrom)
+            return new BotResult
             {
-                Name = strategy.Name,
-                Rule = strategy.Rule,
+                Name = setup.Name,
+                Rule = setup.Rule,
                 Problem = FormattableString.Invariant(
                     $"It was fitted to the candles before {availableFrom:yyyy-MM-dd HH:mm} (UTC), ") +
                           "so it can only be tested from that moment on.",
@@ -438,62 +466,78 @@ public static class Backtester
 
         var (closes, tradable, first) = (timeline.Closes, timeline.Tradable, timeline.First);
         var last = closes.Length - 1;
-        var warmUp = Math.Max(0, strategy.WarmUp);
+        var warmUp = Math.Max(0, setup.WarmUp);
 
         // The decisions that count are made after the candles from the one before the period to the last
-        // but one. A strategy that has not seen the candles it asks for by then was not tested:
+        // but one. A bot that has not seen the candles it asks for by then was not tested:
         // it would be reported as one that made nothing.
         if (warmUp >= last)
-            return new StrategyResult
+            return new BotResult
             {
-                Name = strategy.Name,
-                Rule = strategy.Rule,
+                Name = setup.Name,
+                Rule = setup.Rule,
                 Problem = FormattableString.Invariant(
                     $"It needs {warmUp:N0} candles before it can decide, and there are only {closes.Length:N0} ") +
                           "up to the end of the period. Test a longer period, or make the bot faster.",
             };
 
-        // The strategy sees as many candles before its first decision as it asks for and no more. So what
-        // it does within the period does not depend on how much history was loaded for the other strategies.
+        // The indicator sees as many candles before the first decision as it asks for and no more. So what
+        // the bot does within the period does not depend on how much history was loaded for the other bots.
         var start = Math.Max(0, first - 1 - warmUp);
-        var decided = strategy.Decide(start == 0
+        var values = setup.Indicator.Compute(start == 0
             ? closes
             : new ArraySegment<double>(closes, start, closes.Length - start));
 
-        if (decided == null || decided.Length != closes.Length - start)
-            throw new InvalidOperationException($"The strategy \"{strategy.Name}\" has not decided for every candle.");
+        if (values == null || values.Length != closes.Length - start)
+            throw new InvalidOperationException($"The indicator of \"{setup.Name}\" has no value for every candle.");
 
-        var decisions = new bool[closes.Length];
-        decided.CopyTo(decisions, start);
-        var afterFee = 1 - feeRate;
+        var bot = new LadderBot(setup);
+        var account = new SlotAccount(bot.StepCount, feeRate);
+        var fills = new List<LadderFill>();
         var growth = new double[timeline.Days.Length];
         var equity = new double[timeline.Days.Length];
-
-        // The first position is taken at the close of the candle before the period.
-        var holding = tradable[first - 1] && decisions[first - 1];
-        var value = holding ? afterFee : 1.0;
-        var trades = holding ? 1 : 0;
-        var candlesHeld = 0;
+        var slotCandles = 0L;
         var valueAtDayStart = 1.0;
+
+        void Trade()
+        {
+            foreach (var fill in fills)
+                account.Apply(fill);
+
+            fills.Clear();
+        }
+
+        // The first decision is made at the close of the candle before the period.
+        if (tradable[first - 1])
+        {
+            bot.Start(values[first - 1 - start], closes[first - 1], fills);
+            Trade();
+        }
 
         for (var i = first; i <= last; i++)
         {
-            if (holding)
-            {
-                value *= closes[i] / closes[i - 1];
-                candlesHeld++;
-            }
+            slotCandles += account.SlotsInCoin;
 
-            // A position taken at the last close would earn nothing: there is no candle after it.
-            if (i < last && tradable[i] && decisions[i] != holding)
+            // Nothing is decided at a candle without trading. A position taken at the last close would earn
+            // nothing, since there is no candle after it; an order that waits at a level is filled
+            // within the last candle like within any other.
+            if (tradable[i])
             {
-                holding = decisions[i];
-                value *= afterFee;
-                trades++;
+                if (bot.IsStarted)
+                {
+                    if (i < last || setup.Indicator.TradesAtLevel)
+                        bot.Step(values[i - start], timeline.Opens[i], timeline.Lows[i], timeline.Highs[i],
+                            closes[i], fills);
+                }
+                else if (i < last)
+                    bot.Start(values[i - start], closes[i], fills);
+
+                Trade();
             }
 
             if (i == last || timeline.DayOf[i + 1] != timeline.DayOf[i])
             {
+                var value = account.GetValue(closes[i]);
                 var day = timeline.DayOf[i];
                 growth[day] = value / valueAtDayStart;
                 equity[day] = value;
@@ -519,16 +563,16 @@ public static class Backtester
                 within.Select((x, i) => x && timeline.IsFullDay[i]).ToArray());
         }
 
-        return new StrategyResult
+        return new BotResult
         {
-            Name = strategy.Name,
-            Rule = strategy.Rule,
+            Name = setup.Name,
+            Rule = setup.Rule,
             Tuning = timeline.IsSplit ? Part(0, timeline.CheckFrom) : null,
             Check = timeline.IsSplit ? Part(timeline.CheckFrom, growth.Length) : null,
             Total = PerformanceCalculator.Summarize(growth, all, timeline.IsFullDay),
             Regimes = regimes,
-            Trades = trades,
-            TimeInMarket = (double)candlesHeld / (last - first + 1),
+            Trades = account.TradeCount,
+            TimeInMarket = (double)slotCandles / ((long)bot.StepCount * (last - first + 1)),
             Equity = equity,
             MissingHistory = Math.Max(0, warmUp + 1 - first),
         };

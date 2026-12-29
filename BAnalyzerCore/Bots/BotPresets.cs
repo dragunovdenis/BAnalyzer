@@ -46,7 +46,13 @@ public sealed class BuyAndHoldPreset : BotPreset
 
     /// <inheritdoc/>
     protected override PreparedBot PrepareValid(BotDefinition definition, BotContext context) =>
-        new PreparedStrategy(new BuyAndHoldStrategy());
+        new PreparedLadder(CreateSetup());
+
+    /// <summary>
+    /// Returns the bot: one step on the price that buys above zero, which is at once, and never sells.
+    /// </summary>
+    public static LadderSetup CreateSetup() => new("Buy and hold", "Buys at the start and never sells.",
+        new PriceIndicator(), LadderDirection.Trend, [new LadderStep(0, double.NegativeInfinity)]);
 }
 
 /// <summary>
@@ -87,11 +93,19 @@ public sealed class MovingAveragePreset : BotPreset
 
     /// <inheritdoc/>
     protected override string DescribeValid(BotDefinition definition) =>
-        new MovingAverageStrategy(GetInteger(definition, Period)).Name;
+        CreateSetup(GetInteger(definition, Period)).Name;
 
     /// <inheritdoc/>
     protected override PreparedBot PrepareValid(BotDefinition definition, BotContext context) =>
-        new PreparedStrategy(new MovingAverageStrategy(GetInteger(definition, Period)));
+        new PreparedLadder(CreateSetup(GetInteger(definition, Period)));
+
+    /// <summary>
+    /// Returns the bot with the given period: one step that holds the coin while the price is above
+    /// its average, that is, while the price against the average is above zero.
+    /// </summary>
+    public static LadderSetup CreateSetup(int period) => new($"SMA({period})",
+        $"Holds the coin while the price is above its average of the last {period} candles.",
+        new PriceAgainstAverageIndicator(period), LadderDirection.Trend, [new LadderStep(0, 0)]);
 }
 
 /// <summary>
@@ -153,17 +167,27 @@ public sealed class CrossoverPreset : BotPreset
             ? null : "The short period must be smaller than the long period.";
 
     /// <summary>
-    /// Returns the strategy of the given valid definition.
+    /// Returns the bot of the given valid definition.
     /// </summary>
-    private static CrossoverStrategy Create(BotDefinition definition) =>
-        new(GetInteger(definition, ShortPeriod), GetInteger(definition, LongPeriod));
+    private LadderSetup Create(BotDefinition definition) =>
+        CreateSetup(GetInteger(definition, ShortPeriod), GetInteger(definition, LongPeriod));
 
     /// <inheritdoc/>
     protected override string DescribeValid(BotDefinition definition) => Create(definition).Name;
 
     /// <inheritdoc/>
     protected override PreparedBot PrepareValid(BotDefinition definition, BotContext context) =>
-        new PreparedStrategy(Create(definition));
+        new PreparedLadder(Create(definition));
+
+    /// <summary>
+    /// Returns the bot with the given periods: one step that holds the coin while the short average
+    /// is above the long one.
+    /// </summary>
+    public static LadderSetup CreateSetup(int shortPeriod, int longPeriod) => new(
+        $"SMA({shortPeriod}/{longPeriod}) crossover",
+        $"Holds the coin while the average of the last {shortPeriod} candles " +
+        $"is above the average of the last {longPeriod}.",
+        new AveragesIndicator(shortPeriod, longPeriod), LadderDirection.Trend, [new LadderStep(0, 0)]);
 }
 
 /// <summary>
@@ -239,9 +263,9 @@ public sealed class MacdPreset : BotPreset
             ? null : "The fast period must be smaller than the slow period.";
 
     /// <summary>
-    /// Returns the strategy of the given valid definition.
+    /// Returns the bot of the given valid definition.
     /// </summary>
-    private static MacdStrategy Create(BotDefinition definition) => new(GetInteger(definition, FastPeriod),
+    private LadderSetup Create(BotDefinition definition) => CreateSetup(GetInteger(definition, FastPeriod),
         GetInteger(definition, SlowPeriod), GetInteger(definition, SignalPeriod));
 
     /// <inheritdoc/>
@@ -249,7 +273,16 @@ public sealed class MacdPreset : BotPreset
 
     /// <inheritdoc/>
     protected override PreparedBot PrepareValid(BotDefinition definition, BotContext context) =>
-        new PreparedStrategy(Create(definition));
+        new PreparedLadder(Create(definition));
+
+    /// <summary>
+    /// Returns the bot with the given periods: one step that holds the coin while the MACD line
+    /// is above its signal line.
+    /// </summary>
+    public static LadderSetup CreateSetup(int fastPeriod, int slowPeriod, int signalPeriod) => new(
+        $"MACD({fastPeriod},{slowPeriod},{signalPeriod})",
+        "Holds the coin while the MACD line is above its signal line.",
+        new MacdIndicator(fastPeriod, slowPeriod, signalPeriod), LadderDirection.Trend, [new LadderStep(0, 0)]);
 }
 
 /// <summary>
@@ -314,12 +347,17 @@ public sealed class BollingerPreset : BotPreset
     public static double GetWidthLimit(int period) => Math.Sqrt(Math.Max(0, period - 1));
 
     /// <inheritdoc/>
-    protected override string GetCombinationProblem(BotDefinition definition)
+    protected override string GetCombinationProblem(BotDefinition definition) =>
+        GetWidthProblem(GetInteger(definition, Period), (double)GetNumber(definition, Width));
+
+    /// <summary>
+    /// Returns what is wrong with a band of the given period and width, or "null" if the price can leave it.
+    /// </summary>
+    public static string GetWidthProblem(int period, double width)
     {
-        var period = GetInteger(definition, Period);
         var limit = GetWidthLimit(period);
 
-        return (double)GetNumber(definition, Width) < limit
+        return width < limit
             ? null
             : FormattableString.Invariant($"With a period of {period} the price is never {limit:0.##} or more ") +
               "standard deviations away from its average, so the bot could never trade: " +
@@ -327,17 +365,26 @@ public sealed class BollingerPreset : BotPreset
     }
 
     /// <summary>
-    /// Returns the strategy of the given valid definition.
+    /// Returns the bot of the given valid definition.
     /// </summary>
-    private static BollingerStrategy Create(BotDefinition definition) =>
-        new(GetInteger(definition, Period), (double)GetNumber(definition, Width));
+    private LadderSetup Create(BotDefinition definition) =>
+        CreateSetup(GetInteger(definition, Period), (double)GetNumber(definition, Width));
 
     /// <inheritdoc/>
     protected override string DescribeValid(BotDefinition definition) => Create(definition).Name;
 
     /// <inheritdoc/>
     protected override PreparedBot PrepareValid(BotDefinition definition, BotContext context) =>
-        new PreparedStrategy(Create(definition));
+        new PreparedLadder(Create(definition));
+
+    /// <summary>
+    /// Returns the bot with the given band: one step that buys below the lower band (a place in the band
+    /// below 0) and sells above the upper one (a place above 1).
+    /// </summary>
+    public static LadderSetup CreateSetup(int period, double width) => new(
+        FormattableString.Invariant($"Bollinger({period},{width})"),
+        "Buys when the price closes below the lower Bollinger band and sells when it closes above the upper one.",
+        new BandPositionIndicator(period, width), LadderDirection.Reversion, [new LadderStep(0, 1)]);
 }
 
 /// <summary>
@@ -367,16 +414,36 @@ public sealed class NetworkPreset : BotPreset
     /// <summary>
     /// The probability above which the coin is held.
     /// </summary>
-    public static BotParameter Threshold { get; } = BotParameter.Number("threshold", "Hold above P(up)",
+    public static BotParameter Threshold { get; } = BotParameter.Number("threshold", "Buy above P(up)",
         (decimal)BacktestRunner.DefaultModelThreshold, 0.5m, 0.99m, 2, new(
-            "The bot holds the coin after a candle only if the network gives the next candle a probability of " +
-            "closing higher that is above this value. Otherwise it holds USDT.",
+            "The bot buys the coin after a candle if the network gives the next candle a probability of " +
+            "closing higher that is above this value. With the same value under \"Sell at or below P(up)\" " +
+            "it simply holds the coin while the probability is above this value, and USDT otherwise.",
             "0.5 follows every prediction of \"up\", however weak: many trades and many fees.\n" +
             "A higher value keeps only the predictions the network is more confident about: fewer trades and " +
             "less time in the market. Too high a value leaves no trades at all.\n" +
             "Do not pick the value that gives the best result for the tested period: that result would be too " +
             "good to be true. Pick it beforehand, or judge it by the check part of the period.",
             "0.55, the value RnnPredictor uses in its own backtest, so that the two agree."));
+
+    /// <summary>
+    /// The probability at or below which the coin is sold.
+    /// </summary>
+    public static BotParameter SellThreshold { get; } = BotParameter.Number("sell", "Sell at or below P(up)",
+        (decimal)BacktestRunner.DefaultModelThreshold, 0.01m, 0.99m, 2, new(
+            "Once the bot holds the coin, it sells after a candle for which the network gives the next candle " +
+            "a probability of closing higher that is this value or lower. It can't be above the value the " +
+            "bot buys at.",
+            "The same value as \"Buy above P(up)\": the bot follows every change of mind of the network. A " +
+            "probability that wobbles around the value makes it buy and sell again and again, and every " +
+            "change costs a fee.\n" +
+            "A lower value: the bot buys when the network is confident and keeps the coin until the network " +
+            "has clearly changed its mind, e.g. buy above 0.55, sell at or below 0.50. Fewer trades and fewer " +
+            "fees, but it also stays in a little longer when the price has turned.\n" +
+            "A much lower value keeps the coin through almost anything: the bot then sells rarely, and a " +
+            "single confident prediction decides what it holds for a long time.",
+            "The value the bot buys at, or up to 0.05 below it.")).WithAllowedNote(
+            "0.01 to 0.99, and not above \"Buy above P(up)\".");
 
     /// <inheritdoc/>
     public override string Id => "rnn";
@@ -387,8 +454,9 @@ public sealed class NetworkPreset : BotPreset
     /// <inheritdoc/>
     public override BotPresetHelp Help { get; } = new(
         "Follows a neural network trained with RnnPredictor. After each candle the network gives the " +
-        "probability that the next candle closes higher; the bot holds the coin while that probability is " +
-        "above a threshold.",
+        "probability that the next candle closes higher. The bot buys when that probability is above one " +
+        "level and sells when it is at or below another; with the same level for both, as a new bot has " +
+        "it, it holds the coin while the probability is above that level.",
         "Only as far as the network really predicts better than chance, and by enough to pay for the trades. " +
         "RnnPredictor shows how good the predictions are; the Backtester shows what is left after fees.",
         "Fees decide. A network that changes its mind every few candles pays the fee every time, and an edge " +
@@ -396,7 +464,22 @@ public sealed class NetworkPreset : BotPreset
         "\"Buy and hold\" over the same period.");
 
     /// <inheritdoc/>
-    public override IReadOnlyList<BotParameter> Parameters { get; } = [Network, Threshold];
+    public override IReadOnlyList<BotParameter> Parameters { get; } = [Network, Threshold, SellThreshold];
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A bot that was stored before it could sell at another probability sells at the one it buys at.
+    /// </remarks>
+    public override string GetValue(BotDefinition definition, BotParameter parameter) =>
+        parameter.Key == SellThreshold.Key && definition?.GetValue(SellThreshold.Key) == null
+            ? base.GetValue(definition, Threshold)
+            : base.GetValue(definition, parameter);
+
+    /// <inheritdoc/>
+    protected override string GetCombinationProblem(BotDefinition definition) =>
+        GetNumber(definition, SellThreshold) <= GetNumber(definition, Threshold)
+            ? null
+            : "The probability the bot sells at can't be above the one it buys at.";
 
     /// <summary>
     /// The largest number of characters of the name of a file that are shown in the name of a bot.
@@ -423,42 +506,76 @@ public sealed class NetworkPreset : BotPreset
     /// Returns the name of the bot that follows the network stored in the given file
     /// and holds the coin above the given probability.
     /// </summary>
-    public static string GetName(string fileName, double threshold) =>
-        FormattableString.Invariant($"RNN {GetTag(fileName)} (P(up) > {threshold:0.00})");
+    public static string GetName(string fileName, double threshold) => GetName(fileName, threshold, threshold);
+
+    /// <summary>
+    /// Returns the name of the bot that follows the network stored in the given file, buys above the one
+    /// given probability and sells at or below the other.
+    /// </summary>
+    public static string GetName(string fileName, double buyThreshold, double sellThreshold) =>
+        buyThreshold == sellThreshold
+            ? FormattableString.Invariant($"RNN {GetTag(fileName)} (P(up) > {buyThreshold:0.00})")
+            : FormattableString.Invariant(
+                $"RNN {GetTag(fileName)} (buy > {buyThreshold:0.00}, sell ≤ {sellThreshold:0.00})");
 
     /// <summary>
     /// Returns a definition of a bot that follows the network stored in the given file.
     /// </summary>
     /// <param name="fileName">The name of the file of the network (a path is reduced to the name).</param>
-    /// <param name="threshold">The probability above which the coin is held.</param>
-    public static BotDefinition CreateDefinition(string fileName, double threshold)
+    /// <param name="threshold">The probability above which the coin is bought.</param>
+    /// <param name="sellThreshold">The probability at or below which the coin is sold; "null" for the one
+    /// it is bought above.</param>
+    public static BotDefinition CreateDefinition(string fileName, double threshold, double? sellThreshold = null)
     {
         var result = new BotDefinition { PresetId = "rnn" };
         result.SetValue(Network.Key, Path.GetFileName(fileName));
         result.SetValue(Threshold.Key, BotParameter.Format((decimal)threshold, Threshold.Decimals));
+        result.SetValue(SellThreshold.Key,
+            BotParameter.Format((decimal)(sellThreshold ?? threshold), SellThreshold.Decimals));
         return result;
     }
 
     /// <inheritdoc/>
-    protected override string DescribeValid(BotDefinition definition) =>
-        GetName(definition.GetValue(Network.Key), (double)GetNumber(definition, Threshold));
+    protected override string DescribeValid(BotDefinition definition) => GetName(definition.GetValue(Network.Key),
+        (double)GetNumber(definition, Threshold), (double)GetNumber(definition, SellThreshold));
 
     /// <inheritdoc/>
     protected override PreparedBot PrepareValid(BotDefinition definition, BotContext context)
     {
         var threshold = (double)GetNumber(definition, Threshold);
+        var sellThreshold = (double)GetNumber(definition, SellThreshold);
+        var fileName = definition.GetValue(Network.Key);
+        var rule = threshold == sellThreshold
+            ? "Holds the coin after each candle for which the network gives the next one a " +
+              FormattableString.Invariant($"probability above {threshold:0.##} of closing higher.")
+            : "Buys after a candle for which the network gives the next one a probability above " +
+              FormattableString.Invariant($"{threshold:0.##} of closing higher, and sells when that ") +
+              FormattableString.Invariant($"probability is {sellThreshold:0.##} or lower.");
 
+        return Prepare(context, fileName, x => new LadderSetup(GetName(fileName, threshold, sellThreshold), rule, x,
+            LadderDirection.Trend, [new LadderStep(threshold, sellThreshold)]));
+    }
+
+    /// <summary>
+    /// Makes a bot that follows the network stored in the given file ready to be tested on the given market.
+    /// </summary>
+    /// <param name="context">The market.</param>
+    /// <param name="fileName">The name of the file of the network (a path is reduced to the name).</param>
+    /// <param name="create">Returns the bot for the given indicator, which is the probability the network
+    /// gives the next candle of closing higher.</param>
+    internal static PreparedBot Prepare(BotContext context, string fileName,
+        Func<ProbabilityIndicator, LadderSetup> create)
+    {
         if (string.IsNullOrWhiteSpace(context.ModelsFolder))
             return new UnusableBot("The folder of the networks is not known.");
 
         // Only the name of the file is stored: the networks are always looked for in their folder.
-        var fileName = Path.GetFileName(definition.GetValue(Network.Key));
-        var path = Path.Combine(context.ModelsFolder, fileName);
+        var path = Path.Combine(context.ModelsFolder, Path.GetFileName(fileName ?? string.Empty));
         LoadedNetwork network;
 
         try
         {
-            // Bots that follow the same network with different thresholds load it once.
+            // Bots that follow the same network load it once.
             network = context.Share(path, () => new LoadedNetwork(PredictorModelStore.Load(path)));
         }
         catch (Exception e)
@@ -469,7 +586,7 @@ public sealed class NetworkPreset : BotPreset
         var info = network.Model.Info;
 
         if (BacktestRunner.Matches(info, context.Exchange, context.Symbol, context.Granularity))
-            return new PreparedNetwork(network, GetName(fileName, threshold), threshold);
+            return new PreparedNetwork(network, create);
 
         return new UnusableBot(info.Test is { Count: > 0 }
             ? $"The network predicts {info.Symbol} at {info.Granularity.Name} on {info.Exchange}, " +
@@ -525,7 +642,8 @@ public sealed class NetworkPreset : BotPreset
     /// <summary>
     /// A bot that follows a loaded network and is ready to be tested.
     /// </summary>
-    private sealed class PreparedNetwork(LoadedNetwork network, string name, double threshold) : PreparedBot
+    private sealed class PreparedNetwork(LoadedNetwork network, Func<ProbabilityIndicator, LadderSetup> create)
+        : PreparedBot
     {
         /// <summary>
         /// What is known about the network.
@@ -539,22 +657,21 @@ public sealed class NetworkPreset : BotPreset
         public override string AuxiliarySymbol => _info.HasAuxiliary ? _info.AuxiliarySymbol : null;
 
         /// <inheritdoc/>
-        public override IBacktestStrategy CreateStrategy(IReadOnlyList<KLine> candles,
+        public override LadderSetup CreateSetup(IReadOnlyList<KLine> candles,
             IReadOnlyList<KLine> auxiliaryCandles)
         {
-            // The prediction made after a candle is that of the next one, which is what a strategy decides on.
+            // The prediction made after a candle is that of the next one, which is what a bot decides on.
             var probabilities = network.Predict(candles, auxiliaryCandles);
-
-            return new ProbabilityStrategy(name, probabilities, threshold, BacktestRunner.GetFirstUnseenTime(_info));
+            return create(new ProbabilityIndicator(probabilities, BacktestRunner.GetFirstUnseenTime(_info)));
         }
 
         /// <inheritdoc/>
-        public override string Check(IBacktestStrategy strategy, IReadOnlyList<KLine> candles, int first,
+        public override string Check(LadderSetup setup, IReadOnlyList<KLine> candles, int first,
             out string warning)
         {
             warning = null;
 
-            if (strategy is not ProbabilityStrategy predictions)
+            if (setup?.Indicator is not ProbabilityIndicator predictions)
                 return null;
 
             // The decisions that count are those made after the candles from the one before the period
@@ -596,8 +713,13 @@ public static class BotCatalog
     public static IReadOnlyList<BotPreset> Presets { get; } =
     [
         new BuyAndHoldPreset(), new MovingAveragePreset(), new CrossoverPreset(), new MacdPreset(),
-        new BollingerPreset(), new NetworkPreset(),
+        new BollingerPreset(), new RsiPreset(), new GridPreset(), new NetworkPreset(), new CustomPreset(),
     ];
+
+    /// <summary>
+    /// The identifiers of the presets a backtest starts with.
+    /// </summary>
+    private static readonly string[] DefaultIds = ["hold", "sma", "crossover", "macd", "bollinger"];
 
     /// <summary>
     /// Returns the preset with the given identifier, or "null" if there is none.
@@ -616,10 +738,9 @@ public static class BotCatalog
         Find(definition)?.Describe(definition) ?? $"Unknown kind of bot \"{definition?.PresetId}\"";
 
     /// <summary>
-    /// Returns the bots a backtest starts with: the ones that need nothing but the prices,
+    /// Returns the bots a backtest starts with: the yardstick and four well-known rules,
     /// each with the default values of its parameters.
     /// </summary>
-    public static IReadOnlyList<BotDefinition> CreateDefaultDefinitions() => Presets
-        .Where(x => x.Parameters.All(y => y.Kind != BotParameterKind.Network))
-        .Select(x => x.CreateDefinition()).ToArray();
+    public static IReadOnlyList<BotDefinition> CreateDefaultDefinitions() =>
+        DefaultIds.Select(x => Find(x).CreateDefinition()).ToArray();
 }

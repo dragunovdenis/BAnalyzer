@@ -78,8 +78,9 @@ would have made. Everything is saved, so you can continue later.
 
 ## Backtester
 
-Replay the history of a coin through trading bots: buy-and-hold, moving averages, MACD, Bollinger Bands and a network trained with
-RnnPredictor. Add, copy and remove bots and change their parameters to see what each of them does. For each bot you get the return
+Replay the history of a coin through trading bots: buy-and-hold, moving averages, MACD, Bollinger Bands, RSI, grid trading, a
+network trained with RnnPredictor, and a general bot you set up yourself. Add, copy and remove bots and change their parameters to
+see what each of them does. For each bot you get the return
 and the Sharpe ratio after fees, separately for rising, flat and falling months and for a tuning and a check part of the period, and
 a chart of the return over time. A network is tested only on candles it was not trained on.
 

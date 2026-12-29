@@ -74,14 +74,19 @@ public static class BacktestHelp
 
         var sections = new List<HelpSection>
         {
-            new(parameter.IsNumeric ? Choose : "Good to know", parameter.Help.HowToChoose),
+            new(parameter.Kind == BotParameterKind.Network ? "Good to know" : Choose, parameter.Help.HowToChoose),
         };
 
         if (parameter.IsNumeric)
             sections.Add(new HelpSection("Values",
-                $"Default: {parameter.Default}.\nAllowed: {parameter.DescribeRange()}" +
-                (parameter.Kind == BotParameterKind.Integer ? ", whole numbers." : ".") +
+                $"Default: {parameter.Default}.\nAllowed: " +
+                (parameter.AllowedNote ?? parameter.DescribeRange() +
+                    (parameter.Kind == BotParameterKind.Integer ? ", whole numbers." : ".")) +
                 (parameter.Help.Typical != null ? $"\nTypical: {parameter.Help.Typical}" : string.Empty)));
+        else if (parameter.Kind == BotParameterKind.Choice)
+            sections.Add(new HelpSection("Values",
+                $"Default: {parameter.GetChoiceLabel(parameter.Default)}.\n" +
+                $"Choices: {string.Join("; ", parameter.Choices.Select(x => x.Label))}."));
 
         return new HelpTopic($"{preset.Name}: {parameter.Label}", parameter.Help.Meaning, sections.ToArray());
     }
@@ -89,7 +94,8 @@ public static class BacktestHelp
     /// <summary>Exchange, coin and candle size selectors.</summary>
     public static HelpTopic Market { get; } = new("Exchange, coin and candle size",
         "What is tested: the price history of the selected coin on the selected exchange. The candle size is the " +
-        "time span of one candle, e.g. one hour. Every bot decides once per candle, after it has closed.",
+        "time span of one candle, e.g. one hour. A bot decides once per candle, after it has closed; a bot on " +
+        "the price itself, like a grid, has orders waiting at its levels and trades within the candle.",
         new HelpSection("How to choose the candle size",
             "Shorter candles: more decisions and more trades, so the fees weigh more. A bot that changes " +
             "its mind every few candles can lose to the fees alone.\n" +
@@ -128,7 +134,8 @@ public static class BacktestHelp
             "Exchanges charge about 0.1 % for a spot trade. Enter 0 to see what a bot would make without " +
             "fees, and compare: the difference is what trading often costs."),
         new HelpSection("Why it matters",
-            "A bot that trades 1,000 times at 0.1 % keeps about 37 % of its money before any gain or loss. " +
+            "A bot that trades 1,000 times with all its money at 0.1 % keeps about 37 % of it before any gain " +
+            "or loss; a bot with several steps pays the fee on the part it moves. " +
             "Look at the number of trades next to the return."),
         new HelpSection("Values", "Default: 0.1.\nAllowed: 0 to 10."));
 
@@ -158,9 +165,26 @@ public static class BacktestHelp
 
     /// <summary>The list of bots.</summary>
     public static HelpTopic Bots { get; } = new("Bots",
-        "The trading rules that are tested. Every bot holds either the coin or USDT, with everything it has. " +
-        "It decides after a candle has closed and trades at that closing price, so it never uses a price that " +
-        "was not known yet.",
+        "The trading rules that are tested. A bot watches one number (the price, an average, an index, the " +
+        "forecast of a network) and moves its money into the coin and back when that number passes the levels " +
+        "of the bot. It decides after a candle has closed and trades at that closing price, so it never uses " +
+        "a price that was not known yet.",
+        new HelpSection("Kinds of bots",
+            "Buy and hold: buys at the start and keeps the coin; the yardstick.\n" +
+            "SMA, SMA crossover, MACD: trend followers; they hold the coin while the price is rising by their " +
+            "measure.\n" +
+            "Bollinger, RSI: bets on a return; they buy after a fall that went far and sell after a rise.\n" +
+            "Grid: buys a part of the money at each of several price levels and sells it one level higher.\n" +
+            "RNN: follows a network trained with RnnPredictor.\n" +
+            "Custom: the general bot all the others are made of, with everything open."),
+        new HelpSection("Steps",
+            "Most bots are all in the coin or all in USDT. A grid and a custom bot can have several steps: the " +
+            "money is divided into as many equal parts, and each step moves its part at its own level. What a " +
+            "part gains or loses stays with that part.\n" +
+            "A bot on the price itself (a grid) does not wait for the close: its orders wait at the levels and " +
+            "are filled when a candle touches them, at the level, or at the opening price of a candle that " +
+            "opens beyond it, once per step and candle at most. The smaller the candles, the more accurate " +
+            "that is."),
         new HelpSection("Changing the list",
             "Add: choose a kind of bot in the list next to the button and press \"Add\". A bot with parameters " +
             "opens them at once.\n" +
@@ -193,8 +217,12 @@ public static class BacktestHelp
         new HelpSection("Tuning part and Check part",
             "The return and, after the slash, the Sharpe ratio over the two parts of the period (see the \"?\" " +
             "of \"Check the last … %\"). The columns are hidden when the period is not split."),
-        new HelpSection("Trades", "The number of purchases and sales. Each of them cost the fee."),
-        new HelpSection("In the market", "The share of the candles the coin was held during."),
+        new HelpSection("Trades",
+            "The number of purchases and sales, of all the steps of a bot together. Each of them cost the fee on " +
+            "the part of the money it moved."),
+        new HelpSection("In the market",
+            "The share of the time the money was in the coin. For a bot with several steps it is the average " +
+            "share of the parts that were in the coin."),
         new HelpSection(Read,
             "Compare every bot with \"Buy and hold\". A bot that lost less in a falling market did " +
             "something useful even with a negative return.\n" +

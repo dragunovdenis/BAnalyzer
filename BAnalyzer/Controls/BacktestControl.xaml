@@ -167,23 +167,27 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <DataGrid Grid.Row="6" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
                   ItemsSource="{Binding ElementName=Ui, Path=Results}" MaxHeight="230">
             <DataGrid.Columns>
-                <!-- As wide as the longest name: that of a network bot shows which network it follows -->
-                <DataGridTemplateColumn Header="Bot" Width="Auto" MinWidth="150">
+                <!-- As wide as the longest name, within limits: a longer name is cut and shown by the tool-tip -->
+                <DataGridTemplateColumn Header="Bot" Width="Auto" MinWidth="150" MaxWidth="340">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Strategy, Mode=OneWay}" FontWeight="Bold" Margin="0,0,8,0"
-                                       ToolTip="{Binding ToolTip, Mode=OneWay}"/>
+                            <TextBlock Text="{Binding Bot, Mode=OneWay}" FontWeight="Bold" Margin="0,0,8,0"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding ToolTip, Mode=OneWay}"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Return" Binding="{Binding Return, Mode=OneWay}" Width="*"/>
-                <DataGridTextColumn Header="Sharpe ratio" Binding="{Binding Sharpe, Mode=OneWay}" Width="0.9*"/>
+                <DataGridTextColumn Header="Return" Binding="{Binding Return, Mode=OneWay}" Width="*"
+                                    MinWidth="70"/>
+                <DataGridTextColumn Header="Sharpe ratio" Binding="{Binding Sharpe, Mode=OneWay}" Width="0.9*"
+                                    MinWidth="82"/>
                 <DataGridTextColumn x:Name="TuningColumn" Header="Tuning part"
                                     Binding="{Binding Tuning, Mode=OneWay}" Width="1.5*"/>
                 <DataGridTextColumn x:Name="CheckColumn" Header="Check part"
                                     Binding="{Binding Check, Mode=OneWay}" Width="1.5*"/>
-                <DataGridTextColumn Header="Trades" Binding="{Binding Trades, Mode=OneWay}" Width="0.7*"/>
-                <DataGridTextColumn Header="In the market" Binding="{Binding InMarket, Mode=OneWay}" Width="*"/>
+                <DataGridTextColumn Header="Trades" Binding="{Binding Trades, Mode=OneWay}" Width="0.7*"
+                                    MinWidth="52"/>
+                <DataGridTextColumn Header="In the market" Binding="{Binding InMarket, Mode=OneWay}" Width="*"
+                                    MinWidth="92"/>
                 <DataGridTextColumn x:Name="RisingColumn" Header="Rising months"
                                     Binding="{Binding Rising, Mode=OneWay}" Width="1.5*"/>
                 <DataGridTextColumn x:Name="FlatColumn" Header="Flat months"

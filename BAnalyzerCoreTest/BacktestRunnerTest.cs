@@ -150,13 +150,13 @@ public class BacktestRunnerTest
         outcome.Report.Begin.Should().Be(from);
         outcome.Report.End.Should().Be(candles[349].CloseTime);
         outcome.Report.CandleCount.Should().Be(150);
-        outcome.Report.Strategies.Select(x => x.Name).Should().Equal(
-            BacktestStrategies.CreateStandard().Select(x => x.Name));
-        outcome.Report.Strategies.Should().OnlyContain(x => x.IsAvailable);
+        outcome.Report.Bots.Select(x => x.Name).Should().Equal(
+            ReferenceStrategies.CreateStandard().Select(x => x.Name));
+        outcome.Report.Bots.Should().OnlyContain(x => x.IsAvailable);
 
         // Bought at the close of the candle before the period, valued at the last close of the period.
         var expected = 0.999 * candles[349].ClosePrice / candles[199].ClosePrice - 1;
-        outcome.Report.Strategies[0].Total.TotalReturn.Should().BeApproximately(expected, 1e-12);
+        outcome.Report.Bots[0].Total.TotalReturn.Should().BeApproximately(expected, 1e-12);
         _requested.Should().Equal("BTCUSDT");
         messages.Should().HaveCount(2);
     }
@@ -188,7 +188,7 @@ public class BacktestRunnerTest
             if (decisions[i - 1])
                 expected *= closes[i] / closes[i - 1];
 
-        var result = outcome.Report.Strategies.Single(x => x.Name == crossover.Name);
+        var result = outcome.Report.Bots.Single(x => x.Name == crossover.Name);
         result.Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
     }
 
@@ -212,12 +212,12 @@ public class BacktestRunnerTest
             if (decisions[i - 1])
                 expected *= closes[i] / closes[i - 1];
 
-        var result = outcome.Report.Strategies.Single(x => x.Name == macd.Name);
+        var result = outcome.Report.Bots.Single(x => x.Name == macd.Name);
         result.Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
         result.Trades.Should().BeGreaterThan(5);
 
         // That many candles before the period, and not one more, were asked from the storage.
-        var slowest = BacktestStrategies.CreateStandard().Max(x => x.WarmUp);
+        var slowest = ReferenceStrategies.CreateStandard().Max(x => x.WarmUp);
         slowest.Should().Be(macd.WarmUp);
         _requestedFrom.Should().Equal(candles[500 - slowest - 1].OpenTime);
     }
@@ -311,7 +311,7 @@ public class BacktestRunnerTest
 
         second.Problem.Should().BeNull();
         second.Warning.Should().Contain("BTCUSDT").And.Contain("up to date");
-        second.Report.Strategies[0].Total.Should().Be(first.Report.Strategies[0].Total);
+        second.Report.Bots[0].Total.Should().Be(first.Report.Bots[0].Total);
         withoutHistory.Report.Should().BeNull();
         withoutHistory.Problem.Should().Contain("no candles of ETHUSDT");
     }
@@ -387,7 +387,7 @@ public class BacktestRunnerTest
         honest.Problem.Should().BeNull();
         honest.Report.Begin.Should().Be(unseen);
 
-        var result = honest.Report.Strategies.Should().HaveCount(6).And.Subject.Last();
+        var result = honest.Report.Bots.Should().HaveCount(6).And.Subject.Last();
         result.Name.Should().Be(NetworkPreset.GetName(fileName, 0.5)).And.StartWith("RNN ")
             .And.EndWith("(P(up) > 0.50)");
         result.IsAvailable.Should().BeTrue();
@@ -405,9 +405,9 @@ public class BacktestRunnerTest
 
         // The other strategies are still tested when the network can't be.
         tooEarly.Problem.Should().BeNull();
-        tooEarly.Report.Strategies.Take(5).Should().OnlyContain(x => x.IsAvailable);
-        tooEarly.Report.Strategies[5].IsAvailable.Should().BeFalse();
-        tooEarly.Report.Strategies[5].Problem.Should().Contain("fitted");
+        tooEarly.Report.Bots.Take(5).Should().OnlyContain(x => x.IsAvailable);
+        tooEarly.Report.Bots[5].IsAvailable.Should().BeFalse();
+        tooEarly.Report.Bots[5].Problem.Should().Contain("fitted");
     }
 
     [TestMethod]
@@ -434,7 +434,7 @@ public class BacktestRunnerTest
             if (probabilities[i - 1] > 0.5)
                 expected *= candles[i].ClosePrice / candles[i - 1].ClosePrice;
 
-        outcome.Report.Strategies[5].Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
+        outcome.Report.Bots[5].Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
     }
 
     [TestMethod]
@@ -458,15 +458,15 @@ public class BacktestRunnerTest
         var withGap = await RunAsync(request);
 
         withoutAuxiliary.Problem.Should().BeNull();
-        withoutAuxiliary.Report.Strategies.Take(5).Should().OnlyContain(x => x.IsAvailable);
-        var result = withoutAuxiliary.Report.Strategies.Should().HaveCount(6).And.Subject.Last();
+        withoutAuxiliary.Report.Bots.Take(5).Should().OnlyContain(x => x.IsAvailable);
+        var result = withoutAuxiliary.Report.Bots.Should().HaveCount(6).And.Subject.Last();
         result.IsAvailable.Should().BeFalse();
         result.Name.Should().Be(NetworkPreset.GetName(fileName, 0.5));
         result.Problem.Should().Contain("could not predict any candle").And.Contain("BTCUSDT");
         result.Total.Should().BeNull();
 
         // Every prediction that looks at the missing candle is missing: as many as the network looks back.
-        withGap.Report.Strategies[5].IsAvailable.Should().BeTrue();
+        withGap.Report.Bots[5].IsAvailable.Should().BeTrue();
         withGap.Warning.Should().Contain($"no prediction after {model.Info.RequiredCandles} of ")
             .And.Contain("BTCUSDT").And.StartWith(NetworkPreset.GetName(fileName, 0.5) + ": ");
     }
@@ -488,11 +488,11 @@ public class BacktestRunnerTest
             candles[^1].OpenTime.AddHours(1), new BacktestOptions(FeeRate: 0), WithNetwork(Save(model)),
             ModelsFolder));
 
-        model.Info.RequiredCandles.Should().BeGreaterThan(BacktestStrategies.CreateStandard().Max(x => x.WarmUp));
+        model.Info.RequiredCandles.Should().BeGreaterThan(ReferenceStrategies.CreateStandard().Max(x => x.WarmUp));
         outcome.Problem.Should().BeNull();
         // The network has a prediction after every candle, from the one before the period on.
         outcome.Warning.Should().BeNull();
-        outcome.Report.Strategies[5].IsAvailable.Should().BeTrue();
+        outcome.Report.Bots[5].IsAvailable.Should().BeTrue();
 
         var first = candles.FindIndex(x => x.OpenTime == unseen);
         _requestedFrom.Should().Equal(candles[first - model.Info.RequiredCandles - 2].OpenTime);
@@ -537,22 +537,22 @@ public class BacktestRunnerTest
         foreach (var outcome in new[] { otherMarket, unreadable, missing, noFolder })
         {
             outcome.Problem.Should().BeNull();
-            outcome.Report.Strategies.Should().HaveCount(6);
-            outcome.Report.Strategies.Take(5).Should().OnlyContain(x => x.IsAvailable);
-            outcome.Report.Strategies[5].IsAvailable.Should().BeFalse();
-            outcome.Report.Strategies[5].Name.Should().StartWith("RNN ").And.EndWith(" (P(up) > 0.50)");
-            outcome.Report.Strategies[5].Rule.Should().NotBeNullOrEmpty();
+            outcome.Report.Bots.Should().HaveCount(6);
+            outcome.Report.Bots.Take(5).Should().OnlyContain(x => x.IsAvailable);
+            outcome.Report.Bots[5].IsAvailable.Should().BeFalse();
+            outcome.Report.Bots[5].Name.Should().StartWith("RNN ").And.EndWith(" (P(up) > 0.50)");
+            outcome.Report.Bots[5].Rule.Should().NotBeNullOrEmpty();
         }
 
         // The name says which network could not be used.
-        otherMarket.Report.Strategies[5].Name.Should().Be(NetworkPreset.GetName(fileName, 0.5));
-        unreadable.Report.Strategies[5].Name.Should().Be("RNN broken (P(up) > 0.50)");
-        missing.Report.Strategies[5].Name.Should().Be("RNN none (P(up) > 0.50)");
+        otherMarket.Report.Bots[5].Name.Should().Be(NetworkPreset.GetName(fileName, 0.5));
+        unreadable.Report.Bots[5].Name.Should().Be("RNN broken (P(up) > 0.50)");
+        missing.Report.Bots[5].Name.Should().Be("RNN none (P(up) > 0.50)");
 
-        otherMarket.Report.Strategies[5].Problem.Should().Contain("BTCUSDT").And.Contain("not the market");
-        unreadable.Report.Strategies[5].Problem.Should().Contain("could not be loaded");
-        missing.Report.Strategies[5].Problem.Should().Contain("could not be loaded");
-        noFolder.Report.Strategies[5].Problem.Should().Contain("folder");
+        otherMarket.Report.Bots[5].Problem.Should().Contain("BTCUSDT").And.Contain("not the market");
+        unreadable.Report.Bots[5].Problem.Should().Contain("could not be loaded");
+        missing.Report.Bots[5].Problem.Should().Contain("could not be loaded");
+        noFolder.Report.Bots[5].Problem.Should().Contain("folder");
 
         // Nothing is downloaded for bots none of which can be tested.
         _requested.Clear();
@@ -588,11 +588,11 @@ public class BacktestRunnerTest
             [NetworkPreset.CreateDefinition(fileName, 0.5), selective], ModelsFolder));
 
         outcome.Problem.Should().BeNull();
-        outcome.Report.Strategies.Should().OnlyContain(x => x.IsAvailable);
-        outcome.Report.Strategies.Select(x => x.Name).Should().Equal(NetworkPreset.GetName(fileName, 0.5),
+        outcome.Report.Bots.Should().OnlyContain(x => x.IsAvailable);
+        outcome.Report.Bots.Select(x => x.Name).Should().Equal(NetworkPreset.GetName(fileName, 0.5),
             NetworkPreset.GetName(fileName, threshold));
 
-        foreach (var (result, level) in outcome.Report.Strategies.Zip([0.5, threshold]))
+        foreach (var (result, level) in outcome.Report.Bots.Zip([0.5, threshold]))
         {
             var expected = 1.0;
             var held = 0;
@@ -608,7 +608,140 @@ public class BacktestRunnerTest
             result.TimeInMarket.Should().BeApproximately((double)held / (candles.Count - first), 1e-12);
         }
 
-        outcome.Report.Strategies[1].TimeInMarket.Should().BeLessThan(outcome.Report.Strategies[0].TimeInMarket);
+        outcome.Report.Bots[1].TimeInMarket.Should().BeLessThan(outcome.Report.Bots[0].TimeInMarket);
+    }
+
+    [TestMethod]
+    public async Task NetworkBotCanSellAtALowerProbabilityThanItBuysAt()
+    {
+        var (trained, _, candles) = PredictorModelStoreTest.TrainModel();
+        using var model = trained;
+        var fileName = Save(model);
+        _listed["BTCUSDT"] = candles;
+        var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
+        var first = candles.FindIndex(x => x.OpenTime == unseen);
+        var probabilities = model.PredictSeries(candles);
+
+        // The bot buys at every prediction of "up" and sells at a level a quarter of the predictions lie below.
+        var deciding = probabilities.Skip(first - 1).Take(candles.Count - first).Where(x => !double.IsNaN(x))
+            .Order().ToArray();
+        const double buy = 0.5;
+        var sell = Math.Round(deciding[deciding.Length / 4], 2);
+        sell.Should().BeLessThan(buy).And.BeGreaterThanOrEqualTo(0.01);
+        deciding.Should().Contain(x => x > buy);
+
+        // The third bot was stored before a bot could sell at another probability than it buys at.
+        var old = NetworkPreset.CreateDefinition(fileName, buy);
+        old.Values.Remove(NetworkPreset.SellThreshold.Key);
+
+        var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, unseen,
+            candles[^1].OpenTime.AddHours(1), new BacktestOptions(FeeRate: 0),
+            [NetworkPreset.CreateDefinition(fileName, buy, sell), NetworkPreset.CreateDefinition(fileName, buy), old],
+            ModelsFolder));
+
+        outcome.Problem.Should().BeNull();
+        outcome.Report.Bots.Select(x => x.Name).Should().Equal(NetworkPreset.GetName(fileName, buy, sell),
+            NetworkPreset.GetName(fileName, buy), NetworkPreset.GetName(fileName, buy));
+        outcome.Report.Bots[0].Rule.Should().Contain("Buys after").And.Contain("or lower");
+        outcome.Report.Bots[1].Rule.Should().Contain("Holds the coin after");
+
+        foreach (var (result, level) in outcome.Report.Bots.Zip([sell, buy, buy]))
+        {
+            var (expected, held, trades, holding) = (1.0, 0, 0, false);
+
+            for (var i = first - 1; i < candles.Count - 1; i++)
+            {
+                var wasHolding = holding;
+                holding = holding ? probabilities[i] > level : probabilities[i] > buy;
+                trades += holding != wasHolding ? 1 : 0;
+
+                if (!holding)
+                    continue;
+
+                expected *= candles[i + 1].ClosePrice / candles[i].ClosePrice;
+                held++;
+            }
+
+            result.Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
+            result.TimeInMarket.Should().BeApproximately((double)held / (candles.Count - first), 1e-12);
+            result.Trades.Should().Be(trades);
+        }
+
+        // The bot that waits for the network to change its mind clearly trades less and holds longer.
+        outcome.Report.Bots[0].Trades.Should().BeLessThan(outcome.Report.Bots[1].Trades);
+        outcome.Report.Bots[0].TimeInMarket.Should().BeGreaterThan(outcome.Report.Bots[1].TimeInMarket);
+        outcome.Report.Bots[2].Total.Should().Be(outcome.Report.Bots[1].Total);
+    }
+
+    [TestMethod]
+    public async Task GeneralBotCanFollowANetwork()
+    {
+        var (trained, _, candles) = PredictorModelStoreTest.TrainModel();
+        using var model = trained;
+        var fileName = Save(model);
+        _listed["BTCUSDT"] = candles;
+        var unseen = BacktestRunner.GetFirstUnseenTime(model.Info);
+        var custom = new CustomPreset().CreateDefinition();
+        custom.SetValue(CustomPreset.Indicator.Key, "network");
+        custom.SetValue(CustomPreset.NetworkFile.Key, fileName);
+        custom.SetValue(CustomPreset.FirstLevel.Key, "0.5");
+        var request = new BacktestRequest(Exchange, "BTCUSDT", Hourly, unseen, candles[^1].OpenTime.AddHours(1),
+            Options, [custom, NetworkPreset.CreateDefinition(fileName, 0.5)], ModelsFolder);
+
+        var outcome = await RunAsync(request);
+        var tooEarly = await RunAsync(request with { FromUtc = unseen.AddHours(-1) });
+        var noFolder = await RunAsync(request with { ModelsFolder = null, Bots = [custom, new BuyAndHoldPreset()
+            .CreateDefinition()] });
+
+        // With the levels of the RNN bot it is the RNN bot.
+        outcome.Problem.Should().BeNull();
+        outcome.Report.Bots[0].Name.Should().Be($"Custom: RNN {NetworkPreset.GetTag(fileName)}, buy above 0.5");
+        outcome.Report.Bots[0].IsAvailable.Should().BeTrue();
+        outcome.Report.Bots[0].Total.Should().Be(outcome.Report.Bots[1].Total);
+        outcome.Report.Bots[0].Trades.Should().Be(outcome.Report.Bots[1].Trades).And.BeGreaterThan(0);
+
+        // And it is held to the rules of a network.
+        tooEarly.Report.Bots.Should().OnlyContain(x => !x.IsAvailable && x.Problem.Contains("fitted"));
+        noFolder.Report.Bots[0].Problem.Should().Contain("folder");
+        noFolder.Report.Bots[1].IsAvailable.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public async Task GridIsReplayedOnTheCandlesOfTheHistory()
+    {
+        var candles = PredictionDatasetTest.RandomCandles(1200, 8);
+        _listed["BTCUSDT"] = candles;
+        var grid = new GridPreset().CreateDefinition();
+        var hold = new BuyAndHoldPreset().CreateDefinition();
+
+        var outcome = await RunAsync(new BacktestRequest(Exchange, "BTCUSDT", Hourly, candles[200].OpenTime,
+            candles[1100].OpenTime, Options, [hold, grid]));
+
+        outcome.Problem.Should().BeNull();
+        outcome.Warning.Should().BeNull();
+        // The grid needs no history before the period: one candle, for the price it starts at.
+        _requestedFrom.Should().Equal(candles[199].OpenTime);
+
+        var result = outcome.Report.Bots[1];
+        result.Name.Should().Be("Grid -20 % … +20 %, 10 grids");
+        result.IsAvailable.Should().BeTrue();
+        result.MissingHistory.Should().Be(0);
+        result.Trades.Should().BeGreaterThan(0);
+        result.TimeInMarket.Should().BeGreaterThan(0).And.BeLessThan(1);
+
+        // What it made is what its fills make of its slots.
+        var bot = new LadderBot(GridPreset.CreateSetup(-20, 20, 10, true, false));
+        var account = new SlotAccount(10, Options.FeeRate);
+        var fills = new List<LadderFill>();
+        bot.Start(candles[199].ClosePrice, candles[199].ClosePrice, fills);
+
+        for (var i = 200; i < 1100; i++)
+            bot.Step(candles[i].ClosePrice, candles[i].OpenPrice, candles[i].LowPrice, candles[i].HighPrice,
+                candles[i].ClosePrice, fills);
+
+        fills.ForEach(account.Apply);
+        result.Trades.Should().Be(fills.Count);
+        result.Total.TotalReturn.Should().BeApproximately(account.GetValue(candles[1099].ClosePrice) - 1, 1e-12);
     }
 
     [TestMethod]
@@ -632,14 +765,14 @@ public class BacktestRunnerTest
             var withFast = await RunAsync(request with { Bots = [macd, bollinger] });
             var withSlow = await RunAsync(request with { Bots = [bollinger, slow, macd] });
 
-            foreach (var other in new[] { withFast.Report.Strategies[1], withSlow.Report.Strategies[0] })
+            foreach (var other in new[] { withFast.Report.Bots[1], withSlow.Report.Bots[0] })
             {
-                other.Total.Should().Be(alone.Report.Strategies[0].Total);
-                other.Trades.Should().Be(alone.Report.Strategies[0].Trades);
-                other.Equity.Should().Equal(alone.Report.Strategies[0].Equity);
+                other.Total.Should().Be(alone.Report.Bots[0].Total);
+                other.Trades.Should().Be(alone.Report.Bots[0].Trades);
+                other.Equity.Should().Equal(alone.Report.Bots[0].Equity);
             }
 
-            withSlow.Report.Strategies[2].Total.Should().Be(withFast.Report.Strategies[0].Total);
+            withSlow.Report.Bots[2].Total.Should().Be(withFast.Report.Bots[0].Total);
 
             // With the whole history in front of it the bot would hold something else.
             var closes = candles.Select(x => x.ClosePrice).ToArray();
@@ -668,7 +801,7 @@ public class BacktestRunnerTest
         // The history starts as early as the slowest bot of the list needs, which is not one of the defaults.
         _requestedFrom.Should().Equal(candles[600 - 400 - 1].OpenTime);
         outcome.Warning.Should().BeNull();
-        outcome.Report.Strategies.Should().OnlyContain(x => x.IsAvailable && x.MissingHistory == 0);
+        outcome.Report.Bots.Should().OnlyContain(x => x.IsAvailable && x.MissingHistory == 0);
 
         var decisions = new MovingAverageStrategy(400).Decide(closes);
         var expected = 1.0;
@@ -677,7 +810,7 @@ public class BacktestRunnerTest
             if (decisions[i - 1])
                 expected *= closes[i] / closes[i - 1];
 
-        var result = outcome.Report.Strategies[^1];
+        var result = outcome.Report.Bots[^1];
         result.Name.Should().Be("SMA(400)");
         result.Total.TotalReturn.Should().BeApproximately(expected - 1, 1e-12);
         result.Trades.Should().BeGreaterThan(0);
@@ -698,7 +831,7 @@ public class BacktestRunnerTest
             candles[^1].OpenTime.AddHours(1), Options, [fast, slow, slowest]));
 
         outcome.Problem.Should().BeNull();
-        var results = outcome.Report.Strategies;
+        var results = outcome.Report.Bots;
         results.Select(x => x.Name).Should().Equal("SMA(20)", "SMA(500)", "SMA(20/1000) crossover");
         results.Select(x => x.IsAvailable).Should().Equal(true, true, false);
 
@@ -729,7 +862,7 @@ public class BacktestRunnerTest
             candles[550].OpenTime, new BacktestOptions(FeeRate: 0), [fast, unknown, hold, invalid, fast]));
 
         outcome.Problem.Should().BeNull();
-        var results = outcome.Report.Strategies;
+        var results = outcome.Report.Bots;
         results.Select(x => x.Name).Should().Equal("SMA(5)", "Unknown kind of bot \"from-the-future\"",
             "Buy and hold", "SMA crossover", "SMA(5)");
         results.Select(x => x.IsAvailable).Should().Equal(true, false, true, false, true);
@@ -765,17 +898,17 @@ public class BacktestRunnerTest
         split.Report.CheckBegin.Should().Be(split.Report.Days[7]);
         whole.Report.CheckBegin.Should().BeNull();
 
-        foreach (var (result, i) in split.Report.Strategies.Select((x, i) => (x, i)))
+        foreach (var (result, i) in split.Report.Bots.Select((x, i) => (x, i)))
         {
             ((1 + result.Tuning.TotalReturn) * (1 + result.Check.TotalReturn))
                 .Should().BeApproximately(1 + result.Total.TotalReturn, 1e-12);
-            result.Total.Should().Be(whole.Report.Strategies[i].Total);
-            whole.Report.Strategies[i].Tuning.Should().BeNull();
-            whole.Report.Strategies[i].Check.Should().BeNull();
+            result.Total.Should().Be(whole.Report.Bots[i].Total);
+            whole.Report.Bots[i].Tuning.Should().BeNull();
+            whole.Report.Bots[i].Check.Should().BeNull();
         }
 
         var closes = candles.Select(x => x.ClosePrice).ToArray();
-        var hold = split.Report.Strategies[0];
+        var hold = split.Report.Bots[0];
         hold.Tuning.TotalReturn.Should().BeApproximately(closes[47 + 7 * 24] / closes[47] - 1, 1e-12);
         hold.Check.TotalReturn.Should().BeApproximately(closes[287] / closes[47 + 7 * 24] - 1, 1e-12);
     }

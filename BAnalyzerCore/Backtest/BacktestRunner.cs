@@ -42,7 +42,7 @@ public sealed record BacktestRequest(string Exchange, string Symbol, TimeGranula
 /// <summary>
 /// The outcome of a requested backtest.
 /// </summary>
-/// <param name="Report">The report, or "null" if the backtest could not be made. Its strategies are
+/// <param name="Report">The report, or "null" if the backtest could not be made. Its bots are
 /// the requested bots, in the requested order.</param>
 /// <param name="Problem">Why the backtest could not be made, or "null".</param>
 /// <param name="Warning">What to keep in mind when reading the report, or "null".</param>
@@ -298,7 +298,7 @@ public static class BacktestRunner
         IReadOnlyList<KLine> candles, IReadOnlyDictionary<string, IReadOnlyList<KLine>> auxiliaryCandles, int first,
         BacktestOptions options, List<string> warnings)
     {
-        var strategies = new IBacktestStrategy[bots.Count];
+        var setups = new LadderSetup[bots.Count];
         var problems = new string[bots.Count];
         var botWarnings = new string[bots.Count];
 
@@ -315,9 +315,9 @@ public static class BacktestRunner
                     ? auxiliaryCandles.GetValueOrDefault(auxiliarySymbol) ?? []
                     : null;
 
-                strategies[i] = bots[i].CreateStrategy(candles, auxiliary);
+                setups[i] = bots[i].CreateSetup(candles, auxiliary);
                 // A bot that could not decide anything is not a bot that made nothing: it was not tested.
-                problems[i] = bots[i].Check(strategies[i], candles, first, out botWarnings[i]);
+                problems[i] = bots[i].Check(setups[i], candles, first, out botWarnings[i]);
             }
             catch (Exception e)
             {
@@ -326,18 +326,18 @@ public static class BacktestRunner
         }
 
         var tested = Enumerable.Range(0, bots.Count).Where(x => problems[x] == null).ToArray();
-        var report = Backtester.Run(candles, first, tested.Select(x => strategies[x]).ToArray(), options);
-        var results = new StrategyResult[bots.Count];
+        var report = Backtester.Run(candles, first, tested.Select(x => setups[x]).ToArray(), options);
+        var results = new BotResult[bots.Count];
 
         for (var i = 0; i < tested.Length; i++)
         {
-            results[tested[i]] = report.Strategies[i];
+            results[tested[i]] = report.Bots[i];
 
-            if (botWarnings[tested[i]] != null && report.Strategies[i].IsAvailable)
-                warnings.Add($"{report.Strategies[i].Name}: {botWarnings[tested[i]]}");
+            if (botWarnings[tested[i]] != null && report.Bots[i].IsAvailable)
+                warnings.Add($"{report.Bots[i].Name}: {botWarnings[tested[i]]}");
         }
 
-        var shortOfHistory = report.Strategies.Where(x => x.IsAvailable && x.MissingHistory > 0)
+        var shortOfHistory = report.Bots.Where(x => x.IsAvailable && x.MissingHistory > 0)
             .Select(x => FormattableString.Invariant($"{x.Name} (by {x.MissingHistory:N0} candles)")).ToArray();
 
         if (shortOfHistory.Length > 0)
@@ -346,14 +346,14 @@ public static class BacktestRunner
                          "history than it needs, or not at all. Start the period later to compare fairly.");
 
         for (var i = 0; i < results.Length; i++)
-            results[i] ??= new StrategyResult
+            results[i] ??= new BotResult
             {
                 Name = BotCatalog.Describe(definitions[i]),
                 Rule = BotCatalog.Find(definitions[i])?.Help.Meaning,
                 Problem = problems[i],
             };
 
-        return report with { Strategies = results };
+        return report with { Bots = results };
     }
 
     /// <summary>

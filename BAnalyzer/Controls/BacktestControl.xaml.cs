@@ -47,7 +47,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// <summary>
     /// A row of the results grid.
     /// </summary>
-    public sealed record ResultRow(string Strategy, string Return, string Sharpe, string Tuning, string Check,
+    public sealed record ResultRow(string Bot, string Return, string Sharpe, string Tuning, string Check,
         string Trades, string InMarket, string Rising, string Flat, string Falling, string ToolTip);
 
     /// <summary>
@@ -158,7 +158,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     private BacktestReport _report;
 
     /// <summary>
-    /// The colors of the curves of the report that is shown, one per strategy of the report.
+    /// The colors of the curves of the report that is shown, one per bot of the report.
     /// </summary>
     private Color[] _reportColors = [];
 
@@ -542,7 +542,7 @@ public partial class BacktestControl : INotifyPropertyChanged
         if (_client != null)
         {
             var used = Bots.SelectMany(x => BotCatalog.Find(x.Definition)?.Parameters
-                    .Where(y => y.Kind == BotParameterKind.Network)
+                    .Where(y => y.Kind == BotParameterKind.Network && y.AppliesTo(x.Definition))
                     .Select(y => x.Definition.GetValue(y.Key)) ?? [])
                 .Where(x => !string.IsNullOrEmpty(x)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -874,11 +874,11 @@ public partial class BacktestControl : INotifyPropertyChanged
         FlatColumn.Header = $"Flat months ({Count(MarketRegime.Flat)})";
         FallingColumn.Header = $"Falling months ({Count(MarketRegime.Falling)})";
 
-        foreach (var result in _report.Strategies)
+        foreach (var result in _report.Bots)
             Results.Add(CreateRow(result));
 
         // The bots that were left out are what the user has to know first.
-        var leftOut = _report.Strategies.Where(x => !x.IsAvailable).ToArray();
+        var leftOut = _report.Bots.Where(x => !x.IsAvailable).ToArray();
 
         if (leftOut.Length > 0)
             SetStatus("⚠ " + string.Join(" ", leftOut.Select(x => $"{x.Name} was not tested. {x.Problem}")) +
@@ -896,7 +896,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// <summary>
     /// Presents the given result of a bot.
     /// </summary>
-    private static ResultRow CreateRow(StrategyResult result)
+    private static ResultRow CreateRow(BotResult result)
     {
         if (!result.IsAvailable)
             return new ResultRow("⚠ " + result.Name, NoFigure, NoFigure, NoFigure, NoFigure, NoFigure, NoFigure,
@@ -911,9 +911,9 @@ public partial class BacktestControl : INotifyPropertyChanged
             Pair(result.Regimes.GetValueOrDefault(MarketRegime.Rising)),
             Pair(result.Regimes.GetValueOrDefault(MarketRegime.Flat)),
             Pair(result.Regimes.GetValueOrDefault(MarketRegime.Falling)), result.MissingHistory > 0
-                ? $"{result.Rule}\n⚠ The history before the period was {FormatCount(result.MissingHistory)} " +
-                  "candles shorter than the bot needs."
-                : result.Rule);
+                ? $"{result.Name}\n{result.Rule}\n⚠ The history before the period was " +
+                  $"{FormatCount(result.MissingHistory)} candles shorter than the bot needs."
+                : $"{result.Name}\n{result.Rule}");
     }
 
     /// <summary>
@@ -937,9 +937,9 @@ public partial class BacktestControl : INotifyPropertyChanged
                 .Select(x => x.ToOADate()).ToArray();
             times[^1] = _report.End.ToOADate();
 
-            for (var i = 0; i < _report.Strategies.Count; i++)
+            for (var i = 0; i < _report.Bots.Count; i++)
             {
-                var result = _report.Strategies[i];
+                var result = _report.Bots[i];
 
                 if (!result.IsAvailable)
                     continue;
