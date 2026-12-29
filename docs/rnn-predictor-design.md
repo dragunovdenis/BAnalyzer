@@ -709,6 +709,7 @@ symbol and granularity.
 * A round **?** button (`HelpButton`) next to every hyper-parameter, optional feature, metric, chart and the
   less obvious elements of the other tabs opens a modal window (`HelpWindow`) with a brief explanation: the
   meaning, how to choose the value or read the result, and the default, allowed and typical values.
+  The button and the window are in `BAnalyzerUi`, since the Backtester of the main application uses them too.
 * All the texts are in `RnnPredictor/Utils/HelpTopics.cs`. Defaults and limits are taken from the code
   (`TrainingOptions`, `RnnPredictorSettings`, the limits of `TrainingTabControl`), so they stay up to date;
   the typical values and explanations must be revised when the behaviour changes.

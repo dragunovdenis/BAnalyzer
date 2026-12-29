@@ -890,12 +890,13 @@ public static class PerformanceCalculator
     }
 
     /// <summary>
-    /// Summarizes the given daily growth.
+    /// Summarizes the given daily growth: the total return is the product of the factors of the days that count,
+    /// the mean, the deviation and the Sharpe ratio are those of the returns of the days of the sample.
     /// </summary>
-    /// <param name="growth">The factor of each day.</param>
+    /// <param name="growth">The factor the value grew by on each day (1.1 = +10 %).</param>
     /// <param name="counts">"True" for the days that take part in the total return.</param>
     /// <param name="sample">"True" for the days that take part in the daily figures.</param>
-    private static PerformanceFigures Summarize(IReadOnlyList<double> growth, IReadOnlyList<bool> counts,
+    public static PerformanceFigures Summarize(IReadOnlyList<double> growth, IReadOnlyList<bool> counts,
         IReadOnlyList<bool> sample)
     {
         var total = 1.0;

@@ -263,6 +263,28 @@ public partial class MainWindow
         _tradeSimWindow.Activate();
     }
 
+    private BacktestWindow _backtestWindow;
+
+    /// <summary>
+    /// On click event handler of the corresponding menu item.
+    /// </summary>
+    private void ShowBacktestMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_backtestWindow == null)
+        {
+            _backtestWindow = new BacktestWindow(BinanceClientController.Client, Settings.Backtest)
+            {
+                Owner = Application.Current.MainWindow
+            };
+
+            // A closed (e.g. by "Alt+F4") window can't be shown again; a new one is created next time.
+            _backtestWindow.Closed += (_, _) => _backtestWindow = null;
+        }
+
+        _backtestWindow.Show();
+        _backtestWindow.Activate();
+    }
+
     /// <summary>
     /// Handles click of the "build cache" menu item.
     /// </summary>

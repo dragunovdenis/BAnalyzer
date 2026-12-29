@@ -56,6 +56,11 @@ public interface IApplicationSettings : INotifyPropertyChanged
     /// UI preferences of the trade simulator.
     /// </summary>
     TradeSimSettings TradeSim { get; }
+
+    /// <summary>
+    /// UI preferences of the backtester.
+    /// </summary>
+    BacktestSettings Backtest { get; }
 }
 
 /// <summary>
@@ -112,6 +117,12 @@ public class ApplicationSettings : IApplicationSettings
     [DataMember]
     public TradeSimSettings TradeSim { get; private set; } = new();
 
+    /// <summary>
+    /// <inheritdoc/>
+    /// </summary>
+    [DataMember]
+    public BacktestSettings Backtest { get; private set; } = new();
+
     public event PropertyChangedEventHandler PropertyChanged;
 
     protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
@@ -136,5 +147,6 @@ public class ApplicationSettings : IApplicationSettings
         Assets ??= new ObservableCollection<AssetRecord>();
         AiHelper ??= new AiHelperSettings();
         TradeSim ??= new TradeSimSettings();
+        Backtest ??= new BacktestSettings();
     }
 }

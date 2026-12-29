@@ -1,0 +1,147 @@
+<!-- Copyright (c) 2026 Denys Dragunov, dragunovdenis@gmail.com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
+
+<UserControl x:Class="BAnalyzer.Controls.BacktestControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             xmlns:utils="clr-namespace:BAnalyzer.Utils"
+             mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="980" Name="Ui"
+             IsVisibleChanged="BacktestControl_OnIsVisibleChanged">
+    <UserControl.Resources>
+        <Style x:Key="LabelStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextBlockStyle}">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="3"/>
+        </Style>
+        <Style x:Key="InputBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource TextBoxStyle}">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="ActionButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonStyle}">
+            <Setter Property="Margin" Value="3"/>
+            <Setter Property="Padding" Value="8,2"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- 0: market and period -->
+            <RowDefinition Height="Auto"/> <!-- 1: network -->
+            <RowDefinition Height="Auto"/> <!-- 2: status -->
+            <RowDefinition Height="Auto"/> <!-- 3: summary -->
+            <RowDefinition Height="Auto"/> <!-- 4: explanations of the results -->
+            <RowDefinition Height="Auto"/> <!-- 5: results -->
+            <RowDefinition Height="*"/>    <!-- 6: chart -->
+        </Grid.RowDefinitions>
+
+        <WrapPanel Grid.Row="0" Orientation="Horizontal">
+            <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Exchanges}"
+                      SelectedItem="{Binding ElementName=Ui, Path=SelectedExchange}"
+                      Margin="3" Width="100" Style="{StaticResource ComboBoxStyle}"/>
+            <ComboBox Name="SymbolBox" ItemsSource="{Binding ElementName=Ui, Path=Symbols}"
+                      SelectedItem="{Binding ElementName=Ui, Path=SelectedSymbol}"
+                      Margin="3" Width="120" Style="{StaticResource ComboBoxStyle}"
+                      IsEditable="True" IsTextSearchEnabled="True"/>
+            <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Granularities}"
+                      SelectedItem="{Binding ElementName=Ui, Path=SelectedGranularity}"
+                      Margin="3" Width="130" Style="{StaticResource ComboBoxStyle}"
+                      ToolTip="The size of the candles: every strategy decides once per candle"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Market}"/>
+            <TextBlock Text="From" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <TextBox Name="FromBox" Width="90" Style="{StaticResource InputBoxStyle}"
+                     ToolTip="The first day of the period to test (UTC), as year-month-day"/>
+            <TextBlock Text="To" Style="{StaticResource LabelStyle}"/>
+            <TextBox Name="ToBox" Width="90" Style="{StaticResource InputBoxStyle}"
+                     ToolTip="The last day of the period to test (UTC), as year-month-day; empty for now"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Period}"/>
+            <TextBlock Text="Fee" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <TextBox Name="FeeBox" Width="55" Style="{StaticResource InputBoxStyle}"
+                     ToolTip="The fee charged on every purchase and sale (0 – 10 %)"/>
+            <TextBlock Text="%" Margin="0,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Fee}"/>
+            <Button Content="{Binding ElementName=Ui, Path=RunButtonText}" Width="80" Margin="15,3,3,3"
+                    Style="{StaticResource ActionButtonStyle}" Click="Run_OnClick"/>
+        </WrapPanel>
+
+        <WrapPanel Grid.Row="1" Orientation="Horizontal">
+            <TextBlock Text="Network" Style="{StaticResource LabelStyle}"
+                       ToolTip="{Binding ElementName=Ui, Path=NetworkHint}"/>
+            <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Models}"
+                      SelectedItem="{Binding ElementName=Ui, Path=SelectedModel}"
+                      Margin="3" Width="330" Style="{StaticResource ComboBoxStyle}"
+                      ToolTip="{Binding ElementName=Ui, Path=NetworkHint}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Network}"/>
+            <TextBlock Text="P(up) >" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <TextBox Name="ThresholdBox" Width="55" Style="{StaticResource InputBoxStyle}"
+                     ToolTip="{Binding ElementName=Ui, Path=ThresholdHint}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Threshold}"/>
+            <Button Content="{Binding ElementName=Ui, Path=UnseenButtonText}" Margin="15,3,3,3"
+                    Style="{StaticResource ActionButtonStyle}" Click="StartAtUnseen_OnClick"
+                    ToolTip="Start the period at the first day the selected network has not been trained on"
+                    Visibility="{Binding ElementName=Ui, Path=HasModel,
+                         Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        </WrapPanel>
+
+        <TextBlock Grid.Row="2" Text="{Binding ElementName=Ui, Path=StatusText}" TextWrapping="Wrap"
+                   Foreground="{Binding ElementName=Ui, Path=StatusBrush}" Style="{StaticResource LabelStyle}"/>
+
+        <TextBlock Grid.Row="3" Text="{Binding ElementName=Ui, Path=SummaryText}" TextWrapping="Wrap"
+                   FontWeight="Bold" Style="{StaticResource LabelStyle}"
+                   ToolTip="{Binding ElementName=Ui, Path=SummaryHint}"/>
+
+        <WrapPanel Grid.Row="4" Orientation="Horizontal">
+            <TextBlock Text="Strategies" Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Strategies}"/>
+            <TextBlock Text="Return, Sharpe ratio, trades" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Figures}"/>
+            <TextBlock Text="Rising, flat and falling months" Margin="15,3,3,3"
+                       Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Months}"/>
+            <TextBlock Text="Chart" Margin="15,3,3,3" Style="{StaticResource LabelStyle}"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Chart}"/>
+        </WrapPanel>
+
+        <DataGrid Grid.Row="5" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
+                  ItemsSource="{Binding ElementName=Ui, Path=Results}" MaxHeight="230">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Strategy" Width="1.7*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Strategy, Mode=OneWay}" FontWeight="Bold"
+                                       ToolTip="{Binding ToolTip, Mode=OneWay}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Return" Binding="{Binding Return, Mode=OneWay}" Width="*"/>
+                <DataGridTextColumn Header="Sharpe ratio" Binding="{Binding Sharpe, Mode=OneWay}" Width="*"/>
+                <DataGridTextColumn Header="Trades" Binding="{Binding Trades, Mode=OneWay}" Width="0.7*"/>
+                <DataGridTextColumn Header="In the market" Binding="{Binding InMarket, Mode=OneWay}" Width="*"/>
+                <DataGridTextColumn x:Name="RisingColumn" Header="Rising months"
+                                    Binding="{Binding Rising, Mode=OneWay}" Width="1.5*"/>
+                <DataGridTextColumn x:Name="FlatColumn" Header="Flat months"
+                                    Binding="{Binding Flat, Mode=OneWay}" Width="1.5*"/>
+                <DataGridTextColumn x:Name="FallingColumn" Header="Falling months"
+                                    Binding="{Binding Falling, Mode=OneWay}" Width="1.5*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <wpf:WpfPlot Grid.Row="6" x:Name="EquityPlot" Margin="3" MinHeight="150"/>
+    </Grid>
+</UserControl>

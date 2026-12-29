@@ -18,6 +18,7 @@ place a real order.
 | [Asset analysis](#asset-analysis) | See the value and profit of your holdings, now and over time | **Tools → Asset analysis** |
 | [AI Helper](#ai-helper) | Ask questions about the market in plain language, by text or voice | **Tools → AI helper** |
 | [Trade Simulator](#trade-simulator) | Practise buying and selling at live prices without real money | **Tools → Trade Simulator** |
+| [Backtester](#backtester) | Replay history through simple strategies and your trained network | **Tools → Backtester** |
 | [Cache Manager](#cache-manager) | Download price history and keep it on disk | **Tools → Cache Manager** |
 | [RnnPredictor](#rnnpredictor) | Train a neural network to predict the direction of the next candle | `RnnPredictor.exe` |
 | [RnnSearch](#rnnsearch) | Search for better network settings from the command line | `RnnSearch.exe` |
@@ -74,6 +75,14 @@ would have made. Everything is saved, so you can continue later.
 ![Trade Simulator](Image/BAnalyzer_trade_simulator.png)
 
 [More about the Trade Simulator](docs/guide/trade-simulator.md)
+
+## Backtester
+
+Replay the history of a coin through buy-and-hold, moving averages, MACD, Bollinger Bands and a network trained with RnnPredictor.
+For each strategy you get the return and the Sharpe ratio after fees, separately for rising, flat and falling months, and a chart of
+the return over time. A network is tested only on candles it was not trained on.
+
+[More about the Backtester](docs/guide/backtester.md)
 
 ## Cache Manager
 
@@ -144,7 +153,7 @@ There is no installer; build the programs from the source code.
 
 **User guide:** [Charts](docs/guide/charts.md) · [Asset analysis](docs/guide/asset-analysis.md) ·
 [AI Helper](docs/guide/ai-helper.md) · [Trade Simulator](docs/guide/trade-simulator.md) ·
-[Cache Manager](docs/guide/cache-manager.md) · [RnnPredictor](docs/guide/rnn-predictor.md) · [RnnSearch](docs/guide/rnn-search.md)
+[Backtester](docs/guide/backtester.md) · [Cache Manager](docs/guide/cache-manager.md) · [RnnPredictor](docs/guide/rnn-predictor.md) · [RnnSearch](docs/guide/rnn-search.md)
 
 **For developers:** [Building and project structure](docs/guide/building.md) ·
 [Design of RnnPredictor](docs/rnn-predictor-design.md) ·
