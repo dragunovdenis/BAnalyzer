@@ -72,8 +72,10 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <RowDefinition Height="Auto"/> <!-- 8: holdings -->
             <RowDefinition Height="Auto"/> <!-- 9: total, fee, reset -->
             <RowDefinition Height="Auto"/> <!-- 10: account status -->
-            <RowDefinition Height="Auto"/> <!-- 11: history header -->
-            <RowDefinition Height="*"/>    <!-- 12: history -->
+            <RowDefinition Height="Auto"/> <!-- 11: performance header -->
+            <RowDefinition Height="Auto"/> <!-- 12: performance -->
+            <RowDefinition Height="Auto"/> <!-- 13: history header -->
+            <RowDefinition Height="*"/>    <!-- 14: history -->
         </Grid.RowDefinitions>
 
         <!-- Trade panel -->
@@ -178,11 +180,88 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                    Foreground="{Binding ElementName=Ui, Path=AccountStatusBrush}" TextWrapping="Wrap"
                    Style="{StaticResource LabelStyle}"/>
 
+        <!-- Performance panel -->
+        <StackPanel Grid.Row="11" Orientation="Horizontal">
+            <TextBlock Text="Performance" Style="{StaticResource SectionHeaderStyle}"/>
+            <TextBlock Text="{Binding ElementName=Ui, Path=Performance.Caption}" Margin="10,10,3,3"
+                       Style="{StaticResource LabelStyle}"
+                       ToolTip="{Binding ElementName=Ui, Path=DailyHint}"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="12">
+            <TextBlock Text="{Binding ElementName=Ui, Path=Performance.Message}" TextWrapping="Wrap"
+                       Style="{StaticResource LabelStyle}"
+                       Visibility="{Binding ElementName=Ui, Path=Performance.HasMessage,
+                            Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <Grid Visibility="{Binding ElementName=Ui, Path=Performance.HasFigures,
+                       Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.8*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="Return" Style="{StaticResource LabelStyle}"
+                           ToolTip="{Binding ElementName=Ui, Path=ReturnHint}"/>
+                <TextBlock Grid.Row="0" Grid.Column="2" Text="Sharpe ratio" Style="{StaticResource LabelStyle}"
+                           ToolTip="{Binding ElementName=Ui, Path=SharpeHint}"/>
+                <TextBlock Grid.Row="0" Grid.Column="3" Text="Daily mean" Style="{StaticResource LabelStyle}"
+                           ToolTip="{Binding ElementName=Ui, Path=DailyHint}"/>
+                <TextBlock Grid.Row="0" Grid.Column="4" Text="Daily deviation" Style="{StaticResource LabelStyle}"
+                           ToolTip="{Binding ElementName=Ui, Path=DailyHint}"/>
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Your trading" FontWeight="Bold"
+                           Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ElementName=Ui, Path=Performance.TradingReturn}"
+                           FontWeight="Bold" Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ElementName=Ui, Path=Performance.TradingSharpe}"
+                           Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding ElementName=Ui, Path=Performance.TradingMean}"
+                           Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="1" Grid.Column="4"
+                           Text="{Binding ElementName=Ui, Path=Performance.TradingDeviation}"
+                           Style="{StaticResource LabelStyle}"/>
+
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="{Binding ElementName=Ui, Path=Performance.HoldingLabel}" FontWeight="Bold"
+                           TextTrimming="CharacterEllipsis" Style="{StaticResource LabelStyle}"
+                           ToolTip="{Binding ElementName=Ui, Path=Performance.HoldingToolTip}"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ElementName=Ui, Path=Performance.HoldingReturn}"
+                           FontWeight="Bold" Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding ElementName=Ui, Path=Performance.HoldingSharpe}"
+                           Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding ElementName=Ui, Path=Performance.HoldingMean}"
+                           Style="{StaticResource LabelStyle}"/>
+                <TextBlock Grid.Row="2" Grid.Column="4"
+                           Text="{Binding ElementName=Ui, Path=Performance.HoldingDeviation}"
+                           Style="{StaticResource LabelStyle}"/>
+
+                <TextBlock Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="5"
+                           Text="{Binding ElementName=Ui, Path=Performance.ProfitText}"
+                           Style="{StaticResource LabelStyle}"
+                           ToolTip="Current value of the account minus what was paid in (deposits less withdrawals)"/>
+                <TextBlock Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="5" TextWrapping="Wrap"
+                           Text="{Binding ElementName=Ui, Path=Performance.Note}" Foreground="OrangeRed"
+                           Style="{StaticResource LabelStyle}"
+                           Visibility="{Binding ElementName=Ui, Path=Performance.HasNote,
+                                Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            </Grid>
+        </StackPanel>
+
         <!-- History panel -->
-        <TextBlock Grid.Row="11" Text="{Binding ElementName=Ui, Path=HistoryHeader}"
+        <TextBlock Grid.Row="13" Text="{Binding ElementName=Ui, Path=HistoryHeader}"
                    Style="{StaticResource SectionHeaderStyle}"/>
 
-        <Grid Grid.Row="12">
+        <Grid Grid.Row="14">
             <DataGrid Name="HistoryGrid" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
                       ItemsSource="{Binding ElementName=Ui, Path=History}"
                       EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True">

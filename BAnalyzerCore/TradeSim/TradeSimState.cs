@@ -99,6 +99,39 @@ public sealed class TradeRecord
 }
 
 /// <summary>
+/// An amount that entered or left the simulated account other than by a trade:
+/// a deposit, a withdrawal or a balance the measurement of the performance starts with.
+/// </summary>
+[DataContract(Name = "TransferRecord", Namespace = TradeSimState.XmlNamespace)]
+public sealed class TransferRecord
+{
+    /// <summary>
+    /// Time of the transfer (UTC).
+    /// </summary>
+    [DataMember(Order = 0)]
+    public DateTime TimeUtc { get; init; }
+
+    /// <summary>
+    /// The transferred asset, e.g. "USDT".
+    /// </summary>
+    [DataMember(Order = 1)]
+    public string Asset { get; init; }
+
+    /// <summary>
+    /// The transferred amount: positive if it entered the account, negative if it left.
+    /// </summary>
+    [DataMember(Order = 2)]
+    public decimal Amount { get; init; }
+
+    /// <summary>
+    /// Identifier of the last trade executed before the transfer (zero if there was none).
+    /// It places the transfer among the trades without relying on the clock.
+    /// </summary>
+    [DataMember(Order = 3)]
+    public long LastTradeId { get; init; }
+}
+
+/// <summary>
 /// Persisted state of the trade simulator.
 /// </summary>
 [DataContract(Name = "TradeSimState", Namespace = XmlNamespace)]
@@ -112,7 +145,10 @@ public sealed class TradeSimState
     /// <summary>
     /// The version of the format written by this build.
     /// </summary>
-    public const int CurrentVersion = 1;
+    /// <remarks>
+    /// Version 2 added <see cref="Transfers"/>.
+    /// </remarks>
+    public const int CurrentVersion = 2;
 
     /// <summary>
     /// Fee rate of a fresh simulation (0.1 %).
@@ -148,4 +184,42 @@ public sealed class TradeSimState
     /// </summary>
     [DataMember(Order = 4)]
     public long NextTradeId { get; set; } = 1;
+
+    /// <summary>
+    /// All the transfers in chronological order ("null" in a state of version 1, see <see cref="Upgrade"/>).
+    /// </summary>
+    [DataMember(Order = 5)]
+    public List<TransferRecord> Transfers { get; set; } = new();
+
+    /// <summary>
+    /// Brings a state of an older version to the current one; returns "true" if the state has been changed.
+    /// </summary>
+    /// <remarks>
+    /// Version 1 did not record the deposits and the withdrawals, so what happened to the account before
+    /// the upgrade can't be measured. The balances the account has at the moment of the upgrade become
+    /// the transfers the measurement starts with; the earlier trades stay in the history.
+    /// A state that is not valid is left for <see cref="TradeSimulator.Validate"/> to report.
+    /// </remarks>
+    public static bool Upgrade(TradeSimState state, DateTime utcNow)
+    {
+        if (state is not { Version: 1 })
+            return false;
+
+        state.Version = CurrentVersion;
+        state.Transfers = new List<TransferRecord>();
+
+        if (state.Balances == null || state.Trades == null || state.Trades.Any(x => x == null))
+            return true;
+
+        var lastTradeId = state.Trades.Count == 0 ? 0 : state.Trades.Max(x => x.Id);
+        var time = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+
+        // The quote asset goes first, the coins follow in a fixed order.
+        foreach (var (asset, amount) in state.Balances.Where(x => x.Value > 0 && !string.IsNullOrWhiteSpace(x.Key))
+                     .OrderBy(x => x.Key != TradeSimulator.QuoteAsset).ThenBy(x => x.Key, StringComparer.Ordinal))
+            state.Transfers.Add(new TransferRecord
+                { TimeUtc = time, Asset = asset, Amount = amount, LastTradeId = lastTradeId });
+
+        return true;
+    }
 }

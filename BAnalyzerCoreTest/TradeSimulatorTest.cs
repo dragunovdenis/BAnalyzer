@@ -39,7 +39,7 @@ public class TradeSimulatorTest
         sim.SetFeeRate(feeRate, out _).Should().BeTrue();
 
         if (usdt > 0)
-            sim.Deposit(usdt, out _).Should().BeTrue();
+            sim.Deposit(usdt, Now, out _).Should().BeTrue();
 
         return sim;
     }
@@ -364,15 +364,91 @@ public class TradeSimulatorTest
         var changes = 0;
         sim.Changed += (_, _) => changes++;
 
-        sim.Deposit(100m, out _).Should().BeTrue();
-        sim.Withdraw(40m, out _).Should().BeTrue();
-        sim.Withdraw(60.00000001m, out var error).Should().BeFalse();
+        sim.Deposit(100m, Now, out _).Should().BeTrue();
+        sim.Withdraw(40m, Now, out _).Should().BeTrue();
+        sim.Withdraw(60.00000001m, Now, out var error).Should().BeFalse();
         error.Should().NotBeNullOrEmpty();
-        sim.Deposit(0m, out _).Should().BeFalse();
-        sim.Deposit(TradeSimulator.MaxDeposit + 1, out _).Should().BeFalse();
+        sim.Deposit(0m, Now, out _).Should().BeFalse();
+        sim.Deposit(TradeSimulator.MaxDeposit + 1, Now, out _).Should().BeFalse();
 
         sim.GetBalance("USDT").Should().Be(60m);
         changes.Should().Be(2);
+    }
+
+    [TestMethod]
+    public void DepositsAndWithdrawalsAreRecordedAmongTheTrades()
+    {
+        var sim = new TradeSimulator();
+        sim.SetFeeRate(0m, out _);
+        var later = Now.AddHours(5);
+
+        sim.Deposit(100m, Now, out _).Should().BeTrue();
+        sim.Deposit(0m, Now, out _).Should().BeFalse();
+        Execute(sim, Buy(10m, AmountUnit.Quote), 10m).Success.Should().BeTrue();
+        Execute(sim, Buy(10m, AmountUnit.Quote), 10m).Success.Should().BeTrue();
+        sim.Withdraw(1000m, later, out _).Should().BeFalse();
+        sim.Withdraw(40m, later, out _).Should().BeTrue();
+
+        sim.Transfers.Should().BeEquivalentTo(new[]
+        {
+            new TransferRecord { TimeUtc = Now, Asset = "USDT", Amount = 100m, LastTradeId = 0 },
+            new TransferRecord { TimeUtc = later, Asset = "USDT", Amount = -40m, LastTradeId = 2 },
+        }, x => x.WithStrictOrdering());
+        sim.Transfers[0].TimeUtc.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
+    [TestMethod]
+    public void TransfersSurviveSnapshotAndAreClearedByReset()
+    {
+        var sim = CreateFunded(1000m);
+        Execute(sim, Buy(100m, AmountUnit.Quote), 10m).Success.Should().BeTrue();
+        sim.Withdraw(50m, Now, out _).Should().BeTrue();
+
+        var snapshot = sim.Snapshot();
+        var restored = new TradeSimulator(snapshot);
+        sim.Reset();
+
+        snapshot.Version.Should().Be(TradeSimState.CurrentVersion);
+        restored.Transfers.Select(x => (x.Amount, x.LastTradeId)).Should().Equal((1000m, 0), (-50m, 1));
+        sim.Transfers.Should().BeEmpty();
+        snapshot.Transfers.Should().HaveCount(2);
+    }
+
+    [TestMethod]
+    public void UpgradeTurnsTheBalancesOfVersion1IntoTransfers()
+    {
+        var state = new TradeSimState
+        {
+            Version = 1,
+            Balances = new Dictionary<string, decimal> { ["ETH"] = 3m, ["USDT"] = 500m, ["BTC"] = 2m, ["XRP"] = 0m },
+            Trades =
+            [
+                new TradeRecord { Id = 4, Exchange = "Binance", Symbol = "BTCUSDT", Asset = "BTC", FeeAsset = "BTC" },
+                new TradeRecord { Id = 7, Exchange = "Binance", Symbol = "ETHUSDT", Asset = "ETH", FeeAsset = "ETH" },
+            ],
+            NextTradeId = 8,
+            Transfers = null,
+        };
+
+        TradeSimState.Upgrade(state, Now).Should().BeTrue();
+
+        state.Version.Should().Be(TradeSimState.CurrentVersion);
+        TradeSimulator.Validate(state).Should().BeNull();
+        state.Transfers.Select(x => (x.Asset, x.Amount, x.LastTradeId, x.TimeUtc))
+            .Should().Equal(("USDT", 500m, 7, Now), ("BTC", 2m, 7, Now), ("ETH", 3m, 7, Now));
+        TradeSimState.Upgrade(state, Now.AddDays(1)).Should().BeFalse();
+        state.Transfers.Should().HaveCount(3);
+    }
+
+    [TestMethod]
+    public void UpgradeLeavesAnInvalidStateToTheValidation()
+    {
+        var state = new TradeSimState { Version = 1, Balances = null, Transfers = null };
+
+        TradeSimState.Upgrade(state, Now).Should().BeTrue();
+
+        TradeSimulator.Validate(state).Should().Contain("balances");
+        TradeSimState.Upgrade(null, Now).Should().BeFalse();
     }
 
     [TestMethod]
@@ -397,7 +473,7 @@ public class TradeSimulatorTest
         sim.Balances.Should().BeEquivalentTo(new Dictionary<string, decimal> { ["USDT"] = 0m });
         sim.Trades.Should().BeEmpty();
         sim.FeeRate.Should().Be(0.002m);
-        sim.Deposit(100m, out _);
+        sim.Deposit(100m, Now, out _);
         Execute(sim, Buy(10m, AmountUnit.Quote), 10m).Trade.Id.Should().Be(1);
     }
 
@@ -435,7 +511,7 @@ public class TradeSimulatorTest
         var sim = CreateFunded(1000m);
         var snapshot = sim.Snapshot();
 
-        sim.Withdraw(500m, out _);
+        sim.Withdraw(500m, Now, out _);
 
         snapshot.Balances["USDT"].Should().Be(1000m);
     }
@@ -461,7 +537,9 @@ public class TradeSimulatorTest
     {
         TradeSimulator.Validate(null).Should().NotBeNull();
         TradeSimulator.Validate(new TradeSimState()).Should().BeNull();
-        TradeSimulator.Validate(new TradeSimState { Version = 2 }).Should().Contain("newer");
+        TradeSimulator.Validate(new TradeSimState { Version = TradeSimState.CurrentVersion + 1 })
+            .Should().Contain("newer");
+        TradeSimulator.Validate(new TradeSimState { Version = 1 }).Should().Contain("upgraded");
         TradeSimulator.Validate(new TradeSimState { Version = 0 }).Should().NotBeNull();
         TradeSimulator.Validate(new TradeSimState { FeeRate = 0.5m }).Should().NotBeNull();
         TradeSimulator.Validate(new TradeSimState { Balances = null }).Should().NotBeNull();
@@ -469,6 +547,16 @@ public class TradeSimulatorTest
         TradeSimulator.Validate(new TradeSimState { Trades = null }).Should().NotBeNull();
         TradeSimulator.Validate(new TradeSimState { Trades = [null] }).Should().NotBeNull();
         TradeSimulator.Validate(new TradeSimState { NextTradeId = 0 }).Should().NotBeNull();
+        TradeSimulator.Validate(new TradeSimState { Transfers = null }).Should().NotBeNull();
+        TradeSimulator.Validate(new TradeSimState { Transfers = [null] }).Should().NotBeNull();
+        TradeSimulator.Validate(new TradeSimState { Transfers = [new TransferRecord { Asset = "USDT" }] })
+            .Should().NotBeNull();
+        TradeSimulator.Validate(new TradeSimState { Transfers = [new TransferRecord { Amount = 1m }] })
+            .Should().NotBeNull();
+        TradeSimulator.Validate(new TradeSimState
+        {
+            Transfers = [new TransferRecord { Asset = "USDT", Amount = 1m, LastTradeId = -1 }],
+        }).Should().NotBeNull();
 
         var act = () => new TradeSimulator(new TradeSimState { Balances = null });
         act.Should().Throw<ArgumentException>();

@@ -26,6 +26,8 @@ namespace BAnalyzerCoreTest;
 [TestClass]
 public class TradeSimFileStoreTest
 {
+    private static readonly DateTime Now = new(2026, 5, 6, 7, 0, 0, DateTimeKind.Utc);
+
     private string _directory;
 
     private string FilePath => Path.Combine(_directory, "trade-sim.xml");
@@ -59,7 +61,7 @@ public class TradeSimFileStoreTest
     {
         var sim = new TradeSimulator();
         sim.SetFeeRate(0.00075m, out _);
-        sim.Deposit(1234.56789012m, out _);
+        sim.Deposit(1234.56789012m, Now, out _);
         var time = new DateTime(2026, 5, 6, 7, 8, 9, 123, DateTimeKind.Utc);
         sim.Execute(new TradeOrder("Bybit", "BTCUSDT", TradeSide.Buy, 100m, AmountUnit.Quote), 43_210.98765m,
             43_210.98765m, 0.005m, time).Success.Should().BeTrue();
@@ -74,6 +76,8 @@ public class TradeSimFileStoreTest
         var restored = new TradeSimulator(result.State);
         restored.Balances.Should().BeEquivalentTo(sim.Balances);
         restored.Trades.Should().BeEquivalentTo(sim.Trades);
+        restored.Transfers.Should().BeEquivalentTo(sim.Transfers, x => x.WithStrictOrdering());
+        restored.Transfers.Should().ContainSingle().Which.TimeUtc.Should().Be(Now);
         restored.Trades[0].TimeUtc.Kind.Should().Be(DateTimeKind.Utc);
         restored.FeeRate.Should().Be(0.00075m);
         result.State.NextTradeId.Should().Be(3);
@@ -88,10 +92,94 @@ public class TradeSimFileStoreTest
         var sim = new TradeSimulator();
 
         store.Save(sim.Snapshot());
-        sim.Deposit(10m, out _);
+        sim.Deposit(10m, Now, out _);
         store.Save(sim.Snapshot());
 
         store.Load().State.Balances["USDT"].Should().Be(10m);
+    }
+
+    /// <summary>
+    /// A file as version 1 of the application wrote it: it has no transfers.
+    /// </summary>
+    private const string Version1File = """
+        <TradeSimState xmlns="BAnalyzer.TradeSim" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+          <Version>1</Version>
+          <FeeRate>0.002</FeeRate>
+          <Balances xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+            <a:KeyValueOfstringdecimal><a:Key>USDT</a:Key><a:Value>9028.77</a:Value></a:KeyValueOfstringdecimal>
+            <a:KeyValueOfstringdecimal><a:Key>BTC</a:Key><a:Value>0.00999</a:Value></a:KeyValueOfstringdecimal>
+          </Balances>
+          <Trades>
+            <TradeRecord>
+              <Id>1</Id><TimeUtc>2026-01-15T15:40:12.123Z</TimeUtc><Exchange>Binance</Exchange>
+              <Symbol>BTCUSDT</Symbol><Asset>BTC</Asset><Side>Buy</Side><Price>97123.45</Price>
+              <CoinAmount>0.01</CoinAmount><QuoteAmount>971.2345</QuoteAmount>
+              <Fee>0.00001</Fee><FeeAsset>BTC</FeeAsset><FeeRate>0.001</FeeRate>
+            </TradeRecord>
+          </Trades>
+          <NextTradeId>2</NextTradeId>
+        </TradeSimState>
+        """;
+
+    [TestMethod]
+    public void FileOfVersion1IsUpgradedAndStoredAtOnce()
+    {
+        File.WriteAllText(FilePath, Version1File);
+
+        var first = new TradeSimFileStore(FilePath) { UtcNow = () => Now }.Load();
+        // The moment of the upgrade must not move with the next start of the application.
+        var second = new TradeSimFileStore(FilePath) { UtcNow = () => Now.AddDays(3) }.Load();
+
+        first.Warning.Should().BeNull();
+        second.Warning.Should().BeNull();
+
+        // The file of the old version is kept next to the upgraded one.
+        var copy = new TradeSimFileStore(FilePath).GetOldVersionCopyPath(1);
+        Directory.GetFiles(_directory).Should().BeEquivalentTo(FilePath, copy);
+        Path.GetFileName(copy).Should().Be("trade-sim.v1.xml");
+        File.ReadAllText(copy).Should().Be(Version1File);
+        File.ReadAllText(FilePath).Should().Contain("<Version>2</Version>").And.Contain("TransferRecord");
+
+        foreach (var state in new[] { first.State, second.State })
+        {
+            state.Version.Should().Be(TradeSimState.CurrentVersion);
+            state.FeeRate.Should().Be(0.002m);
+            state.Trades.Should().ContainSingle().Which.Price.Should().Be(97123.45m);
+            state.Transfers.Select(x => (x.Asset, x.Amount, x.LastTradeId, x.TimeUtc))
+                .Should().Equal(("USDT", 9028.77m, 1, Now), ("BTC", 0.00999m, 1, Now));
+
+            var sim = new TradeSimulator(state);
+            sim.GetBalance("USDT").Should().Be(9028.77m);
+            sim.GetBalance("BTC").Should().Be(0.00999m);
+        }
+    }
+
+    [TestMethod]
+    public void EarlierCopyOfAnOldFileIsNotOverwritten()
+    {
+        var store = new TradeSimFileStore(FilePath) { UtcNow = () => Now };
+        File.WriteAllText(store.GetOldVersionCopyPath(1), "an earlier copy");
+        File.WriteAllText(FilePath, Version1File);
+
+        var result = store.Load();
+
+        result.Warning.Should().BeNull();
+        result.State.Version.Should().Be(TradeSimState.CurrentVersion);
+        File.ReadAllText(store.GetOldVersionCopyPath(1)).Should().Be("an earlier copy");
+    }
+
+    [TestMethod]
+    public void InvalidFileOfVersion1IsTreatedAsCorrupt()
+    {
+        File.WriteAllText(FilePath, Version1File.Replace("9028.77", "-1"));
+
+        var result = new TradeSimFileStore(FilePath) { UtcNow = () => Now }.Load();
+
+        result.Warning.Should().Contain("negative");
+        result.State.Transfers.Should().BeEmpty();
+        var backup = Directory.GetFiles(_directory, "trade-sim.corrupt-*.xml").Should().ContainSingle().Subject;
+        File.ReadAllText(backup).Should().Contain("<Version>1</Version>");
+        Directory.GetFiles(_directory).Should().ContainSingle();
     }
 
     [TestMethod]

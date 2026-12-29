@@ -68,7 +68,8 @@ computer or another one.
 ## Trade Simulator
 
 Practise spot trading with pretend money at live prices. Deposit any amount of USDT, buy and sell coins with a realistic fee, and
-follow your balance and trade history. Everything is saved, so you can continue later.
+follow your balance and trade history. The window shows your return and Sharpe ratio next to what simply holding the same coins
+would have made. Everything is saved, so you can continue later.
 
 ![Trade Simulator](Image/BAnalyzer_trade_simulator.png)
 

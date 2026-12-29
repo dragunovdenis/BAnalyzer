@@ -54,6 +54,97 @@ public partial class TradeSimControl : INotifyPropertyChanged
         string Coin, string Quote, string Fee, string Exchange);
 
     /// <summary>
+    /// What the performance panel shows: either a message or the figures.
+    /// </summary>
+    public sealed record PerformanceView
+    {
+        /// <summary>
+        /// The period of the measurement (next to the header).
+        /// </summary>
+        public string Caption { get; init; }
+
+        /// <summary>
+        /// The text shown instead of the figures or "null" if the figures are shown.
+        /// </summary>
+        public string Message { get; init; }
+
+        /// <summary>
+        /// "True" if <see cref="Message"/> is shown.
+        /// </summary>
+        public bool HasMessage => Message != null;
+
+        /// <summary>
+        /// "True" if the figures are shown.
+        /// </summary>
+        public bool HasFigures => Message == null;
+
+        /// <summary>
+        /// Total return of the account.
+        /// </summary>
+        public string TradingReturn { get; init; }
+
+        /// <summary>
+        /// Sharpe ratio of the account.
+        /// </summary>
+        public string TradingSharpe { get; init; }
+
+        /// <summary>
+        /// Mean daily return of the account.
+        /// </summary>
+        public string TradingMean { get; init; }
+
+        /// <summary>
+        /// Deviation of the daily returns of the account.
+        /// </summary>
+        public string TradingDeviation { get; init; }
+
+        /// <summary>
+        /// Name of the row of the held coins.
+        /// </summary>
+        public string HoldingLabel { get; init; }
+
+        /// <summary>
+        /// Explanation of the row of the held coins.
+        /// </summary>
+        public string HoldingToolTip { get; init; }
+
+        /// <summary>
+        /// Total return of the held coins.
+        /// </summary>
+        public string HoldingReturn { get; init; }
+
+        /// <summary>
+        /// Sharpe ratio of the held coins.
+        /// </summary>
+        public string HoldingSharpe { get; init; }
+
+        /// <summary>
+        /// Mean daily return of the held coins.
+        /// </summary>
+        public string HoldingMean { get; init; }
+
+        /// <summary>
+        /// Deviation of the daily returns of the held coins.
+        /// </summary>
+        public string HoldingDeviation { get; init; }
+
+        /// <summary>
+        /// The profit, what was paid in and the current value.
+        /// </summary>
+        public string ProfitText { get; init; }
+
+        /// <summary>
+        /// A warning about the figures or "null" if there is none.
+        /// </summary>
+        public string Note { get; init; }
+
+        /// <summary>
+        /// "True" if <see cref="Note"/> is shown.
+        /// </summary>
+        public bool HasNote => Note != null;
+    }
+
+    /// <summary>
     /// State of the displayed price.
     /// </summary>
     private enum PriceState
@@ -83,6 +174,21 @@ public partial class TradeSimControl : INotifyPropertyChanged
     private static readonly TimeSpan ValuationPeriod = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// How often the prices behind the performance figures are loaded anew.
+    /// </summary>
+    private static readonly TimeSpan PriceHistoryPeriod = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The number of coins named in the label of the held portfolio.
+    /// </summary>
+    private const int MaxNamedHoldings = 3;
+
+    /// <summary>
+    /// Shown instead of a figure that can't be calculated.
+    /// </summary>
+    private const string NoFigure = "–";
+
+    /// <summary>
     /// Maximal age of the displayed price that can still be traded at.
     /// </summary>
     private static readonly TimeSpan PriceFreshness = TimeSpan.FromSeconds(5);
@@ -93,14 +199,33 @@ public partial class TradeSimControl : INotifyPropertyChanged
 
     private readonly DispatcherTimer _valuationTimer;
 
+    private readonly DispatcherTimer _priceHistoryTimer;
+
     private readonly CoalescingRunner _priceUpdater;
 
     private readonly CoalescingRunner _valuationUpdater;
+
+    private readonly CoalescingRunner _priceHistoryUpdater;
 
     /// <summary>
     /// The last known prices of the held coins; a price is kept until a new one arrives.
     /// </summary>
     private readonly Dictionary<string, decimal> _coinPrices = new();
+
+    /// <summary>
+    /// The prices the performance is measured with, as loaded the last time.
+    /// </summary>
+    private PriceHistory _priceHistory = PriceHistory.Empty;
+
+    /// <summary>
+    /// What <see cref="_priceHistory"/> was loaded for ("null" until the first load completes).
+    /// </summary>
+    private PriceNeeds _priceHistoryNeeds;
+
+    /// <summary>
+    /// The day (UTC) <see cref="_priceHistory"/> was loaded on.
+    /// </summary>
+    private DateTime _priceHistoryDay;
 
     private IMultiExchange _client;
 
@@ -167,6 +292,10 @@ public partial class TradeSimControl : INotifyPropertyChanged
         _valuationTimer = new DispatcherTimer { Interval = ValuationPeriod };
         _valuationTimer.Tick += (_, _) => RequestValuation();
 
+        _priceHistoryUpdater = new CoalescingRunner(UpdatePriceHistoryAsync);
+        _priceHistoryTimer = new DispatcherTimer { Interval = PriceHistoryPeriod };
+        _priceHistoryTimer.Tick += (_, _) => RequestPriceHistory();
+
         UpdatePrimaryVisuals();
     }
 
@@ -211,6 +340,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
             OnMarketChanged();
             // The holdings are priced on the selected exchange first.
             RequestValuation();
+            RequestPriceHistory();
         }
     }
 
@@ -406,6 +536,36 @@ public partial class TradeSimControl : INotifyPropertyChanged
         private set => SetField(ref _totalText, value);
     }
 
+    private PerformanceView _performance = new() { Message = "…" };
+
+    /// <summary>
+    /// The performance of the account.
+    /// </summary>
+    public PerformanceView Performance
+    {
+        get => _performance;
+        private set => SetField(ref _performance, value);
+    }
+
+    /// <summary>
+    /// Explanation of the "Return" column.
+    /// </summary>
+    public string ReturnHint => "Return since the start. Deposits and withdrawals are neither gains nor losses: " +
+                                "the account is valued at the moment of each of them.";
+
+    /// <summary>
+    /// Explanation of the "Sharpe ratio" column.
+    /// </summary>
+    public string SharpeHint => "Mean daily return divided by its deviation and multiplied by √365 (a year of " +
+                                "daily returns); the risk-free rate is taken as zero. A few days say little.";
+
+    /// <summary>
+    /// Explanation of the daily figures.
+    /// </summary>
+    public string DailyHint => "The daily figures are taken over the full days: the days of the UTC calendar " +
+                               "(like the daily candles) that are over and that the account had something " +
+                               "in from the beginning to the end. The day of the first deposit is not one of them.";
+
     private string _accountStatusText;
 
     /// <summary>
@@ -530,9 +690,11 @@ public partial class TradeSimControl : INotifyPropertyChanged
         RefreshAccount();
         OnMarketChanged();
         RequestValuation();
+        RequestPriceHistory();
 
         _priceTimer.Start();
         _valuationTimer.Start();
+        _priceHistoryTimer.Start();
 
         var warning = _controller.TakeLoadWarning();
 
@@ -552,6 +714,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
         _isActive = false;
         _priceTimer.Stop();
         _valuationTimer.Stop();
+        _priceHistoryTimer.Stop();
         _controller.Updated -= Controller_Updated;
 
         // Every change is saved immediately; this only retries a save that has failed.
@@ -1026,6 +1189,8 @@ public partial class TradeSimControl : INotifyPropertyChanged
         TotalText = valuation.IsComplete
             ? $"Total value: {FormatValue(valuation.Total)} {QuoteAsset}"
             : $"Total value: ≥ {FormatValue(valuation.Total)} {QuoteAsset} (some prices unavailable)";
+
+        RefreshPerformance();
     }
 
     /// <summary>
@@ -1096,12 +1261,14 @@ public partial class TradeSimControl : INotifyPropertyChanged
     /// <summary>
     /// "Deposit" click handler.
     /// </summary>
-    private void Deposit_OnClick(object sender, RoutedEventArgs e) => ChangeCash(Sim.Deposit, "Deposited");
+    private void Deposit_OnClick(object sender, RoutedEventArgs e) => ChangeCash(
+        (decimal amount, out string error) => Sim.Deposit(amount, DateTime.UtcNow, out error), "Deposited");
 
     /// <summary>
     /// "Withdraw" click handler.
     /// </summary>
-    private void Withdraw_OnClick(object sender, RoutedEventArgs e) => ChangeCash(Sim.Withdraw, "Withdrew");
+    private void Withdraw_OnClick(object sender, RoutedEventArgs e) => ChangeCash(
+        (decimal amount, out string error) => Sim.Withdraw(amount, DateTime.UtcNow, out error), "Withdrew");
 
     /// <summary>
     /// Applies the given operation to the amount entered into the cash field.
@@ -1186,6 +1353,140 @@ public partial class TradeSimControl : INotifyPropertyChanged
 
     #endregion
 
+    #region Performance
+
+    /// <summary>
+    /// Requests the prices the performance is measured with (if the control is active).
+    /// </summary>
+    private void RequestPriceHistory()
+    {
+        if (_isActive)
+            _ = _priceHistoryUpdater.RunAsync();
+    }
+
+    /// <summary>
+    /// Loads the prices the performance is measured with (from the selected exchange if possible,
+    /// otherwise from any other one) and refreshes the performance.
+    /// </summary>
+    private async Task UpdatePriceHistoryAsync()
+    {
+        if (!_isActive)
+            return;
+
+        var needs = PerformanceCalculator.GetPriceNeeds(Sim);
+        var history = PriceHistory.Empty;
+
+        if (needs.StartUtc != null && needs.Coins.Count > 0)
+        {
+            var selected = SelectedExchange;
+            var clients = _client.Exchanges.OrderBy(x => x != selected).Select(x => _client[x]).ToArray();
+            var previous = _priceHistory;
+
+            history = await Task.Run(() => PriceHistoryLoader.LoadAsync(clients, needs, DateTime.UtcNow, previous));
+        }
+
+        _priceHistory = history;
+        _priceHistoryNeeds = needs;
+        _priceHistoryDay = DateTime.UtcNow.Date;
+
+        // If the simulation has changed in the meantime, this requests the prices again.
+        RefreshPerformance();
+    }
+
+    /// <summary>
+    /// Recalculates the performance from the loaded prices and the last known current prices.
+    /// </summary>
+    private void RefreshPerformance()
+    {
+        if (_controller == null)
+            return;
+
+        var now = DateTime.UtcNow;
+
+        // The loaded prices must be those the simulation needs as it is now, and they must reach up to
+        // the current day: after a night of sleep the days in between would be missing.
+        var isCurrent = PerformanceCalculator.GetPriceNeeds(Sim).AreCoveredBy(_priceHistoryNeeds) &&
+                        _priceHistoryDay == now.Date;
+
+        if (!isCurrent)
+            RequestPriceHistory();
+
+        var report = PerformanceCalculator.Calculate(Sim, _priceHistory, _coinPrices, now);
+        Performance = CreatePerformanceView(report, isLoading: !isCurrent);
+    }
+
+    /// <summary>
+    /// Presents the given report; <paramref name="isLoading"/> tells that the prices
+    /// the report was calculated from are being loaded anew, so that its figures can't be relied on.
+    /// </summary>
+    private static PerformanceView CreatePerformanceView(PerformanceReport report, bool isLoading)
+    {
+        var since = report.SinceUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+        if (!report.IsAvailable || isLoading)
+            return new PerformanceView
+            {
+                Caption = since != null ? $"since {since}" : null,
+                Message = isLoading && report.SinceUtc != null ? "Loading the price history…" :
+                    report.Problem ?? "…",
+            };
+
+        var days = report.FullDays == 1 ? "1 full day" : $"{report.FullDays} full days";
+        var holding = report.Holding;
+        var mix = string.Join(", ", report.HoldingMix.Select(x => $"{x.Coin} {FormatShare(x.Weight)}"));
+
+        return new PerformanceView
+        {
+            Caption = $"since {since} · {days}" + (report.FullDays < 2
+                ? " (the deviation and the Sharpe ratio need at least two)" : string.Empty),
+            TradingReturn = FormatPercent(report.Trading.TotalReturn, 2),
+            TradingSharpe = FormatRatio(report.Trading.SharpeRatio),
+            TradingMean = FormatPercent(report.Trading.MeanDailyReturn, 3),
+            TradingDeviation = FormatPercent(report.Trading.DailyDeviation, 3, signed: false),
+            HoldingLabel = DescribeHolding(report.HoldingMix),
+            HoldingToolTip = holding == null
+                ? report.HoldingProblem
+                : "What the same money would have made if the coins you bought had been bought at the " +
+                  $"start, in proportion to the {QuoteAsset} you spent on each of them, and held " +
+                  $"(with the fee of the first purchase of each coin): {mix}.",
+            HoldingReturn = FormatPercent(holding?.TotalReturn, 2),
+            HoldingSharpe = FormatRatio(holding?.SharpeRatio),
+            HoldingMean = FormatPercent(holding?.MeanDailyReturn, 3),
+            HoldingDeviation = FormatPercent(holding?.DailyDeviation, 3, signed: false),
+            ProfitText = $"Profit: {FormatSignedValue(report.Profit)} {QuoteAsset}   ·   " +
+                         $"paid in: {FormatSignedValue(report.PaidIn, plus: false)} {QuoteAsset}   ·   " +
+                         $"value: {FormatValue(report.Value)} {QuoteAsset}",
+            Note = report.UnpricedCoins.Count == 0 ? null :
+                $"⚠ There is no price history of {string.Join(", ", report.UnpricedCoins)}: valued at the " +
+                "price of the last trade (at nothing if never traded), so the figures are approximate.",
+        };
+    }
+
+    /// <summary>
+    /// Names the portfolio the trading is compared with.
+    /// </summary>
+    private static string DescribeHolding(IReadOnlyList<HoldingShare> mix)
+    {
+        if (mix.Count == 0)
+            return "Holding the coins";
+
+        if (mix.Count == 1)
+            return $"Holding {mix[0].Coin}";
+
+        var named = mix.Take(MaxNamedHoldings).Select(x => $"{x.Coin} {FormatShare(x.Weight)}");
+        var rest = mix.Count - MaxNamedHoldings;
+
+        return "Holding " + string.Join(" + ", named) + (rest > 0 ? $" + {rest} more" : string.Empty);
+    }
+
+    /// <summary>
+    /// Formats the share of a coin in a portfolio as whole percent.
+    /// </summary>
+    private static string FormatShare(double weight) =>
+        (weight * 100).ToString("0", CultureInfo.InvariantCulture) + " %";
+
+    #endregion
+
     #region Formatting
 
     /// <summary>
@@ -1209,6 +1510,34 @@ public partial class TradeSimControl : INotifyPropertyChanged
     /// Formats a value in USDT (cents).
     /// </summary>
     private static string FormatValue(decimal value) => DataFormatter.FormatAmount(value, 2, true);
+
+    /// <summary>
+    /// Formats a value in USDT (cents) with its sign; the plus sign can be left out.
+    /// </summary>
+    private static string FormatSignedValue(decimal value, bool plus = true) =>
+        (value > 0 && plus ? "+" : value < 0 ? "-" : string.Empty) + FormatValue(Math.Abs(value));
+
+    /// <summary>
+    /// Formats the given fraction as percent with the given number of decimals;
+    /// a value that is missing or not finite gives a dash.
+    /// </summary>
+    private static string FormatPercent(double? fraction, int decimals, bool signed = true)
+    {
+        if (fraction == null || !double.IsFinite(fraction.Value))
+            return NoFigure;
+
+        var digits = new string('0', decimals);
+        var format = signed ? $"+0.{digits};-0.{digits};0.{digits}" : $"0.{digits}";
+
+        return (fraction.Value * 100).ToString(format, CultureInfo.InvariantCulture) + " %";
+    }
+
+    /// <summary>
+    /// Formats the given ratio with two decimals; a value that is missing or not finite gives a dash.
+    /// </summary>
+    private static string FormatRatio(double? ratio) => ratio == null || !double.IsFinite(ratio.Value)
+        ? NoFigure
+        : ratio.Value.ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Formats the given fee rate as percent (without the "%" sign).

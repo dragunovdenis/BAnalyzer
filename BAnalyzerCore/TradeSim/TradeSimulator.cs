@@ -25,6 +25,10 @@ namespace BAnalyzerCore.TradeSim;
 /// and traded with market orders at prices supplied by the caller.
 /// </summary>
 /// <remarks>
+/// The trades and the transfers (deposits and withdrawals) are recorded, so that the balances
+/// can be replayed from the first transfer on; see <see cref="PerformanceCalculator"/>.
+/// </remarks>
+/// <remarks>
 /// Not thread-safe: all the calls are expected to be made from one (UI) thread.
 /// </remarks>
 public sealed class TradeSimulator
@@ -58,6 +62,8 @@ public sealed class TradeSimulator
 
     private readonly List<TradeRecord> _trades = new();
 
+    private readonly List<TransferRecord> _transfers = new();
+
     private long _nextTradeId;
 
     /// <summary>
@@ -79,6 +85,12 @@ public sealed class TradeSimulator
     /// All the executed trades in chronological order.
     /// </summary>
     public IReadOnlyList<TradeRecord> Trades => _trades;
+
+    /// <summary>
+    /// All the deposits and withdrawals (and the balances the measurement of the performance
+    /// started with, see <see cref="TradeSimState.Upgrade"/>) in chronological order.
+    /// </summary>
+    public IReadOnlyList<TransferRecord> Transfers => _transfers;
 
     /// <summary>
     /// Constructs a fresh simulation.
@@ -105,6 +117,9 @@ public sealed class TradeSimulator
         _balances.TryAdd(QuoteAsset, 0m);
         _trades.AddRange(state.Trades.OrderBy(x => x.Id));
         _nextTradeId = Math.Max(state.NextTradeId, _trades.Count == 0 ? 1 : _trades[^1].Id + 1);
+
+        // The sorting is stable: the transfers made between two trades keep their order.
+        _transfers.AddRange(state.Transfers.OrderBy(x => x.LastTradeId));
     }
 
     /// <summary>
@@ -120,6 +135,9 @@ public sealed class TradeSimulator
 
         if (state.Version < 1)
             return $"Unknown format version {state.Version}.";
+
+        if (state.Version < TradeSimState.CurrentVersion)
+            return $"It has an old format (version {state.Version}) that has not been upgraded.";
 
         if (state.FeeRate < 0 || state.FeeRate > MaxFeeRate)
             return $"The fee rate {Format(state.FeeRate)} is out of range.";
@@ -145,6 +163,13 @@ public sealed class TradeSimulator
 
         if (state.NextTradeId < 1)
             return "The trade identifier counter is invalid.";
+
+        if (state.Transfers == null)
+            return "The history of deposits and withdrawals is missing.";
+
+        if (state.Transfers.Any(x => x == null || string.IsNullOrWhiteSpace(x.Asset) || x.Amount == 0 ||
+                                     x.LastTradeId < 0))
+            return "The history of deposits and withdrawals contains invalid records.";
 
         return null;
     }
@@ -388,7 +413,7 @@ public sealed class TradeSimulator
     /// <summary>
     /// Adds the given amount of USDT to the balance.
     /// </summary>
-    public bool Deposit(decimal amount, out string error)
+    public bool Deposit(decimal amount, DateTime utcNow, out string error)
     {
         error = ValidateAmount(amount);
 
@@ -408,6 +433,7 @@ public sealed class TradeSimulator
             return false;
         }
 
+        RecordTransfer(amount, utcNow);
         OnChanged();
         return true;
     }
@@ -415,7 +441,7 @@ public sealed class TradeSimulator
     /// <summary>
     /// Removes the given amount of USDT from the balance.
     /// </summary>
-    public bool Withdraw(decimal amount, out string error)
+    public bool Withdraw(decimal amount, DateTime utcNow, out string error)
     {
         error = ValidateAmount(amount);
 
@@ -426,9 +452,21 @@ public sealed class TradeSimulator
             return false;
 
         _balances[QuoteAsset] = GetBalance(QuoteAsset) - amount;
+        RecordTransfer(-amount, utcNow);
         OnChanged();
         return true;
     }
+
+    /// <summary>
+    /// Records a transfer of the given (signed) amount of USDT.
+    /// </summary>
+    private void RecordTransfer(decimal amount, DateTime utcNow) => _transfers.Add(new TransferRecord
+    {
+        TimeUtc = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc),
+        Asset = QuoteAsset,
+        Amount = amount,
+        LastTradeId = _trades.Count == 0 ? 0 : _trades[^1].Id,
+    });
 
     /// <summary>
     /// Sets the fee rate (a fraction) applied to the future trades.
@@ -452,13 +490,14 @@ public sealed class TradeSimulator
     }
 
     /// <summary>
-    /// Clears all the balances and the trade history; the fee rate is kept.
+    /// Clears all the balances, the trade history and the transfers; the fee rate is kept.
     /// </summary>
     public void Reset()
     {
         _balances.Clear();
         _balances[QuoteAsset] = 0m;
         _trades.Clear();
+        _transfers.Clear();
         _nextTradeId = 1;
         OnChanged();
     }
@@ -473,6 +512,7 @@ public sealed class TradeSimulator
         Balances = new Dictionary<string, decimal>(_balances),
         Trades = new List<TradeRecord>(_trades),
         NextTradeId = _nextTradeId,
+        Transfers = new List<TransferRecord>(_transfers),
     };
 
     /// <summary>
