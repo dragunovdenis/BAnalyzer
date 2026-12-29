@@ -33,8 +33,8 @@ dotnet test x64\Release\BAnalyzerCoreTest.dll
 `build-and-test.ps1` rebuilds all the configurations and runs the tests of each.
 
 > [!WARNING]
-> `build-and-test.ps1` deletes the output folders `x64\<configuration>` first, including the settings, downloaded history and models that the
-> programs have stored there. Copy what you want to keep.
+> `build-and-test.ps1` deletes the output folders `x64\<configuration>` first, including what the programs have stored there: the
+> settings, the simulated account, the bots with their accounts, the downloaded history and the models. Copy what you want to keep.
 
 GitHub builds the `Release` configuration and runs the tests for every push and pull request to `main`.
 
@@ -46,7 +46,7 @@ GitHub builds the `Release` configuration and runs the tests for every push and 
 | `RnnPredictor` | Application for training and using the networks (WPF) |
 | `RnnSearch` | Command-line search |
 | `BAnalyzerUi` | Charts, styles and themes shared by the two applications |
-| `BAnalyzerCore` | Exchanges, cache, AI Helper, trade simulator, prediction and search |
+| `BAnalyzerCore` | Exchanges, cache, AI Helper, backtester and bots, trade simulator, prediction and search |
 | `BAnalyzerNative`, `BAnalyzerNativeDll` | Recurrent neural network in C++ |
 | `BAnalyzerCoreTest` | Tests |
 

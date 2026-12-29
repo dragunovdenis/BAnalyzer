@@ -3,7 +3,8 @@
 [![Build and Test](https://github.com/dragunovdenis/BAnalyzer/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/dragunovdenis/BAnalyzer/actions/workflows/build-and-test.yml)
 
 Windows tools for watching and analyzing the crypto market: live charts, a portfolio view, an AI assistant that looks up
-market data by itself, a trading simulator, and a neural network that predicts the next candle and is tested honestly.
+market data by itself, trading bots you can test on the past and run with pretend money, a trading simulator, and a neural network
+that predicts the next candle and is tested honestly.
 
 Prices come from the public data of **Binance** and **Bybit**. You need no exchange account and no API key, and nothing here can
 place a real order.
@@ -17,8 +18,8 @@ place a real order.
 | [Live charts](#live-charts) | Watch four coins side by side, with order books and indicators | `BAnalyzer.exe`, main window |
 | [Asset analysis](#asset-analysis) | See the value and profit of your holdings, now and over time | **Tools → Asset analysis** |
 | [AI Helper](#ai-helper) | Ask questions about the market in plain language, by text or voice | **Tools → AI helper** |
-| [Trade Simulator](#trade-simulator) | Practise buying and selling at live prices without real money | **Tools → Trade Simulator** |
-| [Backtester](#backtester) | Replay history through trading bots you configure and your trained network | **Tools → Backtester** |
+| [Backtester](#backtester) | Test trading bots and your trained network on the past | **Tools → Backtester** |
+| [Trade Simulator](#trade-simulator) | Trade at live prices with pretend money, yourself or with bots | **Tools → Trade Simulator** |
 | [Cache Manager](#cache-manager) | Download price history and keep it on disk | **Tools → Cache Manager** |
 | [RnnPredictor](#rnnpredictor) | Train a neural network to predict the direction of the next candle | `RnnPredictor.exe` |
 | [RnnSearch](#rnnsearch) | Search for better network settings from the command line | `RnnSearch.exe` |
@@ -54,8 +55,8 @@ of the total value or profit of the coins you tick. The entries stay on your com
 ## AI Helper
 
 Ask, for example, *"Give me a technical analysis on BTC"*. The assistant fetches the candles, order books and 24-hour statistics it
-needs from Binance, has technical indicators calculated from them, and explains its answer. The language model runs on your own [Ollama](https://ollama.com) server, on this
-computer or another one.
+needs from Binance, has technical indicators calculated from them, and explains its answer. The language model runs on your own
+[Ollama](https://ollama.com) server, on this computer or another one.
 
 * Choose the model and how much it should think before answering.
 * Read its reasoning and see which market data it used.
@@ -66,28 +67,44 @@ computer or another one.
 
 [How to set up and use the AI Helper](docs/guide/ai-helper.md)
 
-## Trade Simulator
-
-Practise spot trading with pretend money at live prices. Deposit any amount of USDT, buy and sell coins with a realistic fee, and
-follow your balance and trade history. The window shows your return and Sharpe ratio next to what simply holding the same coins
-would have made. Everything is saved, so you can continue later.
-
-Or let bots trade: start a rule you have tried in the Backtester, such as a moving average, a grid or your own network, with pretend
-money in an account of its own, and see how it does from now on.
-
-![Trade Simulator](Image/BAnalyzer_trade_simulator.png)
-
-[More about the Trade Simulator](docs/guide/trade-simulator.md)
-
 ## Backtester
 
-Replay the history of a coin through trading bots: buy-and-hold, moving averages, MACD, Bollinger Bands, RSI, grid trading, a
-network trained with RnnPredictor, and a general bot you set up yourself. Add, copy and remove bots and change their parameters to
-see what each of them does. For each bot you get the return
-and the Sharpe ratio after fees, separately for rising, flat and falling months and for a tuning and a check part of the period, and
-a chart of the return over time. A network is tested only on candles it was not trained on.
+Would a trading rule have made money? The Backtester replays the price history of a coin through **trading bots** and shows what
+each of them would have made after fees, next to simply buying and holding the coin.
+
+| Bot | What it does |
+|---|---|
+| **SMA**, **SMA crossover**, **MACD** | Follow the trend: hold the coin while the price is rising by their measure |
+| **Bollinger**, **RSI** | Bet on the price coming back: buy after a deep fall, sell after a rise |
+| **Grid** | Buys a part of the money at each of several price levels and sells it one level higher |
+| **RNN** | Follows a network you have trained with [RnnPredictor](#rnnpredictor) |
+| **Custom** | You choose the indicator, the direction and the levels |
+
+* Change the parameters of a bot, or add a copy to compare two settings. A **?** next to every parameter explains it.
+* See the return, the Sharpe ratio and the number of trades, and how each bot did in rising, flat and falling months.
+* Keep the last part of the period aside to check your choice: a setting that was only lucky on the past often fails there.
+* A network is tested only on candles it was not trained on.
+
+![Six bots over two years of Bitcoin prices](Image/BAnalyzer_backtester.png)
 
 [More about the Backtester](docs/guide/backtester.md)
+
+## Trade Simulator
+
+Trade at live prices with pretend money.
+
+**Yourself:** deposit any amount of USDT and buy and sell coins with a realistic fee. The window shows your return and Sharpe ratio
+next to what simply holding the same coins would have made.
+
+**With bots:** start a bot here or straight from the Backtester, and see how it does from now on. Every bot has an account of its own
+and trades by itself while BAnalyzer is running, up to 10 at a time. Its journal tells you what it did and why. You can pause and
+resume it, or stop it for good.
+
+Everything is saved. While BAnalyzer is closed the bots stand still, and they go on when you start it again.
+
+![A bot in the Trade Simulator with its journal and its account](Image/BAnalyzer_trade_simulator.png)
+
+[More about the Trade Simulator](docs/guide/trade-simulator.md)
 
 ## Cache Manager
 
@@ -157,8 +174,9 @@ There is no installer; build the programs from the source code.
 ## Documentation
 
 **User guide:** [Charts](docs/guide/charts.md) · [Asset analysis](docs/guide/asset-analysis.md) ·
-[AI Helper](docs/guide/ai-helper.md) · [Trade Simulator](docs/guide/trade-simulator.md) ·
-[Backtester](docs/guide/backtester.md) · [Cache Manager](docs/guide/cache-manager.md) · [RnnPredictor](docs/guide/rnn-predictor.md) · [RnnSearch](docs/guide/rnn-search.md)
+[AI Helper](docs/guide/ai-helper.md) · [Backtester](docs/guide/backtester.md) ·
+[Trade Simulator](docs/guide/trade-simulator.md) · [Cache Manager](docs/guide/cache-manager.md) ·
+[RnnPredictor](docs/guide/rnn-predictor.md) · [RnnSearch](docs/guide/rnn-search.md)
 
 **For developers:** [Building and project structure](docs/guide/building.md) ·
 [Design of RnnPredictor](docs/rnn-predictor-design.md) ·
@@ -167,7 +185,8 @@ There is no installer; build the programs from the source code.
 ## Disclaimer
 
 These tools are for analysis and learning, not investment advice. The answers of the AI Helper and the predictions of RnnPredictor
-are based on statistics and may be wrong. You trade at your own risk.
+are based on statistics and may be wrong, and what a bot made on the past or with pretend money says little about the future. You
+trade at your own risk.
 
 ## License
 

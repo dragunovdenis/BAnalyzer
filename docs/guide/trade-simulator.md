@@ -5,8 +5,6 @@
 **Tools → Trade Simulator** lets you practise spot trading of USDT coins at live Binance or Bybit prices, and lets
 [bots](#bots) trade by a rule of your choice. No real money is involved.
 
-![Trade Simulator](../../Image/BAnalyzer_trade_simulator.png)
-
 ## Make a trade
 
 1. Enter an amount of USDT in the **Account** section and press **Deposit**.
@@ -78,6 +76,8 @@ Up to 10 bots can run at the same time.
 The list shows the state of every bot, the value of its account, its **Return**, what **Holding** the coin since the start would have
 made, and its last action. ⚠ means that something keeps the bot from deciding at the moment, for example an exchange that does not
 answer; hover over it to see what. The bot goes on by itself when that is over.
+
+![A bot with its journal and its account](../../Image/BAnalyzer_trade_simulator.png)
 
 Select a bot in the list, or under **Show**, to see its account below: the coins, the performance and the trades, as for your own
 account, but without the buttons to trade, since only the bot trades there. The holding figure in the performance section can differ a

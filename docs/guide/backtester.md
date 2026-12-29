@@ -6,6 +6,8 @@
 change and, if you have one, a network trained with [RnnPredictor](rnn-predictor.md). It shows what each of them would have made.
 No real money is involved, and nothing is traded.
 
+![Six bots over two years of Bitcoin prices](../../Image/BAnalyzer_backtester.png)
+
 ## Run a backtest
 
 1. Select the exchange, the coin and the candle size. A bot decides once per candle; a grid trades at its levels within it.
