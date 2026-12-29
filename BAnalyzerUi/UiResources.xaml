@@ -26,6 +26,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <ResourceDictionary Source="Controls/Styles/ComboBoxStyle.xaml"/>
         <ResourceDictionary Source="Controls/Styles/DataGridStyle.xaml"/>
         <ResourceDictionary Source="Controls/Styles/ExpanderStyle.xaml"/>
+        <ResourceDictionary Source="Controls/Styles/HelpButtonStyle.xaml"/>
         <ResourceDictionary Source="Controls/Styles/ListBoxStyle.xaml"/>
         <ResourceDictionary Source="Controls/Styles/MenuStyle.xaml"/>
         <ResourceDictionary Source="Controls/Styles/RadioButtonStyle.xaml"/>

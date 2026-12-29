@@ -15,38 +15,17 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.Windows;
-using System.Windows.Input;
-using RnnPredictor.DataStructures;
-
-namespace RnnPredictor.Controls;
+namespace BAnalyzer.DataStructures;
 
 /// <summary>
-/// Interaction logic for HelpWindow.xaml
+/// A titled part of a help topic.
 /// </summary>
-public partial class HelpWindow
-{
-    /// <summary>
-    /// The displayed explanation.
-    /// </summary>
-    public HelpTopic Topic { get; }
+public sealed record HelpSection(string Heading, string Text);
 
-    /// <summary>
-    /// Constructor.
-    /// </summary>
-    public HelpWindow(HelpTopic topic)
-    {
-        Topic = topic ?? throw new ArgumentNullException(nameof(topic));
-        InitializeComponent();
-    }
-
-    /// <summary>
-    /// Moves the window.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
-
-    /// <summary>
-    /// Close button click handler.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e) => Close();
-}
+/// <summary>
+/// Explanation of a UI element.
+/// </summary>
+/// <param name="Title">Name of the element.</param>
+/// <param name="Meaning">What the element means.</param>
+/// <param name="Sections">Further details, e.g. how to choose the value or how to read the result.</param>
+public sealed record HelpTopic(string Title, string Meaning, params HelpSection[] Sections);

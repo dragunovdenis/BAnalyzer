@@ -38,7 +38,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
         <StackPanel Grid.Row="0" Orientation="Horizontal">
             <TextBlock Text="History to cache and train on" Style="{StaticResource SectionHeaderStyle}"/>
-            <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.HistoryRange}"/>
+            <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.HistoryRange}"/>
         </StackPanel>
         <StackPanel Grid.Row="1" Orientation="Horizontal">
             <RadioButton GroupName="HistoryMode" Content="Last" VerticalAlignment="Center" Margin="3"
@@ -59,7 +59,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                        FontWeight="Bold" Margin="20,3,3,3"/>
         </StackPanel>
         <DockPanel Grid.Row="2" HorizontalAlignment="Left">
-            <local:HelpButton DockPanel.Dock="Right" Topic="{x:Static utils:HelpTopics.Samples}"/>
+            <ui:HelpButton DockPanel.Dock="Right" Topic="{x:Static utils:HelpTopics.Samples}"/>
             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=EstimateText}"/>
         </DockPanel>
         <StackPanel Grid.Row="3" Orientation="Horizontal">
@@ -74,7 +74,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
         <StackPanel Grid.Row="5" Orientation="Horizontal">
             <TextBlock Text="Cached data" Style="{StaticResource SectionHeaderStyle}"/>
-            <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.CachedData}"/>
+            <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.CachedData}"/>
         </StackPanel>
         <TextBlock Grid.Row="6" Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=SummaryText}"/>
         <ui:ExchangeChartControl Grid.Row="7" x:Name="Chart" Margin="0,5,0,0" MinHeight="200"

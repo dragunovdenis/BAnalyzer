@@ -73,7 +73,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Prediction" Style="{StaticResource SectionHeaderStyle}" Margin="3,0,3,3"/>
-                                <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Prediction}"/>
+                                <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Prediction}"/>
                             </StackPanel>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=TargetText}"/>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=CountdownText}"/>
@@ -83,7 +83,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                        Text="{Binding ElementName=Ui, Path=ProbabilityText}"/>
                             <DockPanel HorizontalAlignment="Left"
                                        Visibility="{Binding ElementName=Ui, Path=CorrectedText, Converter={StaticResource EmptyStringToVisibilityConverter}}">
-                                <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.CorrectedProbability}"/>
+                                <ui:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.CorrectedProbability}"/>
                                 <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="16" Text="{Binding ElementName=Ui, Path=CorrectedText}"/>
                             </DockPanel>
                             <ProgressBar Style="{StaticResource ProgressStyle}" Height="14"
@@ -103,7 +103,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                             </Grid>
                             <DockPanel Margin="0,5,0,0" HorizontalAlignment="Left"
                                        Visibility="{Binding ElementName=Ui, Path=ImpliedText, Converter={StaticResource EmptyStringToVisibilityConverter}}">
-                                <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.ImpliedMove}"/>
+                                <ui:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.ImpliedMove}"/>
                                 <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ImpliedText}"/>
                             </DockPanel>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ContextText}"/>
@@ -113,7 +113,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     </Border>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Live performance" Style="{StaticResource SectionHeaderStyle}"/>
-                        <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.LivePerformance}"/>
+                        <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.LivePerformance}"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=LiveMetricsText}"/>
                     <TextBlock Style="{StaticResource InfoTextStyle}" FontWeight="Bold" Text="{Binding ElementName=Ui, Path=DriftText}"/>
@@ -132,7 +132,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <ui:ExchangeChartControl Grid.Row="1" x:Name="Chart" ShowVolumePlot="False"/>
                 <StackPanel Grid.Row="2" Orientation="Horizontal">
                     <TextBlock Text="Journal" Style="{StaticResource SectionHeaderStyle}"/>
-                    <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Journal}"/>
+                    <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Journal}"/>
                 </StackPanel>
                 <DataGrid Grid.Row="3" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
                           AutoGenerateColumns="False" HeadersVisibility="Column"

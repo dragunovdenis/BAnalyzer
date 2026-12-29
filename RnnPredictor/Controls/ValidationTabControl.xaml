@@ -81,7 +81,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         <DataGridTemplateColumn>
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <local:HelpButton Margin="3,1" Topic="{Binding Help}"/>
+                                    <ui:HelpButton Margin="3,1" Topic="{Binding Help}"/>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
@@ -94,7 +94,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <StackPanel Grid.Row="2">
                     <DockPanel HorizontalAlignment="Left"
                                Visibility="{Binding ElementName=Ui, Path=CorrectionNote, Converter={StaticResource EmptyStringToVisibilityConverter}}">
-                        <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.CorrectedProbability}"/>
+                        <ui:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.CorrectedProbability}"/>
                         <TextBlock Style="{StaticResource InfoTextStyle}" FontSize="11" MaxWidth="600"
                                    Text="{Binding ElementName=Ui, Path=CorrectionNote}"/>
                     </DockPanel>
@@ -104,7 +104,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <StackPanel Grid.Row="3" Orientation="Horizontal">
                     <TextBlock Text="Confidence buckets (test)" Style="{StaticResource SectionHeaderStyle}"
                                ToolTip="Samples on which the model is at least as confident as the threshold: |P(up) - 0.5| ≥ threshold"/>
-                    <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.ConfidenceBuckets}"/>
+                    <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.ConfidenceBuckets}"/>
                 </StackPanel>
                 <DataGrid Grid.Row="4" Margin="3" Style="{StaticResource DataGridStyle}" IsReadOnly="True"
                           AutoGenerateColumns="False" HeadersVisibility="Column" VerticalAlignment="Top"
@@ -129,7 +129,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" HorizontalAlignment="Left">
-                            <local:HelpButton DockPanel.Dock="Right" Topic="{x:Static utils:HelpTopics.TestPredictions}"/>
+                            <ui:HelpButton DockPanel.Dock="Right" Topic="{x:Static utils:HelpTopics.TestPredictions}"/>
                             <TextBlock Style="{StaticResource InfoTextStyle}" Text="{Binding ElementName=Ui, Path=ChartCaption}"/>
                         </DockPanel>
                         <ui:ExchangeChartControl Grid.Row="1" x:Name="Chart" ShowVolumePlot="False"/>
@@ -138,19 +138,19 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <TabItem Header="Equity (test)" Style="{StaticResource TabItemStyle}">
                     <Grid>
                         <wpf:WpfPlot x:Name="EquityPlot"/>
-                        <local:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Equity}"/>
+                        <ui:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Equity}"/>
                     </Grid>
                 </TabItem>
                 <TabItem Header="Calibration (test)" Style="{StaticResource TabItemStyle}">
                     <Grid>
                         <wpf:WpfPlot x:Name="CalibrationPlot"/>
-                        <local:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Calibration}"/>
+                        <ui:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Calibration}"/>
                     </Grid>
                 </TabItem>
                 <TabItem Header="ROC (test)" Style="{StaticResource TabItemStyle}">
                     <Grid>
                         <wpf:WpfPlot x:Name="RocPlot"/>
-                        <local:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Roc}"/>
+                        <ui:HelpButton VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.Roc}"/>
                     </Grid>
                 </TabItem>
             </TabControl>

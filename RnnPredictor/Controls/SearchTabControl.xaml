@@ -21,6 +21,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
              xmlns:local="clr-namespace:RnnPredictor.Controls"
              xmlns:utils="clr-namespace:RnnPredictor.Utils"
              xmlns:converters="clr-namespace:BAnalyzer.Controls.Converters;assembly=BAnalyzerUi"
@@ -76,12 +77,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 </Grid.RowDefinitions>
                 <StackPanel Grid.Row="0" Grid.ColumnSpan="3" Orientation="Horizontal">
                     <TextBlock Text="What to try" Style="{StaticResource SectionHeaderStyle}"/>
-                    <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Search}"/>
+                    <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.Search}"/>
                 </StackPanel>
                 <TextBlock Grid.Row="1" Text="Depth (candles)" Style="{StaticResource LabelStyle}" ToolTip="Range of depths, e.g. &quot;6-48&quot;"/>
                 <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=DepthText, UpdateSourceTrigger=PropertyChanged}"/>
-                <local:HelpButton Grid.Row="1" Grid.Column="2" Topic="{x:Static utils:HelpTopics.SearchRanges}"/>
+                <ui:HelpButton Grid.Row="1" Grid.Column="2" Topic="{x:Static utils:HelpTopics.SearchRanges}"/>
                 <TextBlock Grid.Row="2" Text="Neurons per layer" Style="{StaticResource LabelStyle}" ToolTip="Range of sizes of a hidden layer"/>
                 <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=LayerSizeText, UpdateSourceTrigger=PropertyChanged}"/>
@@ -110,7 +111,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <ComboBox Grid.Row="9" Grid.Column="1" Style="{StaticResource SelectorStyle}" Width="120"
                           ItemsSource="{Binding ElementName=Ui, Path=Efforts}" SelectedItem="{Binding ElementName=Ui, Path=Effort}"
                           IsEnabled="{Binding ElementName=Ui, Path=CanEdit}"/>
-                <local:HelpButton Grid.Row="9" Grid.Column="2" Topic="{x:Static utils:HelpTopics.SearchEffort}"/>
+                <ui:HelpButton Grid.Row="9" Grid.Column="2" Topic="{x:Static utils:HelpTopics.SearchEffort}"/>
                 <TextBlock Grid.Row="10" Text="Threads" Style="{StaticResource LabelStyle}" ToolTip="Number of nets trained at the same time"/>
                 <TextBox Grid.Row="10" Grid.Column="1" Style="{StaticResource ParameterBoxStyle}"
                          Text="{Binding ElementName=Ui, Path=ThreadsText, UpdateSourceTrigger=PropertyChanged}"/>
@@ -153,12 +154,12 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <ProgressBar Grid.Row="1" Style="{StaticResource ProgressStyle}" Value="{Binding ElementName=Ui, Path=ProgressValue, Mode=OneWay}"/>
             <DockPanel Grid.Row="2" HorizontalAlignment="Left"
                        Visibility="{Binding ElementName=Ui, Path=VerdictText, Converter={StaticResource EmptyStringToVisibilityConverter}}">
-                <local:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.SearchVerdict}"/>
+                <ui:HelpButton DockPanel.Dock="Right" VerticalAlignment="Top" Topic="{x:Static utils:HelpTopics.SearchVerdict}"/>
                 <TextBlock Style="{StaticResource InfoTextStyle}" FontWeight="Bold" Text="{Binding ElementName=Ui, Path=VerdictText}"/>
             </DockPanel>
             <DockPanel Grid.Row="3" LastChildFill="False">
                 <TextBlock Text="Ranking" Style="{StaticResource SectionHeaderStyle}"/>
-                <local:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.SearchRanking}"/>
+                <ui:HelpButton VerticalAlignment="Bottom" Topic="{x:Static utils:HelpTopics.SearchRanking}"/>
                 <Button DockPanel.Dock="Right" Content="Copy to Training tab" Style="{StaticResource ActionButtonStyle}" Click="Copy_OnClick"
                         IsEnabled="{Binding ElementName=Ui, Path=CanCopy}"
                         ToolTip="Fill in the hyper-parameters of the selected row on the Training tab"/>
@@ -188,7 +189,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <TextBlock Text="Skill against" Style="{StaticResource LabelStyle}"/>
                     <ComboBox Style="{StaticResource SelectorStyle}" Width="260" ItemsSource="{Binding ElementName=Ui, Path=Axes}"
                               SelectedItem="{Binding ElementName=Ui, Path=SelectedAxis}"/>
-                    <local:HelpButton Topic="{x:Static utils:HelpTopics.SearchChart}"/>
+                    <ui:HelpButton Topic="{x:Static utils:HelpTopics.SearchChart}"/>
                 </StackPanel>
                 <wpf:WpfPlot Grid.Row="1" x:Name="SkillPlot"/>
             </Grid>

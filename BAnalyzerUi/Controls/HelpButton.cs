@@ -17,9 +17,9 @@
 
 using System.Windows;
 using System.Windows.Controls;
-using RnnPredictor.DataStructures;
+using BAnalyzer.DataStructures;
 
-namespace RnnPredictor.Controls;
+namespace BAnalyzer.Controls;
 
 /// <summary>
 /// A small "?" button that opens a modal window with an explanation of a UI element.
