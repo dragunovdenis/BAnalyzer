@@ -18,7 +18,6 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 
@@ -57,31 +56,6 @@ public partial class MainWindow
         {
             ApplyTheme();
         }
-    }
-
-    private AssetAnalysisWindow _assetAnalysisWindow;
-
-    private AssetAnalysisWindow AssetAnalysisWindowInstance => _assetAnalysisWindow ?? ActivateAnalysisWindow();
-
-    /// <summary>
-    /// Activates the "asset analysis" window.
-    /// </summary>
-    private AssetAnalysisWindow ActivateAnalysisWindow()
-    {
-        if (_assetAnalysisWindow != null)
-            return _assetAnalysisWindow;
-
-        var settings = Settings.ExchangeSettings;
-
-        var settingsId = "AssetAnalysisWindow";
-        if (!settings.ContainsKey(settingsId))
-            settings[settingsId] = SetupExchangeSettings("");
-
-        return _assetAnalysisWindow = new AssetAnalysisWindow(BinanceClientController.Client,
-            Settings.Assets, settings[settingsId], _chartSyncController)
-        {
-            Owner = Application.Current.MainWindow
-        };
     }
 
     /// <summary>
@@ -204,123 +178,78 @@ public partial class MainWindow
             ec.Dispose();
 
         _exchangeControls.Clear();
-        _assetAnalysisWindow?.Close();
-        _aiHelperWindow?.Close();
 
-        _tradeSimWindow?.Close();
+        foreach (var window in OwnedWindows.OfType<FramedWindow>())
+            window.CloseForGood();
+
         BotController.Instance.Shutdown();
     }
 
     /// <summary>
-    /// Minimize button click event handler.
+    /// Returns the window of the given type. It is created on the first request; after that it is only
+    /// hidden when the user closes it (see <see cref="FramedWindow"/>).
     /// </summary>
-    private void Minimize_OnClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
-
-    /// <summary>
-    /// Maximize button click event handler.
-    /// </summary>
-    private void Maximize_OnClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-
-    /// <summary>
-    /// Close button click event handler.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e) => Close();
-
-    /// <summary>
-    /// Header left mouse button click event handler.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private T GetToolWindow<T>(Func<T> create) where T : FramedWindow
     {
-        if (e.ClickCount == 2)
-            WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-        else
-            DragMove();
+        var window = OwnedWindows.OfType<T>().FirstOrDefault() ?? create();
+        window.Owner = this;
+
+        return window;
+    }
+
+    /// <summary>
+    /// Shows the window of the given type (see <see cref="GetToolWindow{T}"/>).
+    /// </summary>
+    private void ShowToolWindow<T>(Func<T> create) where T : FramedWindow
+    {
+        var window = GetToolWindow(create);
+        window.Show();
+
+        if (window.WindowState == WindowState.Minimized)
+            SystemCommands.RestoreWindow(window);
+
+        window.Activate();
     }
 
     /// <summary>
     /// On click event handler of the corresponding menu item.
     /// </summary>
-    private void ShowAssetAnalysisMenuItem_OnClick(object sender, RoutedEventArgs e) => AssetAnalysisWindowInstance.Show();
+    private void ShowAssetAnalysisMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
+    {
+        const string settingsId = "AssetAnalysisWindow";
+        var settings = Settings.ExchangeSettings;
 
-    private CacheManagerWindow _cacheManagerWindow;
+        if (!settings.ContainsKey(settingsId))
+            settings[settingsId] = SetupExchangeSettings("");
 
-    private AiHelperWindow _aiHelperWindow;
+        return new AssetAnalysisWindow(BinanceClientController.Client, Settings.Assets, settings[settingsId],
+            _chartSyncController);
+    });
 
     /// <summary>
     /// On click event handler of the corresponding menu item.
     /// </summary>
-    private void ShowAiHelperMenuItem_OnClick(object sender, RoutedEventArgs e)
-    {
-        _aiHelperWindow ??= new AiHelperWindow(OllamaClientController.Client, BinanceClientController.Client,
-            Settings.AiHelper)
-        {
-            Owner = Application.Current.MainWindow
-        };
-
-        _aiHelperWindow.Show();
-        _aiHelperWindow.Activate();
-    }
-
-    private TradeSimWindow _tradeSimWindow;
+    private void ShowAiHelperMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
+        new AiHelperWindow(OllamaClientController.Client, BinanceClientController.Client, Settings.AiHelper));
 
     /// <summary>
     /// On click event handler of the corresponding menu item.
     /// </summary>
-    private void ShowTradeSimMenuItem_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_tradeSimWindow == null)
-        {
-            _tradeSimWindow = new TradeSimWindow(BinanceClientController.Client, Settings.TradeSim,
-                TradeSimController.Instance, BotController.Instance)
-            {
-                Owner = Application.Current.MainWindow
-            };
-
-            // A closed (e.g. by "Alt+F4") window can't be shown again; a new one is created next time.
-            _tradeSimWindow.Closed += (_, _) => _tradeSimWindow = null;
-        }
-
-        _tradeSimWindow.Show();
-        _tradeSimWindow.Activate();
-    }
-
-    private BacktestWindow _backtestWindow;
+    private void ShowTradeSimMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
+        new TradeSimWindow(BinanceClientController.Client, Settings.TradeSim, TradeSimController.Instance,
+            BotController.Instance));
 
     /// <summary>
     /// On click event handler of the corresponding menu item.
     /// </summary>
-    private void ShowBacktestMenuItem_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_backtestWindow == null)
-        {
-            _backtestWindow = new BacktestWindow(BinanceClientController.Client, Settings.Backtest)
-            {
-                Owner = Application.Current.MainWindow
-            };
-
-            // A closed (e.g. by "Alt+F4") window can't be shown again; a new one is created next time.
-            _backtestWindow.Closed += (_, _) => _backtestWindow = null;
-        }
-
-        _backtestWindow.Show();
-        _backtestWindow.Activate();
-    }
+    private void ShowBacktestMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
+        new BacktestWindow(BinanceClientController.Client, Settings.Backtest));
 
     /// <summary>
     /// Handles click of the "build cache" menu item.
     /// </summary>
-    private void BuildCacheMenuItem_OnClick(object sender, RoutedEventArgs e)
-    {
-        _cacheManagerWindow ??= new CacheManagerWindow(BinanceClientController.Client)
-        {
-            Owner = this,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-
-        _cacheManagerWindow.ShowDialog();
-    }
+    private void BuildCacheMenuItem_OnClick(object sender, RoutedEventArgs e) =>
+        GetToolWindow(() => new CacheManagerWindow(BinanceClientController.Client)).ShowDialog();
 
     /// <summary>
     /// Handles click of the "about" menu item.

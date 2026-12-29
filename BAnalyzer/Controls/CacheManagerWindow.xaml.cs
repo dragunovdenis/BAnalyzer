@@ -16,8 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-using System.Windows;
-using System.Windows.Input;
 using BAnalyzer.DataStructures;
 
 namespace BAnalyzer.Controls;
@@ -32,20 +30,4 @@ public partial class CacheManagerWindow
         DataContext = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         InitializeComponent();
     }
-
-    /// <summary>
-    /// Handles window header-related actions.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-            WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-        else
-            DragMove();
-    }
-
-    /// <summary>
-    /// Handles the "click-event" of the "close" button.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e) => Hide();
 }

@@ -17,7 +17,7 @@
 
 using System.IO;
 using System.Windows;
-using System.Windows.Threading;
+using BAnalyzer.Utils;
 
 namespace RnnPredictor;
 
@@ -26,43 +26,9 @@ namespace RnnPredictor;
 /// </summary>
 public partial class App : Application
 {
-    private const string LogFileName = "RnnPredictorExceptionLog.txt";
-
     /// <summary>
     /// Constructor.
     /// </summary>
-    public App()
-    {
-        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log((Exception)args.ExceptionObject);
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
-    }
-
-    /// <summary>
-    /// Reports an unhandled UI-thread exception and keeps the application running.
-    /// </summary>
-    private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
-    {
-        Log(e.Exception);
-        MessageBox.Show(e.Exception.Message, "RnnPredictor: unexpected error", MessageBoxButton.OK, MessageBoxImage.Error);
-        e.Handled = true;
-    }
-
-    /// <summary>
-    /// Appends the given exception to the log file next to the executable.
-    /// </summary>
-    private static void Log(Exception e)
-    {
-        try
-        {
-            using var sw = File.AppendText(Path.Combine(AppContext.BaseDirectory, LogFileName));
-            sw.WriteLine("/--------------------------------/");
-            sw.WriteLine($"{DateTime.Now}: Unhandled Exception");
-            sw.WriteLine(e);
-            sw.WriteLine("/--------------------------------/");
-        }
-        catch (IOException)
-        {
-            // Nothing else can be done.
-        }
-    }
+    public App() => UnexpectedErrorHandler.Attach(this, "RnnPredictor",
+        Path.Combine(AppContext.BaseDirectory, "RnnPredictorExceptionLog.txt"));
 }

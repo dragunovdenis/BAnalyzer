@@ -27,6 +27,7 @@
   <ItemGroup>
     <Compile Include="..\RnnSearch\Arguments.cs" Link="RnnSearch\Arguments.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\TimeFrameLimits.cs" Link="BAnalyzerUi\TimeFrameLimits.cs" />
+    <Compile Include="..\BAnalyzerUi\Utils\UnexpectedErrorReporter.cs" Link="BAnalyzerUi\UnexpectedErrorReporter.cs" />
   </ItemGroup>
 
   <ItemGroup>

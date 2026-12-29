@@ -616,7 +616,7 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
                 request = _kLineRequest;
 
                 var sticks = await Task.Run(async () =>
-                    await RetrieveKLines(request, _client[request.ExchangeId], ShowValueChart));
+                    await RetrieveKLines(request, _client?[request.ExchangeId], ShowValueChart));
 
                 if (sticks != null && !request.Cancelled) VisualizeSticks(sticks);
 
@@ -661,7 +661,7 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
                 _priceRequest = null;
 
                 var (value, profit) = await Task.Run(async () =>
-                    await RetrieveValueAndProfit(request, _client[request.ExchangeId]));
+                    await RetrieveValueAndProfit(request, _client?[request.ExchangeId]));
 
                 VisualizeValueAndProfit(value, profit);
 

@@ -20,7 +20,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
-using System.Windows.Input;
 using BAnalyzer;
 using RnnPredictor.Controllers;
 using RnnPredictor.Utils;
@@ -236,38 +235,6 @@ public partial class MainWindow : INotifyPropertyChanged
     {
         Directory.CreateDirectory(Workspace.DataFolder);
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Workspace.DataFolder}\"") { UseShellExecute = true });
-    }
-
-    /// <summary>
-    /// Minimize button click event handler.
-    /// </summary>
-    private void Minimize_OnClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-
-    /// <summary>
-    /// Maximize button click event handler.
-    /// </summary>
-    private void Maximize_OnClick(object sender, RoutedEventArgs e) => ToggleMaximized();
-
-    /// <summary>
-    /// Switches the window between the maximized and the normal state.
-    /// </summary>
-    private void ToggleMaximized() =>
-        WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-
-    /// <summary>
-    /// Close button click event handler.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e) => Close();
-
-    /// <summary>
-    /// Header left mouse button click event handler.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-            ToggleMaximized();
-        else
-            DragMove();
     }
 
     /// <inheritdoc/>

@@ -17,6 +17,7 @@
 
 using System.IO;
 using System.Windows;
+using BAnalyzer.Utils;
 
 namespace BAnalyzer;
 
@@ -28,22 +29,6 @@ public partial class App : Application
     /// <summary>
     /// Constructor.
     /// </summary>
-    public App() => AppDomain.CurrentDomain.UnhandledException += LogUnhandledException;
-
-    private const string LogFileName = "BAnalyzerExceptionLog.txt";
-
-    /// <summary>
-    /// Logs unhandled exceptions.
-    /// </summary>
-    private static void LogUnhandledException(object sender, UnhandledExceptionEventArgs args)
-    {
-        Exception e = (Exception)args.ExceptionObject;
-        using StreamWriter sw = File.AppendText(LogFileName);
-        sw.WriteLine("/--------------------------------/");
-        sw.WriteLine($"{DateTime.Now}: Unhandled Exception");
-        sw.WriteLine($"With message: {e.Message}");
-        sw.WriteLine($"Source: {e.Source}");
-        sw.WriteLine($"Stack trace: {e.StackTrace}");
-        sw.WriteLine("/--------------------------------/");
-    }
+    public App() => UnexpectedErrorHandler.Attach(this, "BAnalyzer",
+        Path.GetFullPath("BAnalyzerExceptionLog.txt"));
 }

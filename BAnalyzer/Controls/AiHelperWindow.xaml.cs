@@ -1350,21 +1350,8 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Handles window header-related actions.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-            WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-        else
-            DragMove();
-    }
-
-    /// <summary>
-    /// Handles the "click-event" of the "close" button.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e)
+    /// <inheritdoc/>
+    protected override void CloseByUser()
     {
         // A recording nobody is going to release the button of is abandoned,
         // and so is the transcription of one.
@@ -1376,7 +1363,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             _agent.Cancel();
         }
 
-        Hide();
+        base.CloseByUser();
     }
 
     /// <summary>

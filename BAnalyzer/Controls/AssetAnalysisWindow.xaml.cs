@@ -17,7 +17,6 @@
 
 using System.Collections.ObjectModel;
 using System.Windows;
-using System.Windows.Input;
 using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 
@@ -58,42 +57,17 @@ public partial class AssetAnalysisWindow
     /// </summary>
     private void DeactivateAnalysisControl() => AnalysisControl.Deactivate();
 
-    /// <summary>
-    /// "Minimize" button click event handler.
-    /// </summary>
-    private void Minimize_OnClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
-
-    /// <summary>
-    /// "Maximize" button click event handler.
-    /// </summary>
-    private void Maximize_OnClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-
-    /// <summary>
-    /// "Close" button click event handler.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e)
+    /// <inheritdoc/>
+    protected override void CloseByUser()
     {
-        AnalysisControl.Deactivate();
-        Hide();
+        DeactivateAnalysisControl();
+        base.CloseByUser();
     }
 
     /// <summary>
     /// Handles "on-closed" event.
     /// </summary>
     private void AssetAnalysisWindow_OnClosed(object sender, EventArgs e) => DeactivateAnalysisControl();
-
-    /// <summary>
-    /// Header left mouse button click event handler.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-            WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-        else
-            DragMove();
-    }
 
     /// <summary>
     /// Handles "visibility-change" event of the window.

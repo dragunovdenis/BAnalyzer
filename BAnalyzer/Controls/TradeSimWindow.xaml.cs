@@ -16,7 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Windows;
-using System.Windows.Input;
 using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 
@@ -56,40 +55,12 @@ public partial class TradeSimWindow
         BotsScroll.MaxHeight = Math.Max(MinBotsHeight, e.NewSize.Height - MinAccountHeight);
 
     /// <summary>
-    /// "Minimize" button click event handler.
-    /// </summary>
-    private void Minimize_OnClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
-
-    /// <summary>
-    /// "Maximize" button click event handler.
-    /// </summary>
-    private void Maximize_OnClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-
-    /// <summary>
-    /// "Close" button click event handler: the window is only hidden, so that it can be shown again.
-    /// </summary>
-    private void Close_OnClick(object sender, RoutedEventArgs e) => Hide();
-
-    /// <summary>
-    /// Handles "on-closed" event (e.g. caused by "Alt+F4" or by the closing of the main window).
+    /// Handles "on-closed" event (caused by the closing of the main window).
     /// </summary>
     private void TradeSimWindow_OnClosed(object sender, EventArgs e)
     {
         SimControl.Deactivate();
         BotsPanel.Release();
-    }
-
-    /// <summary>
-    /// Header left mouse button click event handler.
-    /// </summary>
-    private void Header_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount == 2)
-            WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
-        else
-            DragMove();
     }
 
     /// <summary>
