@@ -82,6 +82,8 @@ public partial class DataTabControl
             ScheduleSummaryRefresh();
         };
 
+        workspace.HistoryChanged += (_, _) => ScheduleSummaryRefresh();
+
         workspace.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(PredictorWorkspace.IsConnected) or nameof(PredictorWorkspace.Target))
@@ -309,22 +311,19 @@ public partial class DataTabControl
         IsDownloading = true;
         ProgressText = $"Downloading {target} since {from:yyyy-MM-dd HH:mm} UTC…";
         string[] symbols = target.HasAuxiliary ? [target.Symbol, target.AuxiliarySymbol] : [target.Symbol];
+        var progress = new Progress<string>(x =>
+        {
+            if (_downloadCancellation == cancellation && !cancellation.IsCancellationRequested)
+                ProgressText = $"{target}: {x}";
+        });
 
         try
         {
             var success = true;
 
             foreach (var symbol in symbols)
-            {
                 success &= await _workspace.History.UpdateAsync(client, target.ExchangeName, symbol,
-                    target.Granularity, from, (_, begin, end, bytes) => Dispatcher.BeginInvoke(() =>
-                    {
-                        if (!cancellation.IsCancellationRequested)
-                            ProgressText = $"Downloading {symbol} · {target.Granularity.Name} · {target.Exchange}: cached range " +
-                                           $"{begin:yyyy-MM-dd HH:mm} – {end:yyyy-MM-dd HH:mm} UTC; " +
-                                           $"{bytes / KLine.SizeInBytes:N0} candles ({bytes / BytesInMegabyte:F1} MB) downloaded…";
-                    }), cancellation.Token);
-            }
+                    target.Granularity, from, TrainingHistory.DescribeDownload(symbol, progress), cancellation.Token);
 
             ProgressText = success ? $"{target}: the history is up to date."
                 : $"{target}: some requests to the exchange failed; the data downloaded so far is kept. Try again later.";

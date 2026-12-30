@@ -219,34 +219,14 @@ public static class BacktestRunner
             async Task<IReadOnlyList<KLine>> LoadAsync(string loadedSymbol)
             {
                 progress?.Report($"Updating the history of {loadedSymbol}…");
-                bool updated;
+                var (loaded, updateProblem) = await store.UpdateAndGetClosedKLinesAsync(client, exchange, loadedSymbol,
+                    granularity, loadFrom, request.ToUtc, utcNow, null, cancellationToken).ConfigureAwait(false);
 
-                try
-                {
-                    updated = await store.UpdateAsync(client, exchange, loadedSymbol, granularity, loadFrom, null,
-                        cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    updated = false;
-                }
+                if (updateProblem != null)
+                    warnings.Add($"The history of {loadedSymbol} could not be brought up to date; " +
+                                 "the backtest uses what was stored before.");
 
-                if (updated)
-                    return await Task.Run(() => store.GetClosedKLines(exchange, loadedSymbol, granularity, loadFrom,
-                        request.ToUtc, utcNow), cancellationToken).ConfigureAwait(false);
-
-                warnings.Add($"The history of {loadedSymbol} could not be brought up to date; " +
-                             "the backtest uses what was stored before.");
-
-                // The last stored candle may have been stored while it was still forming. Only a successful
-                // update replaces it with what it closed at, so without one it can't be relied on.
-                return await Task.Run(() =>
-                {
-                    var stored = store.GetClosedKLines(exchange, loadedSymbol, granularity, loadFrom,
-                        DateTime.MaxValue, utcNow);
-                    return stored.Take(Math.Max(0, stored.Count - 1)).Where(x => x.OpenTime < request.ToUtc)
-                        .ToArray();
-                }, cancellationToken).ConfigureAwait(false);
+                return loaded;
             }
 
             var candles = TrimInvalidStart(await LoadAsync(symbol).ConfigureAwait(false));

@@ -275,7 +275,7 @@ public static class HelpTopics
     public static HelpTopic Search { get; } = new("Search for hyper-parameters",
         "Trains many nets with different hyper-parameters and finds those that predict best. The current settings of the Training tab take part " +
         "in the search and are what the winner is compared with. The coin, the granularity, the auxiliary coin and the history are those selected " +
-        "above and on the Data tab.",
+        "above and on the Data tab; what is missing of the history is downloaded first.",
         new HelpSection("How it works",
             "1. Many random candidates are trained on one period of the history.\n" +
             "2. The best of them are trained on the other periods as well.\n" +

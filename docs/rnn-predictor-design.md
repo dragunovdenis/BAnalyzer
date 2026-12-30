@@ -657,7 +657,7 @@ is not available, the other one can be used, and **Retry** tries to reach the un
 * History length: "last N candles" (default 200 000; 1 000 – 1 000 000, and never before 2017) or
   "since date", with an estimated sample count, download size and the resulting train/val/test sizes
   (`DatasetBuilder.Estimate`). The start is aligned to the candle grid.
-* **Download / Update** (incremental) with progress (range covered, candles, MB) and **Cancel**.
+* **Download / Update** (incremental) with progress (candles received, range stored) and **Cancel**.
 * Cached range summary: begin, end, candle count, invalid (gap) candles, % usable windows and the
   actual split of the selected range (`DatasetBuilder.Survey`).
 * Candle chart (`ExchangeChartControl`) of the last 2 000 valid candles of the selected range.
@@ -668,6 +668,8 @@ is not available, the other one can be used, and **Retry** tries to reach the un
   batch size, max epochs, early-stop patience, L2, tie threshold δ, split fractions, seed, optional
   features (taker imbalance only for Binance, calendar only below 1 day). Inputs are validated as
   typed and stored in the settings.
+* **Train** first downloads what is missing in the history (`TrainingHistory`); if the exchange does not answer, the
+  stored candles are used with a warning.
 * **Train** / **Stop (keep best)**; epoch/batch progress, elapsed time, ETA.
 * Live plots (ScottPlot): train vs. validation log-loss and accuracy per epoch, best epoch marked,
   base-rate log-loss and majority accuracy of the validation segment as horizontal reference lines.

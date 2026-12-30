@@ -172,9 +172,9 @@ public partial class MainWindow : INotifyPropertyChanged
         }
 
         _exitConfirmed = true;
-        TrainingTab.Stop();
+        var trainingStop = TrainingTab.StopAsync();
 
-        if (DataTab.IsDownloading || SearchTab.IsSearching || LiveTab.HasPredictor)
+        if (!trainingStop.IsCompleted || DataTab.IsDownloading || SearchTab.IsSearching || LiveTab.HasPredictor)
         {
             // Downloads, searches and live updates persist their data when they finish; wait for them before exiting.
             e.Cancel = true;
@@ -183,6 +183,7 @@ public partial class MainWindow : INotifyPropertyChanged
 
             try
             {
+                await trainingStop;
                 await DataTab.StopDownloadAsync();
                 await SearchTab.StopAsync();
                 await LiveTab.ShutdownAsync();

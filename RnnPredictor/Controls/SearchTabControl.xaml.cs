@@ -22,6 +22,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Windows;
+using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Prediction;
 using BAnalyzerCore.Prediction.Search;
@@ -139,7 +140,7 @@ public partial class SearchTabControl
                 OnPropertyChanged(string.Empty);
         };
 
-        StatusText = "Choose what to try and press \"Start\". The search uses the history cached on the Data tab.";
+        StatusText = "Choose what to try and press \"Start\". Missing history is downloaded first.";
         OnPropertyChanged(string.Empty);
         RedrawPlot();
     }
@@ -435,12 +436,23 @@ public partial class SearchTabControl
         ShowRanking(state, [], null);
         ProgressValue = 0;
         StatusText = $"{state.Target}: preparing the data…";
+        string warning = null;
         OnPropertyChanged(string.Empty);
 
         try
         {
             var threads = _workspace.Settings.SearchThreads;
-            var progress = new RankingProgress(state, (x, ranking, left) => Dispatcher.BeginInvoke(() => OnProgress(state, cancellation, x, ranking, left)));
+
+            // A search that has been started goes on with the data it was started with.
+            if (state.DataSignature == null)
+            {
+                warning = await UpdateHistoryAsync(state, cancellation);
+                VerdictText = warning;
+                StatusText = $"{state.Target}: preparing the data…";
+            }
+
+            var progress = new RankingProgress(state, (x, ranking, left) => Dispatcher.BeginInvoke(() =>
+                OnProgress(state, cancellation, x, ranking, left, warning)));
             string path = null;
             var uses = 0;
 
@@ -456,7 +468,8 @@ public partial class SearchTabControl
                     path = await Task.Run(() => _workspace.Models.Save(model));
             }
 
-            ShowRanking(state, SearchRanking.Rank(state), path == null ? null : DescribeVerdict(state, uses));
+            var verdict = path == null ? null : DescribeVerdict(state, uses);
+            ShowRanking(state, SearchRanking.Rank(state), $"{verdict} {warning}".Trim());
             StatusText = path == null ? $"{state.Target}: stopped. Press \"Continue\" to go on."
                 : $"{state.Target}: finished. The model of the winner is saved; you can load it on the Models tab.";
 
@@ -466,9 +479,17 @@ public partial class SearchTabControl
                 _workspace.NotifyModelsChanged();
             }
         }
+        catch (OperationCanceledException)
+        {
+            StatusText = $"{state.Target}: stopped before the first training. Press \"Continue\" to go on.";
+        }
         catch (Exception exception)
         {
             StatusText = $"{state.Target}: the search failed: {exception.Message}";
+
+            // A search without any training is not worth continuing: a new one gets a better period.
+            if (state.DataSignature == null)
+                _shown = null;
         }
         finally
         {
@@ -481,10 +502,36 @@ public partial class SearchTabControl
     }
 
     /// <summary>
+    /// Downloads what is missing in the history of the given new search and returns the warning (if any).
+    /// If this is canceled, the search is stored, so that it can be continued later.
+    /// </summary>
+    private async Task<string> UpdateHistoryAsync(SearchState state, CancellationTokenSource cancellation)
+    {
+        var client = Enum.TryParse<ExchangeId>(state.Target.Exchange, out var exchange)
+            ? _workspace.GetClient(exchange) : null;
+        var progress = new Progress<string>(x =>
+        {
+            if (_cancellation == cancellation && !cancellation.IsCancellationRequested)
+                StatusText = $"{state.Target}: {x}";
+        });
+
+        try
+        {
+            return await _workspace.DownloadAsync(() => SearchRunner.UpdateHistoryAsync(state, _workspace.History,
+                client, progress, cancellation.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            await Task.Run(() => _workspace.Searches.Save(state));
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Shows the progress of the running search.
     /// </summary>
     private void OnProgress(SearchState state, CancellationTokenSource cancellation, SearchProgress progress,
-        IReadOnlyList<RankedCandidate> ranking, TimeSpan? left)
+        IReadOnlyList<RankedCandidate> ranking, TimeSpan? left, string warning)
     {
         if (_cancellation != cancellation || cancellation.IsCancellationRequested)
             return;
@@ -494,7 +541,7 @@ public partial class SearchTabControl
             : $"round {progress.Round} of {HyperParameterSearch.FinalRound}";
         StatusText = $"{state.Target}: {round}, {progress.Completed:N0} of {progress.Total:N0} trainings" +
                      (left is { } time ? $", at most about {ReportFormatter.Duration(time)} left in this round." : ".");
-        ShowRanking(state, ranking, null);
+        ShowRanking(state, ranking, warning);
     }
 
     /// <summary>

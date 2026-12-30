@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
 
 namespace BAnalyzerCore.Prediction.Search;
@@ -24,6 +25,36 @@ namespace BAnalyzerCore.Prediction.Search;
 /// </summary>
 public static class SearchRunner
 {
+    /// <summary>
+    /// Downloads what is missing in the history the given search is based on, unless it has already been started.
+    /// Returns a warning if the exchange does not answer and the search has to do with the stored candles, otherwise
+    /// "null". Throws <see cref="InvalidOperationException"/> if there are none.
+    /// </summary>
+    /// <param name="state">The search.</param>
+    /// <param name="history">The stored history.</param>
+    /// <param name="client">Client of the exchange of the search, "null" if the exchange is not available.</param>
+    /// <param name="progress">Gets descriptions of the progress (can be "null").</param>
+    /// <param name="cancellationToken">Cancels the download; what has been downloaded so far is kept.</param>
+    public static async Task<string> UpdateHistoryAsync(SearchState state, HistoryStore history, IClientCached client,
+        IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        if (state.DataSignature != null)
+            return null;
+
+        var target = state.Target;
+        var loaded = await TrainingHistory.LoadAsync(history, client, target.Exchange, target.Symbol,
+            target.AuxiliarySymbol, target.Granularity, target.FromUtc, target.ToUtc, progress, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Without an update the last stored candle is not reliable, so the search must not find it in the store.
+        var end = loaded.Candles[^1].CloseTime;
+        var auxiliaryEnd = loaded.AuxiliaryCandles?[^1].CloseTime ?? end;
+        state.FixPeriod(target.FromUtc, (end < auxiliaryEnd ? end : auxiliaryEnd).AddTicks(1));
+        return loaded.Warning;
+    }
+
     /// <summary>
     /// Returns the data of the given search built from the cached candles.
     /// Throws <see cref="InvalidOperationException"/> if there are not enough of them.

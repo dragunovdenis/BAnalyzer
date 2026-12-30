@@ -102,7 +102,7 @@ public partial class TrainingTabControl
                 OnPropertyChanged(nameof(CanTrain));
         };
 
-        StatusText = "Download the history on the Data tab, adjust the hyper-parameters and press \"Train\".";
+        StatusText = "Adjust the hyper-parameters and press \"Train\". Missing history is downloaded first.";
         OnPropertyChanged(string.Empty);
         RedrawPlots();
     }
@@ -382,17 +382,27 @@ public partial class TrainingTabControl
     }
 
     /// <summary>
-    /// Stops training (the best net found so far is kept).
+    /// The latest download of the history for a training.
     /// </summary>
-    public void Stop() => _cancellation?.Cancel();
+    private Task _download = Task.CompletedTask;
+
+    /// <summary>
+    /// Stops training (the best net found so far is kept). The returned task completes as soon as the candles that
+    /// have been downloaded for the training (if any) are stored; it never fails.
+    /// </summary>
+    public Task StopAsync()
+    {
+        _cancellation?.Cancel();
+        return Task.WhenAny(_download);
+    }
 
     /// <summary>
     /// Stop button click handler.
     /// </summary>
     private void Stop_OnClick(object sender, RoutedEventArgs e)
     {
-        Stop();
-        StatusText = "Stopping after the current batch…";
+        _ = StopAsync();
+        StatusText = "Stopping…";
     }
 
     /// <summary>
@@ -405,7 +415,8 @@ public partial class TrainingTabControl
 
         var target = _workspace.Target;
         var extractor = _workspace.CreateExtractor(target);
-        var from = _workspace.GetHistoryStart(target.Granularity, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var from = _workspace.GetHistoryStart(target.Granularity, now);
 
         using var cancellation = new CancellationTokenSource();
         _cancellation = cancellation;
@@ -415,16 +426,18 @@ public partial class TrainingTabControl
 
         try
         {
-            StatusText = $"{target}: reading the cached history…";
-            var now = DateTime.UtcNow;
-            var (candles, auxiliaryCandles) = await Task.Run(() => _workspace.GetClosedCandles(target, from, DateTime.MaxValue, now));
-
-            if (candles.Count == 0)
-                throw new InvalidOperationException("Nothing is cached; download the history on the Data tab first.");
-
-            if (auxiliaryCandles is { Count: 0 })
-                throw new InvalidOperationException($"Nothing is cached for the auxiliary coin {target.AuxiliarySymbol}; " +
-                                                    "download the history on the Data tab first.");
+            var client = _workspace.GetClient(target.Exchange);
+            var progress = new Progress<string>(x =>
+            {
+                if (_cancellation == cancellation && !cancellation.IsCancellationRequested)
+                    StatusText = $"{target}: {x}";
+            });
+            var download = _workspace.DownloadAsync(() => TrainingHistory.LoadAsync(_workspace.History, client,
+                target.ExchangeName, target.Symbol, target.AuxiliarySymbol, target.Granularity, from, now, progress,
+                cancellation.Token));
+            _download = download;
+            var (candles, auxiliaryCandles, warning) = await download;
+            ResultText = warning ?? "";
 
             StatusText = $"{target}: building the dataset from {candles.Count:N0} candles…";
             var data = await Task.Run(() => DatasetBuilder.Build(candles, extractor, datasetOptions, auxiliaryCandles));
@@ -452,7 +465,7 @@ public partial class TrainingTabControl
                 target.Symbol, target.Granularity, DateTime.UtcNow, target.AuxiliarySymbol);
             _isModelSaved = false;
             _workspace.ActiveModel = new ActiveModel(_model);
-            ResultText = DescribeResult(target, result);
+            ResultText = (warning == null ? "" : warning + Environment.NewLine) + DescribeResult(target, result);
             StatusText = $"{target}: {ReportFormatter.StopReason(result.StopReason)} after {result.Epochs.Count} epochs " +
                          $"({ReportFormatter.Duration(result.Elapsed)}); the model is active. Save it to keep it.";
         }
@@ -467,6 +480,7 @@ public partial class TrainingTabControl
         finally
         {
             _cancellation = null;
+            _download = Task.CompletedTask; // The finished one would hold on to the candles.
             IsTraining = false;
             OnPropertyChanged(nameof(CanSave));
         }

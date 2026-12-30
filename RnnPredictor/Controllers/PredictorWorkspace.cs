@@ -549,6 +549,27 @@ public sealed class PredictorWorkspace : ObservableObject, IDisposable
     /// </summary>
     public void NotifyDatasetSettingsChanged() => DatasetSettingsChanged?.Invoke(this, EventArgs.Empty);
 
+    /// <summary>
+    /// Raised when candles may have been downloaded for a training or a search.
+    /// </summary>
+    public event EventHandler HistoryChanged;
+
+    /// <summary>
+    /// Runs the given download for a training or a search in the background and raises <see cref="HistoryChanged"/>
+    /// when it has ended in whatever way.
+    /// </summary>
+    public async Task<T> DownloadAsync<T>(Func<Task<T>> download)
+    {
+        try
+        {
+            return await Task.Run(download);
+        }
+        finally
+        {
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     #endregion
 
     private bool _isComputing;

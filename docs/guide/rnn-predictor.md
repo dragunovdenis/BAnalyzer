@@ -15,10 +15,9 @@ predictions are, and applies the network to the live market.
 ## Quick start
 
 1. At the top, select the exchange, the coin (it must be traded in USDT) and the candle size.
-2. **Data** tab: press **Download / Update**.
-3. **Training** tab: press **Train**, then **Save model**.
-4. **Validation** tab: read whether the network beats the simple baselines.
-5. **Live** tab: press **Predict now** or **Start live**.
+2. **Training** tab: press **Train**, then **Save model**. The price history is downloaded first.
+3. **Validation** tab: read whether the network beats the simple baselines.
+4. **Live** tab: press **Predict now** or **Start live**.
 
 The **auxiliary coin** at the top is optional. Its prices and volumes are given to the network as additional input, e.g. BTCUSDT when you predict
 a smaller coin.
@@ -33,6 +32,9 @@ a smaller coin.
 
 Choose how much history to use: the last candles or everything since a date. The tab shows how many training samples you get. Only missing candles
 are downloaded, and they are kept for the next time.
+
+You don't have to press **Download / Update**: a training and a new search first download whatever is missing. If the exchange
+does not answer, the stored candles are used, and a warning says so.
 
 ## 2. Training
 

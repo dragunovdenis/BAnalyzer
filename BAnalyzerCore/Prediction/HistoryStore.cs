@@ -162,6 +162,48 @@ public sealed class HistoryStore
     }
 
     /// <summary>
+    /// Brings the history up to date (see <see cref="UpdateAsync"/>) and returns the same candles as
+    /// <see cref="GetClosedKLines"/>. If the update fails, the candles stored so far are returned together with a
+    /// short description of the problem, which is "null" otherwise. Only a cancellation ends in an exception, and
+    /// stored data that can't be read.
+    /// </summary>
+    /// <param name="client">Client of the exchange, "null" if the exchange is not available.</param>
+    /// <param name="exchange">Name of the exchange.</param>
+    /// <param name="symbol">The symbol.</param>
+    /// <param name="granularity">The granularity.</param>
+    /// <param name="from">The earliest open time of the candles.</param>
+    /// <param name="to">The open times of the candles are before this moment.</param>
+    /// <param name="now">The moment the candles are to be closed at; not later than the call, because
+    /// a candle that closes during the download may have been stored before that.</param>
+    /// <param name="progressReport">Gets the progress of the download (can be "null").</param>
+    /// <param name="cancellationToken">Cancels the download; what has been downloaded so far is kept.</param>
+    public async Task<(IReadOnlyList<KLine> Candles, string Problem)> UpdateAndGetClosedKLinesAsync(
+        IClientCached client, string exchange, string symbol, TimeGranularity granularity, DateTime from, DateTime to,
+        DateTime now, CachingProgressReport progressReport, CancellationToken cancellationToken)
+    {
+        string problem;
+
+        try
+        {
+            problem = client == null ? $"{exchange} is not available"
+                : await UpdateAsync(client, exchange, symbol, granularity, from, progressReport, cancellationToken)
+                    .ConfigureAwait(false) ? null : $"some requests to {exchange} have failed";
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            problem = e.Message;
+        }
+
+        return await Task.Run(() =>
+        {
+            // The last stored candle may have been stored while it was still forming. Only a successful
+            // update replaces it with what it closed at, so without one it can't be relied on.
+            var end = problem == null ? now : Describe(exchange, symbol, granularity).End;
+            return (GetClosedKLines(exchange, symbol, granularity, from, to, end < now ? end : now), problem);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Returns contiguous chronological collection of closed (as of <paramref name="now"/>) k-lines of the
     /// given symbol and granularity whose open times belong to [<paramref name="from"/>, <paramref name="to"/>).
     /// Gaps in the cached data are represented with "invalid" k-lines (see <see cref="KLine.IsInvalid"/>).
