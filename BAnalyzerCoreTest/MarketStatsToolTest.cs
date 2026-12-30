@@ -72,6 +72,29 @@ public class MarketStatsToolTest
     }
 
     [TestMethod]
+    public async Task ExecuteAsync_ReportsThePricesExactlyAndTheVolumesInFull()
+    {
+        // Arrange
+        var stats = new MarketStats("BTCUSDT", LastPrice: 104321.55, OpenPrice24H: 104000.01, HighPrice24H: 105000.99,
+            LowPrice24H: 0.00000345, PriceChangePercentage24H: 2.5, BaseVolume24H: 12345678.9,
+            QuoteVolume24H: 1234567890.12, BestBidPrice: 104321.54, BestBidQuantity: 0.00001,
+            BestAskPrice: 104321.56, BestAskQuantity: 4.0, 104111.12345678, 1234, DateTime.UtcNow);
+        var tool = new MarketStatsTool(new StubToolClient([], marketStats: stats));
+
+        // Act
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT"}"""), ToolBudget.Unlimited, CancellationToken.None);
+
+        // Assert
+        result.Content.Split(Environment.NewLine).Should().
+            Contain("Last price: 104321.55").And.Contain("Price 24h ago: 104000.01").
+            And.Contain("24h high: 105000.99").And.Contain("24h low: 0.00000345").
+            And.Contain("24h volume (base asset): 12345679").And.Contain("24h volume (quote asset): 1234567890").
+            And.Contain("Best bid (price | quantity): 104321.54 | 0.00001").
+            And.Contain("Best ask (price | quantity): 104321.56 | 4").
+            And.Contain("24h volume-weighted average price: 104111.12345678");
+    }
+
+    [TestMethod]
     public async Task ExecuteAsync_RendersTheChangeAsAPercentage()
     {
         // Arrange

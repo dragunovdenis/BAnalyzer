@@ -78,6 +78,23 @@ public class OrderBookToolTest
     }
 
     [TestMethod]
+    public async Task ExecuteAsync_ReportsThePricesExactly()
+    {
+        // Arrange (these levels were all "104322" once)
+        var book = new Book("BTCUSDT", [new Entry(104321.55, 0.00001), new Entry(104321.54, 1234567.891)],
+            [new Entry(104321.56, 0.123456789)]);
+        var tool = new OrderBookTool(new StubToolClient([], orderBook: book));
+
+        // Act
+        var result = await tool.ExecuteAsync(Call("""{"symbol":"BTCUSDT","order_items_count":2}"""),
+            ToolBudget.Unlimited, CancellationToken.None);
+
+        // Assert
+        result.Content.Split(Environment.NewLine).Where(x => x.Contains(" | ") && char.IsDigit(x[0])).Should().
+            Equal("104321.55 | 0.00001", "104321.54 | 1234568", "104321.56 | 0.123457");
+    }
+
+    [TestMethod]
     public async Task ExecuteAsync_ClampsTheNumberOfLevels()
     {
         // Arrange

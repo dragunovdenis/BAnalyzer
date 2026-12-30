@@ -20,6 +20,7 @@ using System.Text;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.TechnicalAnalysis;
+using BAnalyzerCore.Utils;
 
 namespace BAnalyzerCore.Ollama;
 
@@ -93,9 +94,6 @@ public sealed class IndicatorTool : ITool
     /// </summary>
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(2);
 
-    private const string SymbolParameterName = "symbol";
-    private const string GranularityParameterName = "granularity";
-
     private readonly IClientCached _client;
     private readonly Func<DateTime> _utcNow;
 
@@ -119,10 +117,9 @@ public sealed class IndicatorTool : ITool
     /// </summary>
     public ToolDefinition GetDefinition()
     {
-        var granularities = _client?.Granularities?
-            .Where(x => x.IsValid).Select(x => x.Name).ToArray();
+        var granularities = ToolArguments.GetGranularityNames(_client);
 
-        if (granularities == null || granularities.Length == 0)
+        if (granularities.Length == 0)
             return null;
 
         return new ToolDefinition(ToolName,
@@ -140,9 +137,8 @@ public sealed class IndicatorTool : ITool
             "frames. The readings are mechanical rules applied to the past prices, not forecasts, and the " +
             "two groups answer different questions, so they must not be added up into a single score.",
             [
-                new ToolParameter(SymbolParameterName, "string",
-                    "Trading pair to calculate the indicators for, for example \"BTCUSDT\" or \"ETHUSDT\"."),
-                new ToolParameter(GranularityParameterName, "string",
+                ToolArguments.SymbolParameter("calculate the indicators for"),
+                new ToolParameter(ToolArguments.GranularityParameterName, "string",
                     "Duration of a single candle the indicators are calculated from.", granularities)
             ]);
     }
@@ -150,19 +146,12 @@ public sealed class IndicatorTool : ITool
     /// <inheritdoc/>
     public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
-        var symbol = ToolArguments.ReadString(call.Arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
+        if (!ToolArguments.TryReadSymbol(call.Arguments, "Indicators request", out var symbol, out var failure))
+            return failure;
 
-        if (string.IsNullOrEmpty(symbol))
-            return ToolCallResult.Failure($"The {SymbolParameterName} argument is missing.",
-                "Indicators request without a symbol");
-
-        var granularity = ResolveGranularity(ToolArguments.ReadString(call.Arguments, GranularityParameterName));
-
-        if (!granularity.IsValid)
-            return ToolCallResult.Failure(
-                $"The {GranularityParameterName} argument is missing or not supported. Supported values are: " +
-                $"{string.Join(", ", _client.Granularities.Where(x => x.IsValid).Select(x => x.Name))}.",
-                "Indicators request with an unsupported granularity");
+        if (!ToolArguments.TryReadGranularity(call.Arguments, _client, "Indicators request",
+                out var granularity, out failure))
+            return failure;
 
         var now = _utcNow();
 
@@ -176,8 +165,7 @@ public sealed class IndicatorTool : ITool
         ct.ThrowIfCancellationRequested();
 
         if (!success || sticks == null)
-            return ToolCallResult.Failure($"No data could be retrieved for \"{symbol}\". The trading pair may not exist " +
-                                          "on the exchange; try a different one.", $"No data for {symbol}");
+            return ToolArguments.NoData("data", symbol);
 
         var valid = sticks.Where(x => x != null && !x.IsInvalid()).OrderBy(x => x.OpenTime).ToArray();
 
@@ -217,7 +205,7 @@ public sealed class IndicatorTool : ITool
     /// <summary>
     /// Formats the given price (or a difference of prices) for the model.
     /// </summary>
-    private static string Format(double value) => ToolArguments.FormatSignificant(value, 5);
+    private static string Format(double value) => NumberFormatter.FormatSignificant(value, 5);
 
     /// <summary>
     /// Formats the given fraction as a percentage with the given number of decimals.
@@ -402,18 +390,5 @@ public sealed class IndicatorTool : ITool
                            "are mechanical rules applied to the past prices, not forecasts.");
 
         return builder.ToString();
-    }
-
-    /// <summary>
-    /// Returns the granularity with the given <paramref name="name"/> or an
-    /// invalid one if the exchange does not support it.
-    /// </summary>
-    private TimeGranularity ResolveGranularity(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name) || _client.Granularities == null)
-            return TimeGranularity.Invalid;
-
-        return _client.Granularities.FirstOrDefault(x => x.IsValid &&
-            string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase), TimeGranularity.Invalid);
     }
 }

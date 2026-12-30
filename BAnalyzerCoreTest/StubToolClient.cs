@@ -38,7 +38,7 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
     private static readonly TimeGranularity Hourly = new("1h", 3600);
     private static readonly TimeGranularity Daily = new("1d", 86400);
 
-    public IReadOnlyList<TimeGranularity> Granularities { get; } = granularities ?? [Hourly, Daily];
+    public IReadOnlyList<TimeGranularity> Granularities { get; init; } = granularities ?? [Hourly, Daily];
 
     public string LastSymbol { get; private set; }
     public TimeGranularity LastGranularity { get; private set; }

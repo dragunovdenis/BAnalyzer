@@ -17,6 +17,8 @@
 
 using System.Globalization;
 using System.Text.Json;
+using BAnalyzerCore.Clients;
+using BAnalyzerCore.DataStructures;
 
 namespace BAnalyzerCore.Ollama;
 
@@ -225,7 +227,7 @@ public sealed class ToolRegistry : IToolExecutor
 }
 
 /// <summary>
-/// Utility methods to read the arguments a model has supplied with a tool call.
+/// Utility methods to declare and read the arguments of the tool calls and to report what is wrong with them.
 /// </summary>
 public static class ToolArguments
 {
@@ -265,39 +267,73 @@ public static class ToolArguments
     }
 
     /// <summary>
-    /// Formats the given value with (at least) the given number of significant
-    /// digits, the way a model reads it most reliably: in the invariant
-    /// culture and never in the scientific notation.
+    /// Name of the parameter with the trading pair, which is the same for all the tools.
     /// </summary>
-    /// <remarks>
-    /// The standard "G" format does limit the significant digits, but it
-    /// switches to the scientific notation as soon as the integer part does
-    /// not fit into them ("1.0432E+05" for a price of 104321.55), which is
-    /// both longer and less precise than the number itself. Here the integer
-    /// part is always reported in full; only the fraction is rounded.
-    /// </remarks>
-    public static string FormatSignificant(double value, int digits)
+    public const string SymbolParameterName = "symbol";
+
+    /// <summary>
+    /// Name of the parameter with the duration of a candle.
+    /// </summary>
+    public const string GranularityParameterName = "granularity";
+
+    /// <summary>
+    /// Declares the parameter with the trading pair; the <paramref name="purpose"/> says what it is needed for.
+    /// </summary>
+    public static ToolParameter SymbolParameter(string purpose) => new(SymbolParameterName, "string",
+        $"Trading pair to {purpose}, for example \"BTCUSDT\" or \"ETHUSDT\".");
+
+    /// <summary>
+    /// Reads the trading pair. Returns "false" and the answer to the model if it is missing.
+    /// </summary>
+    /// <param name="arguments">The arguments of the call.</param>
+    /// <param name="request">What is requested, to be shown to the user in the case of a failure.</param>
+    /// <param name="symbol">The trading pair.</param>
+    /// <param name="failure">The answer to the model or "null" if there is nothing to complain about.</param>
+    public static bool TryReadSymbol(JsonElement arguments, string request, out string symbol,
+        out ToolCallResult failure)
     {
-        var c = CultureInfo.InvariantCulture;
+        symbol = ReadString(arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
+        failure = string.IsNullOrEmpty(symbol) ? ToolCallResult.Failure(
+            $"The {SymbolParameterName} argument is missing.", $"{request} without a symbol") : null;
 
-        if (value == 0 || double.IsNaN(value) || double.IsInfinity(value))
-            return value.ToString(c);
-
-        // Position of the leading digit: 0 for 1..9, 2 for 100..999, -1 for 0.1..0.9.
-        var magnitude = (int)Math.Floor(Math.Log10(Math.Abs(value)));
-
-        // The "F" format accepts a limited number of decimals; a value that
-        // needs more of them is too small to matter in this context.
-        var decimals = Math.Clamp(digits - 1 - magnitude, 0, 15);
-        var text = value.ToString("F" + decimals.ToString(c), c);
-
-        // The trailing zeros of a fraction carry no information.
-        if (text.Contains('.'))
-            text = text.TrimEnd('0').TrimEnd('.');
-
-        // A value too small for the decimals at hand must not turn into a "negative zero".
-        return text == "-0" ? "0" : text;
+        return failure == null;
     }
+
+    /// <summary>
+    /// Returns names of the granularities a model can choose from (empty if the exchange does not report any).
+    /// </summary>
+    public static string[] GetGranularityNames(IClientCached client) =>
+        client?.Granularities?.Where(x => x.IsValid).Select(x => x.Name).ToArray() ?? [];
+
+    /// <summary>
+    /// Reads the duration of a candle. Returns "false" and the answer to the model if it is
+    /// missing or not supported by the exchange.
+    /// </summary>
+    /// <param name="arguments">The arguments of the call.</param>
+    /// <param name="client">The client of the exchange.</param>
+    /// <param name="request">What is requested, to be shown to the user in the case of a failure.</param>
+    /// <param name="granularity">The duration of a candle.</param>
+    /// <param name="failure">The answer to the model or "null" if there is nothing to complain about.</param>
+    public static bool TryReadGranularity(JsonElement arguments, IClientCached client, string request,
+        out TimeGranularity granularity, out ToolCallResult failure)
+    {
+        var name = ReadString(arguments, GranularityParameterName)?.Trim();
+        granularity = (client.Granularities ?? []).FirstOrDefault(x => x.IsValid &&
+            string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase), TimeGranularity.Invalid);
+        failure = granularity.IsValid ? null : ToolCallResult.Failure(
+            $"The {GranularityParameterName} argument is missing or not supported. Supported values are: " +
+            $"{string.Join(", ", GetGranularityNames(client))}.", $"{request} with an unsupported granularity");
+
+        return failure == null;
+    }
+
+    /// <summary>
+    /// Builds the answer to the model for the case when the exchange has not delivered the requested
+    /// <paramref name="data"/> of the given <paramref name="symbol"/>.
+    /// </summary>
+    public static ToolCallResult NoData(string data, string symbol) => ToolCallResult.Failure(
+        $"No {data} could be retrieved for \"{symbol}\". The trading pair may not exist on the exchange; " +
+        "try a different one.", $"No {data} for {symbol}");
 
     /// <summary>
     /// Returns "true" if the arguments contain a property with the given

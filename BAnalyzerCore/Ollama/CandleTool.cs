@@ -19,6 +19,7 @@ using System.Globalization;
 using System.Text;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
+using BAnalyzerCore.Utils;
 
 namespace BAnalyzerCore.Ollama;
 
@@ -74,8 +75,6 @@ public sealed class CandleTool : ITool
     /// </summary>
     public CandleTool(IClientCached client) => _client = client;
 
-    private const string SymbolParameterName = "symbol";
-    private const string GranularityParameterName = "granularity";
     private const string CountParameterName = "count";
 
     /// <summary>
@@ -90,10 +89,9 @@ public sealed class CandleTool : ITool
     /// </remarks>
     public ToolDefinition GetDefinition()
     {
-        var granularities = _client?.Granularities?
-            .Where(x => x.IsValid).Select(x => x.Name).ToArray();
+        var granularities = ToolArguments.GetGranularityNames(_client);
 
-        if (granularities == null || granularities.Length == 0)
+        if (granularities.Length == 0)
             return null;
 
         return new ToolDefinition(ToolName,
@@ -105,9 +103,8 @@ public sealed class CandleTool : ITool
             $"Use \"{IndicatorTool.ToolName}\" instead when it is the standard technical indicators (moving " +
             "averages, MACD, Bollinger Bands, RSI) that are needed rather than the candles themselves.",
             [
-                new ToolParameter(SymbolParameterName, "string",
-                    "Trading pair to retrieve the data for, for example \"BTCUSDT\" or \"ETHUSDT\"."),
-                new ToolParameter(GranularityParameterName, "string",
+                ToolArguments.SymbolParameter("retrieve the data for"),
+                new ToolParameter(ToolArguments.GranularityParameterName, "string",
                     "Duration of a single candle.", granularities),
                 new ToolParameter(CountParameterName, "integer",
                     $"Number of the most recent candles to return, from 1 to {MaxCandlesPerCall}. Every " +
@@ -123,19 +120,12 @@ public sealed class CandleTool : ITool
     /// </summary>
     public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
-        var symbol = ToolArguments.ReadString(call.Arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
+        if (!ToolArguments.TryReadSymbol(call.Arguments, "Market data request", out var symbol, out var failure))
+            return failure;
 
-        if (string.IsNullOrEmpty(symbol))
-            return ToolCallResult.Failure($"The {SymbolParameterName} argument is missing.",
-                "Market data request without a symbol");
-
-        var granularity = ResolveGranularity(ToolArguments.ReadString(call.Arguments, GranularityParameterName));
-
-        if (!granularity.IsValid)
-            return ToolCallResult.Failure(
-                $"The {GranularityParameterName} argument is missing or not supported. Supported values are: " +
-                $"{string.Join(", ", _client.Granularities.Where(x => x.IsValid).Select(x => x.Name))}.",
-                "Market data request with an unsupported granularity");
+        if (!ToolArguments.TryReadGranularity(call.Arguments, _client, "Market data request",
+                out var granularity, out failure))
+            return failure;
 
         var requested = ToolArguments.ReadInt(call.Arguments, CountParameterName) ?? DefaultCandleCount;
         var count = Math.Clamp(requested, 1, MaxCandlesPerCall);
@@ -151,8 +141,7 @@ public sealed class CandleTool : ITool
             begin, end, ensureLatestData: true).ConfigureAwait(false);
 
         if (!success || sticks == null)
-            return ToolCallResult.Failure($"No data could be retrieved for \"{symbol}\". The trading pair may not exist " +
-                                          "on the exchange; try a different one.", $"No data for {symbol}");
+            return ToolArguments.NoData("data", symbol);
 
         var valid = sticks.Where(x => x != null && !x.IsInvalid())
             .OrderBy(x => x.OpenTime).TakeLast(count).ToArray();
@@ -197,11 +186,11 @@ public sealed class CandleTool : ITool
             candles[^1].OpenTime - candles[0].OpenTime > MaxSpanWithoutYear ? "yyyy-MM-dd HH:mm" : "MM-dd HH:mm";
 
         var rows = candles.Select(stick => $"{stick.OpenTime.ToString(timeFormat, c)}," +
-                                           $"{ToolArguments.FormatSignificant(stick.OpenPrice, PriceDigits)}," +
-                                           $"{ToolArguments.FormatSignificant(stick.HighPrice, PriceDigits)}," +
-                                           $"{ToolArguments.FormatSignificant(stick.LowPrice, PriceDigits)}," +
-                                           $"{ToolArguments.FormatSignificant(stick.ClosePrice, PriceDigits)}," +
-                                           $"{ToolArguments.FormatSignificant(stick.Volume, VolumeDigits)}").ToArray();
+                                           $"{NumberFormatter.FormatSignificant(stick.OpenPrice, PriceDigits)}," +
+                                           $"{NumberFormatter.FormatSignificant(stick.HighPrice, PriceDigits)}," +
+                                           $"{NumberFormatter.FormatSignificant(stick.LowPrice, PriceDigits)}," +
+                                           $"{NumberFormatter.FormatSignificant(stick.ClosePrice, PriceDigits)}," +
+                                           NumberFormatter.FormatSignificant(stick.Volume, VolumeDigits)).ToArray();
 
         // The header is built for a given number of rows, because what it says
         // depends on how many of them have made it into the table.
@@ -263,18 +252,5 @@ public sealed class CandleTool : ITool
         var text = BuildHeader(rendered) + string.Join(Environment.NewLine, rows[^rendered..]);
 
         return (text, rendered);
-    }
-
-    /// <summary>
-    /// Returns the granularity with the given <paramref name="name"/> or an
-    /// invalid one if the exchange does not support it.
-    /// </summary>
-    private TimeGranularity ResolveGranularity(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name) || _client.Granularities == null)
-            return TimeGranularity.Invalid;
-
-        return _client.Granularities.FirstOrDefault(x => x.IsValid &&
-            string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase), TimeGranularity.Invalid);
     }
 }

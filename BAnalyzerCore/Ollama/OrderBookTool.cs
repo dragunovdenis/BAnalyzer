@@ -19,6 +19,7 @@ using System.Globalization;
 using System.Text;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
+using BAnalyzerCore.Utils;
 
 namespace BAnalyzerCore.Ollama;
 
@@ -37,6 +38,12 @@ public sealed class OrderBookTool : ITool
     /// </summary>
     public const int MaxLevelsPerSide = 50;
 
+    /// <summary>
+    /// The number of significant digits the quantities are reported with. The prices are reported exactly:
+    /// the neighbouring levels often differ in the last digit only.
+    /// </summary>
+    private const int QuantityDigits = 6;
+
     private readonly IClientCached _client;
 
     /// <summary>
@@ -45,7 +52,6 @@ public sealed class OrderBookTool : ITool
     public OrderBookTool(IClientCached client) => _client = client;
 
     private const string OrderItemsCountParamName = "order_items_count";
-    private const string SymbolParameterName = "symbol";
 
     /// <inheritdoc/>
     public ToolDefinition GetDefinition() => new(ToolName,
@@ -58,8 +64,7 @@ public sealed class OrderBookTool : ITool
         "for the given symbol. Call the tool frequently as the order book changes rapidly and the order book " +
         "returned by the previous call may be outdated.",
         [
-            new ToolParameter(SymbolParameterName, "string",
-                "Trading pair to retrieve the order book for, for example \"BTCUSDT\" or \"ETHUSDT\"."),
+            ToolArguments.SymbolParameter("retrieve the order book for"),
             new ToolParameter(OrderItemsCountParamName, "integer",
                 $"Number of the top \"asks\" and \"bids\" order book items, from 1 to {MaxLevelsPerSide}.")
         ]);
@@ -67,11 +72,8 @@ public sealed class OrderBookTool : ITool
     /// <inheritdoc/>
     public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
-        var symbol = ToolArguments.ReadString(call.Arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
-
-        if (string.IsNullOrEmpty(symbol))
-            return ToolCallResult.Failure($"The {SymbolParameterName} argument is missing.",
-                "Order book request without a symbol");
+        if (!ToolArguments.TryReadSymbol(call.Arguments, "Order book request", out var symbol, out var failure))
+            return failure;
 
         var levelsRequested = ToolArguments.ReadInt(call.Arguments, OrderItemsCountParamName);
 
@@ -89,9 +91,7 @@ public sealed class OrderBookTool : ITool
         var asks = book?.Asks ?? Array.Empty<IOrderBookEntry>();
 
         if (bids.Length == 0 || asks.Length == 0)
-            return ToolCallResult.Failure(
-                $"No order book could be retrieved for \"{symbol}\". The trading pair may not exist " +
-                "on the exchange; try a different one.", $"No order book for {symbol}");
+            return ToolArguments.NoData("order book", symbol);
 
         return new ToolCallResult(Render(symbol, bids, asks, levels),
             $"{symbol}: order book, {Math.Min(levels, Math.Min(bids.Length, asks.Length))} levels per side",
@@ -112,10 +112,10 @@ public sealed class OrderBookTool : ITool
         builder.AppendLine("This is the current state of the resting orders. It shows what the market is willing to do right now.");
 
         builder.AppendLine($"Top {Math.Min(levels, bids.Length)} bids (price | quantity):");
-        AppendSide(builder, bids, levels, c);
+        AppendSide(builder, bids, levels);
 
         builder.AppendLine($"Top {Math.Min(levels, asks.Length)} asks (price | quantity):");
-        AppendSide(builder, asks, levels, c);
+        AppendSide(builder, asks, levels);
 
         return builder.ToString().TrimEnd();
     }
@@ -123,9 +123,10 @@ public sealed class OrderBookTool : ITool
     /// <summary>
     /// Appends the top <paramref name="levels"/> of the given side.
     /// </summary>
-    private static void AppendSide(StringBuilder builder, IOrderBookEntry[] side, int levels, IFormatProvider c)
+    private static void AppendSide(StringBuilder builder, IOrderBookEntry[] side, int levels)
     {
         foreach (var entry in side.Take(levels))
-            builder.AppendLine($"{entry.Price.ToString("G6", c)} | {entry.Quantity.ToString("G6", c)}");
+            builder.AppendLine($"{NumberFormatter.FormatExact(entry.Price)} | " +
+                               NumberFormatter.FormatSignificant(entry.Quantity, QuantityDigits));
     }
 }

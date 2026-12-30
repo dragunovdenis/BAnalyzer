@@ -91,6 +91,22 @@ public class CandleToolTest
     }
 
     [TestMethod]
+    public async Task ExecuteAsync_WithoutReportedGranularities_ReportsFailureInsteadOfThrowing()
+    {
+        // Arrange
+        var tool = new CandleTool(new StubToolClient(CreateCandles(1)) { Granularities = null });
+
+        // Act
+        var result = await tool.ExecuteAsync(StubToolClient.Call("""{"symbol":"BTCUSDT","granularity":"1d"}""",
+            CandleTool.ToolName), ToolBudget.Unlimited, CancellationToken.None);
+
+        // Assert
+        tool.GetDefinition().Should().BeNull();
+        result.Success.Should().BeFalse();
+        result.Content.Should().Contain("granularity");
+    }
+
+    [TestMethod]
     public async Task ExecuteAsync_ReturnsTheRequestedCandles()
     {
         // Arrange
@@ -314,23 +330,6 @@ public class CandleToolTest
         // Assert
         result.Success.Should().BeFalse();
         result.Content.Should().Contain("context");
-    }
-
-    [TestMethod]
-    [DataRow(104321.55, 5, "104322")]
-    [DataRow(48055.9, 5, "48056")]
-    [DataRow(1530.18, 5, "1530.2")]
-    [DataRow(100.0, 5, "100")]
-    [DataRow(0.00051234567, 5, "0.00051235")]
-    [DataRow(1.5, 5, "1.5")]
-    [DataRow(123456.7, 4, "123457")]
-    [DataRow(1234.56, 4, "1235")]
-    [DataRow(0.0, 5, "0")]
-    [DataRow(-12.3456, 4, "-12.35")]
-    [DataRow(-1e-20, 5, "0")]
-    public void FormatSignificant_NeverUsesTheScientificNotation(double value, int digits, string expected)
-    {
-        ToolArguments.FormatSignificant(value, digits).Should().Be(expected);
     }
 
     [TestMethod]

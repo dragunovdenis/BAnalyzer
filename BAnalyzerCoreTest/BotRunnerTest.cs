@@ -682,6 +682,26 @@ public class BotRunnerTest
     }
 
     [TestMethod]
+    public async Task JournalShowsThePriceOfAGridWithAllItsDigits()
+    {
+        _price = 104321.74;
+        var runner = CreateRunner();
+        var bot = await StartAsync(runner, Define("grid", ("units", "price"), ("lower", "104321.55"),
+            ("upper", "104321.95"), ("grids", "2")));
+
+        foreach (var price in new[] { 104321.74, 104321.96 })
+        {
+            _price = price;
+            _clock.UtcNow += TimeSpan.FromSeconds(5);
+            await runner.TickAsync();
+        }
+
+        var texts = bot.Journal.Select(x => x.Text).ToArray();
+        texts.Should().Contain(x => x.Contains("the price is 104321.74, the buy level 104321.75"));
+        texts.Should().Contain(x => x.Contains("the price is 104321.96, the sell level 104321.95"));
+    }
+
+    [TestMethod]
     public async Task GridInPercentKeepsItsLevelsOverARestart()
     {
         _price = 200;

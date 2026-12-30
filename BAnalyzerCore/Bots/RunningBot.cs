@@ -18,6 +18,7 @@
 using System.Globalization;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.TradeSim;
+using BAnalyzerCore.Utils;
 
 namespace BAnalyzerCore.Bots;
 
@@ -465,9 +466,10 @@ public sealed class RunningBot
         if (double.IsNaN(value))
             return $"there is no value of {setup.Indicator.Description}";
 
-        var what = setup.Indicator.TradesAtLevel ? "the price" : setup.Indicator.Description;
-        return FormattableString.Invariant(
-            $"{what} is {value:G6}, the {(isPurchase ? "buy" : "sell")} level {level:G6}");
+        // A price needs more digits than an indicator to tell on which side of the level it is.
+        var (what, digits) = setup.Indicator.TradesAtLevel ? ("the price", 8) : (setup.Indicator.Description, 6);
+        return $"{what} is {NumberFormatter.FormatSignificant(value, digits)}, the " +
+               $"{(isPurchase ? "buy" : "sell")} level {NumberFormatter.FormatSignificant(level, digits)}";
     }
 
     /// <summary>

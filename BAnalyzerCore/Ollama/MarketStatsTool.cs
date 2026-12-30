@@ -19,6 +19,7 @@ using System.Globalization;
 using System.Text;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
+using BAnalyzerCore.Utils;
 
 namespace BAnalyzerCore.Ollama;
 
@@ -32,14 +33,17 @@ public sealed class MarketStatsTool : ITool
     /// </summary>
     public const string ToolName = "get_market_stats";
 
+    /// <summary>
+    /// The number of significant digits the quantities are reported with (the prices are reported exactly).
+    /// </summary>
+    private const int QuantityDigits = 6;
+
     private readonly IClientCached _client;
 
     /// <summary>
     /// Constructor.
     /// </summary>
     public MarketStatsTool(IClientCached client) => _client = client;
-
-    private const string SymbolParameterName = "symbol";
 
     /// <inheritdoc/>
     public ToolDefinition GetDefinition() => new(ToolName,
@@ -56,27 +60,21 @@ public sealed class MarketStatsTool : ITool
         "the best ones. The statistics changes continuously, so the values returned by a previous " +
         "call may be outdated.",
         [
-            new ToolParameter(SymbolParameterName, "string",
-                "Trading pair to retrieve the statistics for, for example \"BTCUSDT\" or \"ETHUSDT\".")
+            ToolArguments.SymbolParameter("retrieve the statistics for")
         ]);
 
     /// <inheritdoc/>
     public async Task<ToolCallResult> ExecuteAsync(ToolCall call, ToolBudget budget, CancellationToken ct)
     {
-        var symbol = ToolArguments.ReadString(call.Arguments, SymbolParameterName)?.Trim().ToUpperInvariant();
-
-        if (string.IsNullOrEmpty(symbol))
-            return ToolCallResult.Failure($"The {SymbolParameterName} argument is missing.",
-                "Market statistics request without a symbol");
+        if (!ToolArguments.TryReadSymbol(call.Arguments, "Market statistics request", out var symbol, out var failure))
+            return failure;
 
         var stats = await _client.GetMarketStatsAsync(symbol).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
 
         if (stats == null)
-            return ToolCallResult.Failure(
-                $"No market statistics could be retrieved for \"{symbol}\". The trading pair may not exist " +
-                "on the exchange; try a different one.", $"No market statistics for {symbol}");
+            return ToolArguments.NoData("market statistics", symbol);
 
         return new ToolCallResult(Render(stats), $"{symbol}: 24h market statistics", true);
     }
@@ -94,22 +92,25 @@ public sealed class MarketStatsTool : ITool
         var c = CultureInfo.InvariantCulture;
         var builder = new StringBuilder();
 
-        string Format(double value) => value.ToString("G6", c);
+        string Price(double value) => NumberFormatter.FormatExact(value);
+        string Quantity(double value) => NumberFormatter.FormatSignificant(value, QuantityDigits);
 
         builder.AppendLine($"{stats.Symbol}: rolling 24-hour statistics as of " +
                            $"{stats.TimeStamp.ToString("yyyy-MM-dd HH:mm:ss", c)} UTC.");
-        builder.AppendLine($"Last price: {Format(stats.LastPrice)}");
-        builder.AppendLine($"Price 24h ago: {Format(stats.OpenPrice24H)}");
-        builder.AppendLine($"24h high: {Format(stats.HighPrice24H)}");
-        builder.AppendLine($"24h low: {Format(stats.LowPrice24H)}");
+        builder.AppendLine($"Last price: {Price(stats.LastPrice)}");
+        builder.AppendLine($"Price 24h ago: {Price(stats.OpenPrice24H)}");
+        builder.AppendLine($"24h high: {Price(stats.HighPrice24H)}");
+        builder.AppendLine($"24h low: {Price(stats.LowPrice24H)}");
         builder.AppendLine($"24h price change, %: {stats.PriceChangePercentage24H.ToString("F2", c)}%");
-        builder.AppendLine($"24h volume (base asset): {Format(stats.BaseVolume24H)}");
-        builder.AppendLine($"24h volume (quote asset): {Format(stats.QuoteVolume24H)}");
-        builder.AppendLine($"Best bid (price | quantity): {Format(stats.BestBidPrice)} | {Format(stats.BestBidQuantity)}");
-        builder.AppendLine($"Best ask (price | quantity): {Format(stats.BestAskPrice)} | {Format(stats.BestAskQuantity)}");
+        builder.AppendLine($"24h volume (base asset): {Quantity(stats.BaseVolume24H)}");
+        builder.AppendLine($"24h volume (quote asset): {Quantity(stats.QuoteVolume24H)}");
+        builder.AppendLine($"Best bid (price | quantity): {Price(stats.BestBidPrice)} | " +
+                           Quantity(stats.BestBidQuantity));
+        builder.AppendLine($"Best ask (price | quantity): {Price(stats.BestAskPrice)} | " +
+                           Quantity(stats.BestAskQuantity));
 
         if (stats.WeightedAveragePrice24H.HasValue)
-            builder.AppendLine($"24h volume-weighted average price: {Format(stats.WeightedAveragePrice24H.Value)}");
+            builder.AppendLine($"24h volume-weighted average price: {Price(stats.WeightedAveragePrice24H.Value)}");
 
         if (stats.TradeCount24H.HasValue)
             builder.AppendLine($"24h number of trades: {stats.TradeCount24H.Value.ToString(c)}");
