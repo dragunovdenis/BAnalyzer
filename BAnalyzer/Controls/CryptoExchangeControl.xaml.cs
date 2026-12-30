@@ -340,7 +340,9 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     /// </summary>
     private async void TabControl_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (OrdersTab.IsSelected)
+        // The selection changes of the combo-boxes on the tabs arrive here as well; some of them do
+        // so while the control is still being loaded, when the "Orders" tab does not exist yet.
+        if (e.OriginalSource == sender && OrdersTab.IsSelected)
             await UpdateOrdersAsync();
     }
 }
