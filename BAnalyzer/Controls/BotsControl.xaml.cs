@@ -574,14 +574,14 @@ public partial class BotsControl
         var question = $"Stop {bot.Name} for good? It can't be resumed; its account and its journal stay.";
 
         if (coins == 0)
-            return MessageBox.Show(Window.GetWindow(this), question, "Trade Sim", MessageBoxButton.OKCancel,
+            return MessageBox.Show(Window.GetWindow(this), question, "Trade Simulator", MessageBoxButton.OKCancel,
                 MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK ? false : null;
 
         return MessageBox.Show(Window.GetWindow(this), question + Environment.NewLine + Environment.NewLine +
                 $"The bot holds {DataFormatter.FormatAmount(coins, 8, true)} {bot.Asset}. Sell them now?" +
                 Environment.NewLine + "Yes: sell them at the current price, so that the result of the bot is final." +
                 Environment.NewLine + "No: keep them; the value of the account goes on following the price.",
-                "Trade Sim", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) switch
+                "Trade Simulator", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) switch
             {
                 MessageBoxResult.Yes => true,
                 MessageBoxResult.No => false,
@@ -599,7 +599,7 @@ public partial class BotsControl
 
         var answer = MessageBox.Show(Window.GetWindow(this),
             $"Delete {bot.Name} on {bot.Symbol}? Its account, its trades and its journal will be gone. " +
-            "This cannot be undone.", "Trade Sim", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+            "This cannot be undone.", "Trade Simulator", MessageBoxButton.YesNo, MessageBoxImage.Warning,
             MessageBoxResult.No);
 
         if (answer == MessageBoxResult.Yes && _runner.Bots.Contains(bot))

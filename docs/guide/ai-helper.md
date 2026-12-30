@@ -2,7 +2,7 @@
 
 [← Back to the overview](../../README.md)
 
-**Tools → AI helper** opens a chat with a language model that can look up market data. The model runs on an
+**Tools → AI Helper** opens a chat with a language model that can look up market data. The model runs on an
 [Ollama](https://ollama.com) server of your own, so your questions are not sent to a cloud service (unless you choose a cloud model
 in Ollama).
 

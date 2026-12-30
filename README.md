@@ -17,7 +17,7 @@ place a real order.
 |---|---|---|
 | [Live charts](#live-charts) | Watch four coins side by side, with order books and indicators | `BAnalyzer.exe`, main window |
 | [Asset analysis](#asset-analysis) | See the value and profit of your holdings, now and over time | **Tools → Asset analysis** |
-| [AI Helper](#ai-helper) | Ask questions about the market in plain language, by text or voice | **Tools → AI helper** |
+| [AI Helper](#ai-helper) | Ask questions about the market in plain language, by text or voice | **Tools → AI Helper** |
 | [Backtester](#backtester) | Test trading bots and your trained network on the past | **Tools → Backtester** |
 | [Trade Simulator](#trade-simulator) | Trade at live prices with pretend money, yourself or with bots | **Tools → Trade Simulator** |
 | [Cache Manager](#cache-manager) | Download price history and keep it on disk | **Tools → Cache Manager** |

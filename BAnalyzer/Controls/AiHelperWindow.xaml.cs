@@ -1188,7 +1188,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         if (Transcript.Count == 0) return;
 
         if (MessageBox.Show(this, "Clear the conversation and everything the model remembers of it?",
-                "AI helper", MessageBoxButton.OKCancel, MessageBoxImage.Question,
+                "AI Helper", MessageBoxButton.OKCancel, MessageBoxImage.Question,
                 MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
 
         Transcript.Clear();
@@ -1330,7 +1330,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     {
         var builder = new StringBuilder();
 
-        builder.AppendLine("BAnalyzer AI helper response");
+        builder.AppendLine("BAnalyzer AI Helper response");
         builder.AppendLine($"Model: {response.Model}");
         builder.AppendLine($"Saved: {response.TimeStamp:yyyy-MM-dd HH:mm:ss}");
         builder.AppendLine("Question:");

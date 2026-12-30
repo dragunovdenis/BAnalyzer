@@ -780,7 +780,7 @@ public partial class TradeSimControl
         var warning = _controller.TakeLoadWarning();
 
         if (warning != null)
-            Dispatcher.BeginInvoke(() => MessageBox.Show(Window.GetWindow(this), warning, "Trade Sim",
+            Dispatcher.BeginInvoke(() => MessageBox.Show(Window.GetWindow(this), warning, "Trade Simulator",
                 MessageBoxButton.OK, MessageBoxImage.Warning));
     }
 
@@ -1427,7 +1427,7 @@ public partial class TradeSimControl
     {
         var answer = MessageBox.Show(Window.GetWindow(this),
             "Reset the simulation? All balances and the trade history will be deleted. This cannot be undone.",
-            "Trade Sim", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            "Trade Simulator", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
 
         if (answer != MessageBoxResult.Yes)
             return;

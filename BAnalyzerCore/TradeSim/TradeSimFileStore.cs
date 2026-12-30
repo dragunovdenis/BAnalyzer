@@ -100,7 +100,7 @@ public sealed class TradeSimFileStore : ITradeSimStore
             problem = e.Message;
         }
 
-        var warning = $"The trade simulator data in \"{Path.GetFullPath(FilePath)}\" could not be loaded: {problem}" +
+        var warning = $"The Trade Simulator data in \"{Path.GetFullPath(FilePath)}\" could not be loaded: {problem}" +
                       Environment.NewLine + "A new simulation has been started. " +
                       FileSystemUtils.SetUnreadableFileAside(FilePath);
 
