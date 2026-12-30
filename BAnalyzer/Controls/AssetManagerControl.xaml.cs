@@ -19,9 +19,7 @@ using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -32,7 +30,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for AssetManagerControl.xaml
 /// </summary>
-public partial class AssetManagerControl : INotifyPropertyChanged
+public partial class AssetManagerControl
 {
     /// <summary>
     /// General method to initialize dependency properties in this class.
@@ -250,16 +248,5 @@ public partial class AssetManagerControl : INotifyPropertyChanged
     private void AssetBox_OnKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.Enter) UpdateAsset();
-    }
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises a "property-changed" event.
-    /// </summary>
-    /// <param name="propertyName"></param>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

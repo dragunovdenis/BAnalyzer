@@ -15,10 +15,8 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
 using System.Globalization;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Threading;
 using BAnalyzer.DataStructures;
@@ -38,7 +36,7 @@ public sealed record JournalRow(string Candle, string Made, string PUp, string C
 /// <summary>
 /// Live tab: predictions of the active model on the latest candles and their scoring.
 /// </summary>
-public partial class LiveTabControl : INotifyPropertyChanged
+public partial class LiveTabControl
 {
     /// <summary>Number of recent candles displayed on the chart.</summary>
     private const int ChartCandles = 200;
@@ -637,26 +635,4 @@ public partial class LiveTabControl : INotifyPropertyChanged
     }
 
     #endregion
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises <see cref="PropertyChanged"/>.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Assigns the given value to the given field and raises <see cref="PropertyChanged"/> if the value has changed.
-    /// </summary>
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

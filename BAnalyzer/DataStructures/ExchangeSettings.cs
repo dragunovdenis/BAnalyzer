@@ -16,9 +16,8 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzer.Interfaces;
+using BAnalyzer.Utils;
 using BAnalyzerCore.DataStructures;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using BAnalyzerCore.Utils;
 
@@ -28,7 +27,7 @@ namespace BAnalyzer.DataStructures;
 /// Setting of the crypto exchange control.
 /// </summary>
 [DataContract]
-public class ExchangeSettings : IExchangeSettings
+public class ExchangeSettings : ObservableObject, IExchangeSettings
 {
     [DataMember]
     private ExchangeId _exchangeId = ExchangeId.Binance;
@@ -129,29 +128,5 @@ public class ExchangeSettings : IExchangeSettings
     {
         if (_exchangeId == ExchangeId.None)
             _exchangeId = ExchangeId.Binance;
-    }
-
-    /// <summary>
-    /// Event to listen to the changes in the properties of the data struct.
-    /// </summary>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed handler.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 }

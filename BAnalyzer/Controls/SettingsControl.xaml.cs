@@ -15,10 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows;
-using System.Windows.Controls;
 using BAnalyzer.DataStructures;
 
 namespace BAnalyzer.Controls;
@@ -26,7 +23,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for SettingsControl.xaml
 /// </summary>
-public partial class SettingsControl : UserControl, INotifyPropertyChanged
+public partial class SettingsControl
 {
     public SettingsControl()
     {
@@ -45,26 +42,5 @@ public partial class SettingsControl : UserControl, INotifyPropertyChanged
     {
         get => (ExchangeSettings)GetValue(SettingsProperty);
         set => SetValue(SettingsProperty, value);
-    }
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed handler.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 }

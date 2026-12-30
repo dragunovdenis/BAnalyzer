@@ -16,8 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Threading;
 using BAnalyzerCore.Ollama;
@@ -85,7 +83,7 @@ public sealed record LoadedModelVm(string Name, string Role, string Size, string
 /// The status is refreshed periodically while the panel is visible, and on
 /// demand via <see cref="RefreshAsync"/>.
 /// </remarks>
-public partial class OllamaServerStatusControl : INotifyPropertyChanged
+public partial class OllamaServerStatusControl
 {
     /// <summary>
     /// How often the status is refreshed.
@@ -222,13 +220,4 @@ public partial class OllamaServerStatusControl : INotifyPropertyChanged
 
         OnPropertyChanged(nameof(HasLoadedModels));
     }
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed notification.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }

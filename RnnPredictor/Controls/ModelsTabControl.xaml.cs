@@ -15,10 +15,8 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
 using BAnalyzerCore.Prediction;
@@ -101,7 +99,7 @@ public sealed class ModelRow
 /// <summary>
 /// Models tab: list of the saved models.
 /// </summary>
-public partial class ModelsTabControl : INotifyPropertyChanged
+public partial class ModelsTabControl
 {
     private PredictorWorkspace _workspace;
 
@@ -259,26 +257,4 @@ public partial class ModelsTabControl : INotifyPropertyChanged
     /// Refresh button click handler.
     /// </summary>
     private async void Refresh_OnClick(object sender, RoutedEventArgs e) => await RefreshAsync();
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises <see cref="PropertyChanged"/>.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Assigns the given value to the given field and raises <see cref="PropertyChanged"/> if the value has changed.
-    /// </summary>
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

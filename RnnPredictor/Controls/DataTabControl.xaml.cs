@@ -15,9 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Threading;
 using BAnalyzer.DataStructures;
@@ -31,7 +29,7 @@ namespace RnnPredictor.Controls;
 /// <summary>
 /// Data tab: choice of the history range, download of the history and a summary of the cached data.
 /// </summary>
-public partial class DataTabControl : INotifyPropertyChanged
+public partial class DataTabControl
 {
     /// <summary>Maximal number of candles displayed on the chart.</summary>
     private const int MaxChartCandles = 2_000;
@@ -466,26 +464,4 @@ public partial class DataTabControl : INotifyPropertyChanged
     }
 
     #endregion
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises <see cref="PropertyChanged"/>.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Assigns the given value to the given field and raises <see cref="PropertyChanged"/> if the value has changed.
-    /// </summary>
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

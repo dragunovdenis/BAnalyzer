@@ -15,7 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -36,7 +35,7 @@ namespace RnnPredictor.Controls;
 /// <summary>
 /// Training tab: hyper-parameters, training progress and the result of training.
 /// </summary>
-public partial class TrainingTabControl : INotifyPropertyChanged
+public partial class TrainingTabControl
 {
     /// <summary>Maximal depth.</summary>
     public const int MaxDepth = 10_000;
@@ -639,26 +638,4 @@ public partial class TrainingTabControl : INotifyPropertyChanged
     }
 
     #endregion
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises <see cref="PropertyChanged"/>.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Assigns the given value to the given field and raises <see cref="PropertyChanged"/> if the value has changed.
-    /// </summary>
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

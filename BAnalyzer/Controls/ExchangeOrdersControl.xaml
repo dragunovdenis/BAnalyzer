@@ -15,9 +15,10 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
-<UserControl x:Class="BAnalyzer.Controls.ExchangeOrdersControl"
+<ui:ObservableControl x:Class="BAnalyzer.Controls.ExchangeOrdersControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:controls="clr-namespace:BAnalyzer.Controls"
@@ -37,4 +38,4 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <controls:OrderSheetControl Grid.Column="0" Grid.Row="1" x:Name = "BidSheet" PriceColor="Green" OnOrderSelectionChanged="BidSheet_OnOrderSelectionChanged"/>
         <controls:OrderSheetControl Grid.Column="1" Grid.Row="1" x:Name = "AskSheet" PriceColor="Red" OnOrderSelectionChanged="AskSheet_OnOrderSelectionChanged"/>
     </Grid>
-</UserControl>
+</ui:ObservableControl>

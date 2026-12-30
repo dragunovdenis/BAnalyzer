@@ -15,7 +15,7 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
-<UserControl x:Class="BAnalyzer.Controls.CryptoExchangeControl"
+<ui:ObservableControl x:Class="BAnalyzer.Controls.CryptoExchangeControl"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -74,4 +74,4 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             </TabItem>
         </TabControl>
     </Grid>
-</UserControl>
+</ui:ObservableControl>

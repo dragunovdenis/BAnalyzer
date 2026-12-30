@@ -24,7 +24,6 @@ using ScottPlot;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Threading;
 using BAnalyzerCore.Clients;
@@ -36,8 +35,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for AssetAnalysisControl.xaml
 /// </summary>
-public partial class AssetAnalysisControl : INotifyPropertyChanged,
-    IDisposable, ISynchronizableExchangeControl
+public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchangeControl
 {
     private IMultiExchange _client = null;
 
@@ -516,27 +514,6 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
     /// </summary>
     private Task UpdatePrice() => !IsActivated ? Task.CompletedTask :
         _totalsUpdater.UpdateAsync(new AssetInput(Assets.ToArray(), _client[Settings.ExchangeId]));
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed handler.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 
     /// <summary>
     /// Disposes resources.

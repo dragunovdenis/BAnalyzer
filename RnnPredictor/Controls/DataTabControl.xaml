@@ -15,7 +15,7 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
 
-<UserControl x:Class="RnnPredictor.Controls.DataTabControl"
+<ui:ObservableControl x:Class="RnnPredictor.Controls.DataTabControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -80,4 +80,4 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         <ui:ExchangeChartControl Grid.Row="7" x:Name="Chart" Margin="0,5,0,0" MinHeight="200"
                                  Visibility="{Binding ElementName=Ui, Path=HasChartData, Converter={StaticResource BooleanToVisibilityConverter}}"/>
     </Grid>
-</UserControl>
+</ui:ObservableControl>

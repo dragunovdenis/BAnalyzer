@@ -15,8 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Threading;
 
 namespace BAnalyzer.Utils;
@@ -58,7 +56,7 @@ public sealed record SpeechRecording(SpeechRecordingOutcome Outcome, byte[] Audi
 /// <remarks>
 /// To be used on the thread of the user interface.
 /// </remarks>
-public sealed class SpeechRecorder : INotifyPropertyChanged, IDisposable
+public sealed class SpeechRecorder : ObservableObject, IDisposable
 {
     /// <summary>
     /// Recordings shorter than this are most likely accidental clicks.
@@ -219,13 +217,4 @@ public sealed class SpeechRecorder : INotifyPropertyChanged, IDisposable
         _isRecording = false;
         _recorder.Dispose();
     }
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed notification.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }

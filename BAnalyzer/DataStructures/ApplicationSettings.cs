@@ -15,9 +15,9 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzer.Utils;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 
 namespace BAnalyzer.DataStructures;
@@ -67,7 +67,7 @@ public interface IApplicationSettings : INotifyPropertyChanged
 /// Application level settings.
 /// </summary>
 [DataContract]
-public class ApplicationSettings : IApplicationSettings
+public class ApplicationSettings : ObservableObject, IApplicationSettings
 {
     /// <summary>
     /// <inheritdoc/>
@@ -122,24 +122,6 @@ public class ApplicationSettings : IApplicationSettings
     /// </summary>
     [DataMember]
     public BacktestSettings Backtest { get; private set; } = new();
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Sets field with property-changed notification.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 
     [OnDeserialized]
     private void OnDeserialized(StreamingContext context)

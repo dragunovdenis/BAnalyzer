@@ -17,12 +17,12 @@
 
 using System.IO;
 using BAnalyzer.DataStructures;
+using BAnalyzer.Utils;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 using BAnalyzerCore.Prediction.Search;
 using RnnPredictor.DataStructures;
-using RnnPredictor.Utils;
 
 namespace RnnPredictor.Controllers;
 

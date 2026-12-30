@@ -15,15 +15,14 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using BAnalyzer.Utils;
 
 namespace BAnalyzer.DataStructures;
 
 /// <summary>
 /// Data struct to represent a single order item.
 /// </summary>
-public class OrderItem: INotifyPropertyChanged
+public class OrderItem: ObservableObject
 {
     private double _price;
 
@@ -69,26 +68,5 @@ public class OrderItem: INotifyPropertyChanged
     {
         get => _selected;
         set => SetField(ref _selected, value);
-    }
-        
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises property changed event.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Sets field with the property changed notification.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 }

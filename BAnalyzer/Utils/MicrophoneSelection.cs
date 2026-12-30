@@ -16,8 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Threading;
 
 namespace BAnalyzer.Utils;
@@ -33,7 +31,7 @@ namespace BAnalyzer.Utils;
 /// <param name="loadPreferredName">Returns the name of the device chosen last time.</param>
 /// <param name="savePreferredName">Stores the name of the device to be preferred next time.</param>
 public sealed class MicrophoneSelection(Func<string> loadPreferredName, Action<string> savePreferredName)
-    : INotifyPropertyChanged, IDisposable
+    : ObservableObject, IDisposable
 {
     /// <summary>
     /// While there are no devices, the system is re-checked this often (one could get plugged in).
@@ -160,13 +158,4 @@ public sealed class MicrophoneSelection(Func<string> loadPreferredName, Action<s
         _disposed = true;
         _pollTimer?.Stop();
     }
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed notification.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }

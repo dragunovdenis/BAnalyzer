@@ -16,8 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using BAnalyzer.DataStructures;
 
@@ -26,7 +24,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for IndicatorSelectorControl.xaml
 /// </summary>
-public partial class IndicatorSelectorControl : INotifyPropertyChanged
+public partial class IndicatorSelectorControl
 {
     /// <summary>
     /// Constructor.
@@ -53,26 +51,5 @@ public partial class IndicatorSelectorControl : INotifyPropertyChanged
     {
         get => (AnalysisIndicatorType)GetValue(CurrentIndicatorTypeProperty);
         set => SetValue(CurrentIndicatorTypeProperty, value);
-    }
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises the "property changed" event.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// General field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 }

@@ -15,8 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using BAnalyzerCore.DataStructures;
@@ -26,7 +24,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for ExchangeOrdersControl.xaml
 /// </summary>
-public partial class ExchangeOrdersControl : INotifyPropertyChanged
+public partial class ExchangeOrdersControl
 {
     /// <summary>
     /// Constructor.
@@ -85,27 +83,6 @@ public partial class ExchangeOrdersControl : INotifyPropertyChanged
 
         UpdateBidVolumeInfo();
         UpdateAskVolumeInfo();
-    }
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises the "property changed" event.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// General field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 
     /// <summary>

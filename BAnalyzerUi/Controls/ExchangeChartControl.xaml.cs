@@ -15,8 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -32,7 +30,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for ExchangeChartControl.xaml
 /// </summary>
-public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchronizableChart
+public partial class ExchangeChartControl : ISynchronizableChart
 {
     private bool _showVolumePlot = true;
 
@@ -645,26 +643,5 @@ public partial class ExchangeChartControl : INotifyPropertyChanged, ISynchroniza
         _startDragPixel = null;
         TimeFrameEndLocalTime = RegularizeTimeFrameEnd(TimeFrameEndLocalTime);
         SetAxesLimits();
-    }
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed handler.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 }

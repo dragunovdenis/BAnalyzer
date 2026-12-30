@@ -16,9 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -35,7 +33,7 @@ namespace BAnalyzer.Controls;
 /// Interaction logic for BotsControl.xaml: the selector of the simulated account, the list of the bots
 /// and what the selected bot has done.
 /// </summary>
-public partial class BotsControl : INotifyPropertyChanged
+public partial class BotsControl
 {
     /// <summary>
     /// An account in the selector.
@@ -56,7 +54,7 @@ public partial class BotsControl : INotifyPropertyChanged
     /// <summary>
     /// A bot in the list. The row stays the same while the figures in it change, so that it stays selected.
     /// </summary>
-    public sealed class BotRow(RunningBot bot) : INotifyPropertyChanged
+    public sealed class BotRow(RunningBot bot) : ObservableObject
     {
         /// <summary>
         /// The bot.
@@ -110,13 +108,10 @@ public partial class BotsControl : INotifyPropertyChanged
         public string LastAction => Bot.Journal.Count > 0
             ? $"{FormatTime(Bot.Journal[^1].TimeUtc, "MM-dd HH:mm")}  {Bot.Journal[^1].Text}" : string.Empty;
 
-        /// <inheritdoc/>
-        public event PropertyChangedEventHandler PropertyChanged;
-
         /// <summary>
         /// Shows the figures as they are now.
         /// </summary>
-        public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        public void Refresh() => OnPropertyChanged(string.Empty);
     }
 
     /// <summary>
@@ -666,30 +661,6 @@ public partial class BotsControl : INotifyPropertyChanged
     /// </summary>
     private static string FormatPercent(decimal? fraction) => fraction is { } value
         ? (value * 100).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " %" : NoFigure;
-
-    #endregion
-
-    #region INotifyPropertyChanged
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises the "property changed" event.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Sets the field and raises the "property changed" event if the value has changed.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 
     #endregion
 }

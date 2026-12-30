@@ -17,12 +17,15 @@
 
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 
-namespace RnnPredictor.Utils;
+namespace BAnalyzer.Utils;
 
 /// <summary>
-/// Base class implementing <see cref="INotifyPropertyChanged"/>.
+/// Base class implementing <see cref="INotifyPropertyChanged"/>. It has the attribute because classes that are stored
+/// can only be derived from a class that has it.
 /// </summary>
+[DataContract]
 public abstract class ObservableObject : INotifyPropertyChanged
 {
     /// <inheritdoc/>

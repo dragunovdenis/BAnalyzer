@@ -18,10 +18,8 @@
 using BAnalyzerCore.Cache;
 using Microsoft.Win32;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -33,7 +31,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for CacheManagerControl.xaml
 /// </summary>
-public partial class CacheManagerControl :INotifyPropertyChanged
+public partial class CacheManagerControl
 {
     /// <summary>
     /// Contains all the available symbols provided by the Binance client.
@@ -479,27 +477,6 @@ public partial class CacheManagerControl :INotifyPropertyChanged
         {
             ShowWarning($"The cache could not be saved: {exception.Message}");
         }
-    }
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed handler.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Field setter.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
     }
 
     /// <summary>

@@ -15,8 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Utils;
@@ -27,7 +25,7 @@ namespace BAnalyzer.DataStructures;
 /// Asset-related information.
 /// </summary>
 [DataContract]
-public class AssetRecord : INotifyPropertyChanged
+public class AssetRecord : ObservableObject
 {
     private string _assetId;
 
@@ -142,25 +140,4 @@ public class AssetRecord : INotifyPropertyChanged
     /// Returns exchange symbol associated with the asset.
     /// </summary>
     public string Symbol => SymbolUtils.AssetToSymbol(AssetId);
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises "property-changed" event.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Sets a field and raises "property-changed" event.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

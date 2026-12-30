@@ -129,7 +129,7 @@ public sealed record ToolCallVm(string Description, bool Success);
 /// of a model is displayed while it is being generated, so the corresponding
 /// item grows "in place" instead of being added to the transcript as a whole.
 /// </remarks>
-public class ChatMessageVm : INotifyPropertyChanged
+public class ChatMessageVm : ObservableObject
 {
     /// <summary>
     /// Constructor.
@@ -335,15 +335,6 @@ public class ChatMessageVm : INotifyPropertyChanged
         ToolCalls.Add(new ToolCallVm(description, success));
         OnPropertyChanged(nameof(HasToolCalls));
     }
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Property changed notification.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
 /// <summary>

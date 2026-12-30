@@ -16,7 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -95,7 +94,7 @@ public sealed record SearchAxis(string Name, Func<Candidate, double> GetValue, b
 /// <summary>
 /// Search tab: looks for better hyper-parameters.
 /// </summary>
-public partial class SearchTabControl : INotifyPropertyChanged
+public partial class SearchTabControl
 {
     /// <summary>Minimal interval between updates of the ranking while searching.</summary>
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
@@ -782,26 +781,4 @@ public partial class SearchTabControl : INotifyPropertyChanged
     }
 
     #endregion
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises <see cref="PropertyChanged"/>.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Assigns the given value to the given field and raises <see cref="PropertyChanged"/> if the value has changed.
-    /// </summary>
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

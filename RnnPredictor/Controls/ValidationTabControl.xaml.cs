@@ -15,9 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
@@ -42,7 +40,7 @@ public sealed record BucketRow(string Threshold, string Count, string Coverage, 
 /// <summary>
 /// Validation tab: evaluation of the active model on the train, validation and test periods of the cached history.
 /// </summary>
-public partial class ValidationTabControl : INotifyPropertyChanged
+public partial class ValidationTabControl
 {
     /// <summary>Maximal number of test predictions displayed on the chart.</summary>
     private const int MaxChartPredictions = 500;
@@ -517,26 +515,4 @@ public partial class ValidationTabControl : INotifyPropertyChanged
     }
 
     #endregion
-
-    /// <inheritdoc/>
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises <see cref="PropertyChanged"/>.
-    /// </summary>
-    private void OnPropertyChanged([CallerMemberName] string propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
-    /// <summary>
-    /// Assigns the given value to the given field and raises <see cref="PropertyChanged"/> if the value has changed.
-    /// </summary>
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 }

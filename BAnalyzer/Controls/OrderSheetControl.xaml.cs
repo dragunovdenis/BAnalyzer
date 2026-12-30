@@ -16,8 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -28,7 +26,7 @@ namespace BAnalyzer.Controls;
 /// <summary>
 /// Interaction logic for OrderSheetControl.xaml
 /// </summary>
-public partial class OrderSheetControl : INotifyPropertyChanged
+public partial class OrderSheetControl
 {
     private ObservableCollection<OrderItem> _orders = new();
 
@@ -83,27 +81,6 @@ public partial class OrderSheetControl : INotifyPropertyChanged
     /// Constructor.
     /// </summary>
     public OrderSheetControl() => InitializeComponent();
-
-    public event PropertyChangedEventHandler PropertyChanged;
-
-    /// <summary>
-    /// Raises property changed event.
-    /// </summary>
-    protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
-
-    /// <summary>
-    /// Updates field and raises property changed event.
-    /// </summary>
-    protected bool SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
 
     /// <summary>
     /// Mouse-down event handler.
