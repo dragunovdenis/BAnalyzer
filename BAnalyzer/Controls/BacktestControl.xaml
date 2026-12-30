@@ -125,8 +125,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <Border BorderThickness="1" CornerRadius="3" Margin="3,2" Padding="3,0"
                             BorderBrush="{DynamicResource ForegroundColor}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="●" Foreground="{Binding Color, Mode=OneTime}" Margin="2,3"
-                                       VerticalAlignment="Center" Background="Transparent"/>
+                            <TextBlock Text="●" ui:TextColor.Brush="{Binding Color, Mode=OneTime}" Margin="2,3"
+                                       VerticalAlignment="Center" Background="Transparent"
+                                       Style="{StaticResource TextBlockStyle}"/>
                             <TextBlock Text="{Binding Name, Mode=OneTime}" FontWeight="Bold"
                                        Style="{StaticResource LabelStyle}"/>
                             <ui:HelpButton Topic="{Binding Help, Mode=OneTime}"/>
@@ -151,7 +152,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         </ItemsControl>
 
         <TextBlock Grid.Row="3" Text="{Binding ElementName=Ui, Path=StatusText}" TextWrapping="Wrap"
-                   Foreground="{Binding ElementName=Ui, Path=StatusBrush}" Style="{StaticResource LabelStyle}"/>
+                   ui:TextColor.Brush="{Binding ElementName=Ui, Path=StatusBrush}" Style="{StaticResource LabelStyle}"/>
 
         <TextBlock Grid.Row="4" Text="{Binding ElementName=Ui, Path=SummaryText}" TextWrapping="Wrap"
                    FontWeight="Bold" Style="{StaticResource LabelStyle}"/>

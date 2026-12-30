@@ -490,7 +490,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
     private Brush _statusBrush;
 
     /// <summary>
-    /// Color of <see cref="StatusText"/>.
+    /// Color of <see cref="StatusText"/> ("null": that of the theme).
     /// </summary>
     public Brush StatusBrush
     {
@@ -589,7 +589,7 @@ public partial class TradeSimControl : INotifyPropertyChanged
     private Brush _accountStatusBrush;
 
     /// <summary>
-    /// Color of <see cref="AccountStatusText"/>.
+    /// Color of <see cref="AccountStatusText"/> ("null": that of the theme).
     /// </summary>
     public Brush AccountStatusBrush
     {
@@ -1166,12 +1166,12 @@ public partial class TradeSimControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Shows the given message in the trade status line ("null" brush means the default color).
+    /// Shows the given message in the trade status line ("null" brush means the color of the theme).
     /// </summary>
     private void SetStatus(string text, Brush brush)
     {
         StatusText = text;
-        StatusBrush = brush ?? DefaultBrush;
+        StatusBrush = brush;
     }
 
     #endregion
@@ -1430,12 +1430,12 @@ public partial class TradeSimControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Shows the given message in the account status line ("null" brush means the default color).
+    /// Shows the given message in the account status line ("null" brush means the color of the theme).
     /// </summary>
     private void SetAccountStatus(string text, Brush brush)
     {
         AccountStatusText = text;
-        AccountStatusBrush = brush ?? DefaultBrush;
+        AccountStatusBrush = brush;
     }
 
     #endregion
@@ -1580,11 +1580,6 @@ public partial class TradeSimControl : INotifyPropertyChanged
     #endregion
 
     #region Formatting
-
-    /// <summary>
-    /// The default text color.
-    /// </summary>
-    private Brush DefaultBrush => TryFindResource("ForegroundColor") as Brush ?? Brushes.Gray;
 
     /// <summary>
     /// Formats a price.

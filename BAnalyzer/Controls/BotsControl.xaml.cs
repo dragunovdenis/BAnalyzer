@@ -49,7 +49,7 @@ public partial class BotsControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// A row of the journal.
+    /// A row of the journal; without a brush, the text has the color of the theme.
     /// </summary>
     public sealed record JournalRow(string Time, string Text, Brush Brush);
 
@@ -300,7 +300,7 @@ public partial class BotsControl : INotifyPropertyChanged
     private Brush _botStatusBrush;
 
     /// <summary>
-    /// Color of <see cref="BotStatusText"/>.
+    /// Color of <see cref="BotStatusText"/> ("null": that of the theme).
     /// </summary>
     public Brush BotStatusBrush
     {
@@ -515,7 +515,7 @@ public partial class BotsControl : INotifyPropertyChanged
                 BotJournalKind.Bought => Brushes.Green,
                 BotJournalKind.Sold => Brushes.Red,
                 BotJournalKind.Refused or BotJournalKind.Gap => Brushes.OrangeRed,
-                _ => DefaultBrush,
+                _ => null,
             }));
     }
 
@@ -643,22 +643,17 @@ public partial class BotsControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Shows the given message about the selected bot ("null" brush means the default color).
+    /// Shows the given message about the selected bot ("null" brush means the color of the theme).
     /// </summary>
     private void SetBotStatus(string text, Brush brush)
     {
         BotStatusText = text;
-        BotStatusBrush = brush ?? DefaultBrush;
+        BotStatusBrush = brush;
     }
 
     #endregion
 
     #region Formatting
-
-    /// <summary>
-    /// The default text color.
-    /// </summary>
-    private Brush DefaultBrush => TryFindResource("ForegroundColor") as Brush ?? Brushes.Gray;
 
     /// <summary>
     /// Formats the given time (UTC) as local time.

@@ -56,7 +56,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     /// </summary>
     /// <param name="Definition">What the bot is.</param>
     /// <param name="Name">The name of the bot, e.g. "SMA(20)".</param>
-    /// <param name="Color">The color of the bot in the list and of its curve in the chart.</param>
+    /// <param name="Color">The color of the bot in the list and of its curve ("null": that of the text).</param>
     /// <param name="Help">The explanation of the kind of bot.</param>
     /// <param name="HasParameters">"True" if the bot has parameters to edit.</param>
     /// <param name="CanRemove">"True" if the bot can be removed from the list.</param>
@@ -179,21 +179,7 @@ public partial class BacktestControl : INotifyPropertyChanged
         NumericTextBoxBehavior.Attach(CheckShareBox, 0);
         EquityPlot.Plot.Axes.DateTimeTicksBottom();
         TuningColumn.Visibility = CheckColumn.Visibility = Visibility.Collapsed;
-        ThemeListener.Attach(this, OnThemeChanged, EquityPlot);
-    }
-
-    /// <summary>
-    /// Brings the colors of the chart, and of the dot of the bot that has the color of the text, up to date.
-    /// </summary>
-    private void OnThemeChanged()
-    {
-        DrawEquity();
-
-        for (var i = 0; i < Bots.Count; i++)
-        {
-            if (Bots[i].ColorIndex == NoColor)
-                Bots[i] = Bots[i] with { Color = CreateBrush(NoColor) };
-        }
+        ThemeListener.Attach(this, DrawEquity, EquityPlot);
     }
 
     #region Bindable properties
@@ -346,7 +332,7 @@ public partial class BacktestControl : INotifyPropertyChanged
     private Brush _statusBrush;
 
     /// <summary>
-    /// Color of <see cref="StatusText"/>.
+    /// Color of <see cref="StatusText"/> ("null": that of the theme).
     /// </summary>
     public Brush StatusBrush
     {
@@ -421,10 +407,13 @@ public partial class BacktestControl : INotifyPropertyChanged
         colorIndex < 0 ? ScottPlotPalette.ForegroundColor : BotColors[colorIndex % BotColors.Length];
 
     /// <summary>
-    /// Returns a brush of the color at the given place of the palette (see <see cref="GetColor"/>).
+    /// Returns a brush of the color at the given place of the palette; "null" for that of the text.
     /// </summary>
     private static SolidColorBrush CreateBrush(int colorIndex)
     {
+        if (colorIndex < 0)
+            return null;
+
         var color = GetColor(colorIndex);
         return new SolidColorBrush(System.Windows.Media.Color.FromRgb(color.R, color.G, color.B));
     }
@@ -468,7 +457,6 @@ public partial class BacktestControl : INotifyPropertyChanged
             list[i] = list[i] with { ColorIndex = index };
         }
 
-        ScottPlotPalette.LoadColors();
         Bots.Clear();
 
         foreach (var (definition, colorIndex) in list)
@@ -952,12 +940,12 @@ public partial class BacktestControl : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Shows the given message in the status line ("null" brush means the default color).
+    /// Shows the given message in the status line ("null" brush means the color of the theme).
     /// </summary>
     private void SetStatus(string text, Brush brush)
     {
         StatusText = text;
-        StatusBrush = brush ?? TryFindResource("ForegroundColor") as Brush ?? Brushes.Gray;
+        StatusBrush = brush;
     }
 
     #endregion
