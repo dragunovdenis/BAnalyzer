@@ -165,7 +165,12 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
     /// <summary>
     /// Constructor.
     /// </summary>
-    public AssetAnalysisControl() => InitializeComponent();
+    public AssetAnalysisControl()
+    {
+        _chartUpdater = new(RetrieveKLines, VisualizeSticks);
+        _totalsUpdater = new((x, _, _) => RetrieveTotals(x), VisualizeTotals);
+        InitializeComponent();
+    }
 
     private IChartSynchronizationController _syncController;
 
@@ -286,17 +291,12 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
     /// <summary>
     /// Visualizes the given sticks-and-price data. Must be called in UI thread.
     /// </summary>
-    private void VisualizeSticks(ChartData chartData) =>
-        Chart.UpdatePlots(chartData is not { IsValid: true } ? null : chartData);
+    private void VisualizeSticks(ChartData chartData) => Chart.UpdatePlots(chartData.IsValid ? chartData : null);
 
     /// <summary>
-    /// Visualizes the given <paramref name="value"/> and <paramref name="profit"/>.
+    /// Visualizes the given totals.
     /// </summary>
-    private void VisualizeValueAndProfit(double value, double profit)
-    {
-        Value = value;
-        Profit = profit;
-    }
+    private void VisualizeTotals(Totals totals) => (Value, Profit) = totals;
 
     /// <summary>
     /// Returns the given <param name="valueStick"/> with the values
@@ -394,21 +394,37 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
     }
 
     /// <summary>
+    /// What the value and the profit are to be shown of.
+    /// </summary>
+    private sealed record AssetInput(IList<AssetRecord> Assets, IClientCached Client);
+
+    /// <summary>
+    /// What the chart is to show.
+    /// </summary>
+    private sealed record ChartInput(TimeFrame TimeFrame, IList<AssetRecord> Assets, IClientCached Client,
+        bool ShowValue);
+
+    /// <summary>
+    /// The total value of all selected assets and the corresponding profit.
+    /// </summary>
+    private sealed record Totals(double Value, double Profit);
+
+    /// <summary>
     /// Returns current total value of all selected assets and the corresponding profit.
     /// </summary>
-    private static async Task<(double Value, double Profit)> RetrieveValueAndProfit(UpdateRequestMinimal request,
-        IClientCached client)
+    private static async Task<Totals> RetrieveTotals(AssetInput input)
     {
-        if (client == null) return new (double.NaN, double.NaN);// deactivated state
+        if (input.Client == null)
+            return new Totals(double.NaN, double.NaN); // the exchange is not available
 
-        var assets = request.Assets.Select(x => x.Copy()).ToList();
+        var assets = input.Assets.Select(x => x.Copy()).ToList();
         var values = new double[assets.Count];
         var profits = new double[assets.Count];
 
         await Task.WhenAll(assets.Select(async (asset, assetId) =>
         {
             // The price is requested for every asset because the table of assets shows the cached prices.
-            var price = await client.GetPriceAsync(asset.Symbol, 500);
+            var price = await input.Client.GetPriceAsync(asset.Symbol, 500);
 
             if (!asset.Selected)
                 return Task.CompletedTask;
@@ -419,21 +435,19 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
             return Task.CompletedTask;
         }));
 
-        return (values.Sum(), profits.Sum());
+        return new Totals(values.Sum(), profits.Sum());
     }
 
     /// <summary>
     /// Retrieves the "k-line" data for the given time interval.
     /// </summary>
-    private static async Task<ChartData> RetrieveKLines(UpdateRequest request,
-        IClientCached client, bool calculateValue)
+    private static async Task<ChartData> RetrieveKLines(ChartInput input, bool isFundamental, CancellationToken token)
     {
-        if (client == null) return null;// deactivated state
+        var timeFrame = input.TimeFrame;
+        var assets = input.Assets.Select(x => x.Copy()).ToList();
 
-        var timeFrame = request.TimeFrame;
-        var assets = request.Assets.Select(x => x.Copy()).ToList();
-
-        if (!timeFrame.Discretization.IsValid || assets.Count == 0 || request.Cancelled)
+        if (!timeFrame.Discretization.IsValid || assets.Count == 0 || input.Client == null ||
+            token.IsCancellationRequested)
             return null;
 
         // In case of "three days" granularity k-lines can be misaligned for entire day or two.
@@ -459,10 +473,10 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
 
             var symbol = asset.Symbol;
 
-            var (data, success) = await client.GetKLinesAsync(symbol,
-                timeFrame.Discretization, frameBegin, frameEnd, request.FundamentalUpdate);
+            var (data, success) = await input.Client.GetKLinesAsync(symbol,
+                timeFrame.Discretization, frameBegin, frameEnd, isFundamental);
 
-            if (!success || request.Cancelled)
+            if (!success || token.IsCancellationRequested)
                 return null;
 
             if (data.IsNullOrEmpty())
@@ -470,7 +484,7 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
 
             var priceSticks = data.Select(x => x.ToScottPlotCandleStick()).Reverse().ToArray();
 
-            Func<double, double> priceConverter = calculateValue ? x => PriceToValueConverter(asset, x) :
+            Func<double, double> priceConverter = input.ShowValue ? x => PriceToValueConverter(asset, x) :
                 x => PriceToProfitConverter(asset, x);
 
             valueSticks = valueSticks.Length == 0 ? priceSticks.Select(x => ToValue(x, priceConverter)).ToArray() :
@@ -486,173 +500,22 @@ public partial class AssetAnalysisControl : INotifyPropertyChanged,
             0, timeFrame.Duration.TotalDays);
     }
 
-    /// <summary>
-    /// The input needed to request current price of selected "assets".
-    /// </summary>
-    private class UpdateRequestMinimal(IList<AssetRecord> assets, ExchangeId exchangeId)
-    {
-        /// <summary>
-        /// Collection of assets to process.
-        /// </summary>
-        public IList<AssetRecord> Assets { get; } = assets;
-
-        /// <summary>
-        /// ID of the exchange to retrieve data from.
-        /// </summary>
-        public ExchangeId ExchangeId { get; } = exchangeId;
-    }
-
-    /// <summary>
-    /// All the input needed to request update of chart data.
-    /// </summary>
-    private class UpdateRequest : UpdateRequestMinimal
-    {
-        private readonly CancellationTokenSource _cancellationTokenSource = new();
-
-        /// <summary>
-        /// Returns "true" if cancellation was requested.
-        /// </summary>
-        public bool Cancelled => _cancellationTokenSource.Token.IsCancellationRequested;
-
-        /// <summary>
-        /// Cancels the request.
-        /// </summary>
-        public void Cancel() => _cancellationTokenSource.Cancel();
-
-        /// <summary>
-        /// Constructor.
-        /// </summary>
-        public UpdateRequest(TimeFrame timeFrame, IList<AssetRecord> assets, ExchangeId exchangeId,
-            bool fundamentalUpdate) : base(assets, exchangeId)
-        {
-            TimeFrame = timeFrame;
-            FundamentalUpdate = fundamentalUpdate;
-        }
-
-        /// <summary>
-        /// Time frame of the update.
-        /// </summary>
-        public TimeFrame TimeFrame { get; }
-
-        /// <summary>
-        /// If "true" the request can possibly result in some queries to Binance server, whereas if "false"
-        /// the request most probably will be resolved using chased data (if available).
-        /// </summary>
-        public bool FundamentalUpdate { get; }
-    }
-
-    private bool _kLineRequestIsBeingProcessed = false;
-
-    private UpdateRequest _kLineRequest = null;
-
-    /// <summary>
-    /// Builds update request for "k-line" data according to the current state of the system.
-    /// </summary>
-    private UpdateRequest BuildKLineRequest(bool force)
-    {
-        return IsActivated ? new UpdateRequest(new TimeFrame(TimeDiscretization, Settings.StickRange,
-                DateTimeUtils.LocalToUtcOad(Chart.TimeFrameEndLocalTime)), Assets.ToArray(), Settings.ExchangeId, force) : null;
-    }
-
-    /// <summary>
-    /// Returns "true" if the thread in which this function is called is the UI one.
-    /// </summary>
-    private static bool IsUiThread => Dispatcher.CurrentDispatcher.Thread == Thread.CurrentThread;
+    private readonly LatestUpdater<ChartInput, ChartData> _chartUpdater;
+    private readonly LatestUpdater<AssetInput, Totals> _totalsUpdater;
 
     /// <summary>
     /// Method to update chart.
     /// </summary>
-    private async Task UpdateChartAsync(bool fundamentalUpdate)
-    {
-        if (!IsUiThread)
-            throw new InvalidOperationException("This is supposed to me the UI thread");
-
-        var tempRequest = BuildKLineRequest(fundamentalUpdate);
-
-        if (tempRequest == null)
-            return;
-
-        // Cancel heavy fundamental update requests if those are coming faster than we can process them.
-        if (_kLineRequest is { FundamentalUpdate: true, Cancelled: false })
-        {
-            if (tempRequest is { FundamentalUpdate: false })
-                _kLineRequest.Cancel();
-            else if (_kLineRequestIsBeingProcessed)
-                return;
-        }
-
-        _kLineRequest = tempRequest;
-
-        if (_kLineRequestIsBeingProcessed)
-            return;
-
-        _kLineRequestIsBeingProcessed = true;
-
-        try
-        {
-            UpdateRequest request;
-
-            do
-            {
-                request = _kLineRequest;
-
-                var sticks = await Task.Run(async () =>
-                    await RetrieveKLines(request, _client?[request.ExchangeId], ShowValueChart));
-
-                if (sticks != null && !request.Cancelled) VisualizeSticks(sticks);
-
-            } while (_kLineRequest != request);
-        }
-        finally
-        {
-            _kLineRequestIsBeingProcessed = false;
-        }
-    }
-
-    private bool _priceRequestIsBeingProcessed = false;
-
-    private UpdateRequestMinimal _priceRequest = null;
-
-    /// <summary>
-    /// Builds update request for "price" data according to the current state of the system.
-    /// </summary>
-    private UpdateRequestMinimal BuildPriceRequest() => IsActivated ?
-        new UpdateRequestMinimal(Assets.ToArray(), Settings.ExchangeId) : null;
+    private Task UpdateChartAsync(bool fundamentalUpdate) => !IsActivated ? Task.CompletedTask :
+        _chartUpdater.UpdateAsync(new ChartInput(new TimeFrame(TimeDiscretization, Settings.StickRange,
+                DateTimeUtils.LocalToUtcOad(Chart.TimeFrameEndLocalTime)), Assets.ToArray(),
+            _client[Settings.ExchangeId], ShowValueChart), fundamentalUpdate);
 
     /// <summary>
     /// Method to update price label.
     /// </summary>
-    private async Task UpdatePrice()
-    {
-        if (!IsUiThread)
-            throw new InvalidOperationException("This is supposed to me the UI thread");
-
-        _priceRequest = BuildPriceRequest();
-
-        if (_priceRequest == null || _priceRequestIsBeingProcessed)
-            return;
-
-        _priceRequestIsBeingProcessed = true;
-
-        try
-        {
-            do
-            {
-                var request = _priceRequest;
-                _priceRequest = null;
-
-                var (value, profit) = await Task.Run(async () =>
-                    await RetrieveValueAndProfit(request, _client?[request.ExchangeId]));
-
-                VisualizeValueAndProfit(value, profit);
-
-            } while (_priceRequest != null);
-        }
-        finally
-        {
-            _priceRequestIsBeingProcessed = false;
-        }
-    }
+    private Task UpdatePrice() => !IsActivated ? Task.CompletedTask :
+        _totalsUpdater.UpdateAsync(new AssetInput(Assets.ToArray(), _client[Settings.ExchangeId]));
 
     public event PropertyChangedEventHandler PropertyChanged;
 
