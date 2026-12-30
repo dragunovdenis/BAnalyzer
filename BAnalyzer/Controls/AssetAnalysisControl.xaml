@@ -94,8 +94,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <controls:AssetManagerControl x:Name="AssetManager" Margin="0, 0, 5, 0"
                                               Symbols="{Binding ElementName= Ui, Path=Symbols,
                     Converter={StaticResource SymbolToAssetConverter}}"
-                                              Assets="{Binding ElementName=Ui, Path= Assets}"
-                                              ExchangeId="{Binding ElementName= Ui, Path=Settings.ExchangeId}"/>
+                                              Assets="{Binding ElementName=Ui, Path= Assets}"/>
             </Expander>
             <ui:ExchangeChartControl Grid.Column="1" x:Name ="Chart" ShowFocusTimeMarker="{Binding ElementName=Ui,
                     Path=Settings.ShowFocusTimeMarker}" ShowVolumePlot="False"/>

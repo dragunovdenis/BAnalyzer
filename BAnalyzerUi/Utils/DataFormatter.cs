@@ -27,7 +27,7 @@ public static class DataFormatter
     public static string FloatToCompact(double value) => FloatToCompact(value, null);
 
     /// <summary>
-    /// Formats given number to an approximate compact from.
+    /// Formats given number to an approximate compact from; "N/A" for "NaN".
     /// </summary>
     public static string FloatToCompact(double value, string baseFormat)
     {
@@ -50,7 +50,7 @@ public static class DataFormatter
             return string.Format(baseFormat ?? "{0:0.#}", value / 1e12) + "T";
 
         if (double.IsNaN(value))
-            return "NaN";
+            return "N/A";
 
         throw new ArgumentException("Unexpected range of the input argument.");
     }

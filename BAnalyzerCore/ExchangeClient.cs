@@ -892,7 +892,7 @@ public class ExchangeClient<C> : IClientCached
     /// Returns cached spot-price object for the given <paramref name="symbol"/>
     /// if it exists in the cache or null, otherwise.
     /// </summary>
-    public IPriceData GetCachedPrice(string symbol, int acceptableStalenessMs)
+    private IPriceData GetCachedPrice(string symbol, int acceptableStalenessMs)
     {
         if (!_priceCache.TryGetValue(symbol, out var priceCached) ||
             priceCached == null) return null;

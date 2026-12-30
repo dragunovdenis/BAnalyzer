@@ -76,7 +76,6 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
 
     public Task<IList<string>> GetSymbolsAsync() => throw new NotSupportedException();
     public IList<string> GetSymbols() => throw new NotSupportedException();
-    public IPriceData GetCachedPrice(string symbol, int acceptableStalenessMs) => throw new NotSupportedException();
     public Task<IPriceData> GetPriceAsync(string symbol, int acceptableStalenessMs) =>
         PriceHandler?.Invoke(symbol) ?? throw new NotSupportedException();
 

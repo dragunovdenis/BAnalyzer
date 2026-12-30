@@ -70,14 +70,18 @@ public class AssetRecord : ObservableObject
         set => SetField(ref _selected, value);
     }
 
-    private double _price;
+    /// <summary>
+    /// "Null" if the price is not known. A field with the initial value "NaN" would be 0 in the assets that have been
+    /// loaded, because the serializer skips the initial values.
+    /// </summary>
+    private double? _price;
 
     /// <summary>
-    /// Current price of the asset.
+    /// Current price of the asset; "NaN" if it is not known.
     /// </summary>
     public double Price
     {
-        get => _price;
+        get => _price ?? double.NaN;
         set
         {
             if (SetField(ref _price, value))

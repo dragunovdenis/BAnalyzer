@@ -27,6 +27,8 @@
   <ItemGroup>
     <Compile Include="..\RnnSearch\Arguments.cs" Link="RnnSearch\Arguments.cs" />
     <Compile Include="..\BAnalyzer\Controllers\LatestUpdater.cs" Link="BAnalyzer\LatestUpdater.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\AssetPricing.cs" Link="BAnalyzer\AssetPricing.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\AssetRecord.cs" Link="BAnalyzer\AssetRecord.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\ObservableObject.cs" Link="BAnalyzerUi\ObservableObject.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\TimeFrameLimits.cs" Link="BAnalyzerUi\TimeFrameLimits.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\UnexpectedErrorReporter.cs" Link="BAnalyzerUi\UnexpectedErrorReporter.cs" />

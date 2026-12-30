@@ -99,7 +99,6 @@ public class PriceHistoryLoaderTest
         public Task<IList<string>> GetSymbolsAsync() => throw new NotSupportedException();
         public IList<string> GetSymbols() => throw new NotSupportedException();
         public Task<IOrderBook> GetOrderBookAsync(string symbol, int max) => throw new NotSupportedException();
-        public IPriceData GetCachedPrice(string symbol, int staleness) => throw new NotSupportedException();
         public Task<IPriceData> GetPriceAsync(string symbol, int staleness) => throw new NotSupportedException();
         public Task<IMarketStats> GetMarketStatsAsync(string symbol) => throw new NotSupportedException();
         public Task SaveCacheAsync(string path, GeneralProgressReportingDelegate p) => throw new NotSupportedException();

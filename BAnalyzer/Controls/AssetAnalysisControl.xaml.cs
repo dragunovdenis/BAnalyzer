@@ -166,7 +166,7 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     public AssetAnalysisControl()
     {
         _chartUpdater = new(RetrieveKLines, VisualizeSticks);
-        _totalsUpdater = new((x, _, _) => RetrieveTotals(x), VisualizeTotals);
+        _priceUpdater = new((x, _, _) => AssetPricing.RetrieveAsync(x.Symbols, x.Client), VisualizePrices);
         InitializeComponent();
     }
 
@@ -201,7 +201,8 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
         Assets = assets;
         Assets.CollectionChanged += Assets_CollectionChanged;
 
-        AssetManager.Activate();
+        UpdateTotals();
+
         AssetManager.PropertyChanged += AssetManager_PropertyChanged;
 
         Symbols = new ObservableCollection<string>(client.Symbols);
@@ -223,7 +224,7 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     private async void TimerTickEventHandler(object sender, EventArgs e)
     {
         await UpdateChartAsync(fundamentalUpdate: true);
-        await UpdatePrice();
+        await UpdatePricesAsync();
     }
 
     /// <summary>
@@ -254,7 +255,6 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
         }
 
         AssetManager.PropertyChanged -= AssetManager_PropertyChanged;
-        AssetManager.Deactivate();
 
         Chart.PropertyChanged -= ChartOnPropertyChanged;
 
@@ -268,7 +268,7 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     private async void AssetManager_PropertyChanged(object sender, PropertyChangedEventArgs e)
     {
         if (sender is AssetManagerControl && e.PropertyName == nameof(AssetManagerControl.Assets))
-            await UpdateChartAsync(fundamentalUpdate: false);
+            await OnAssetsChangedAsync();
     }
 
     /// <summary>
@@ -284,7 +284,16 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     /// Handles change of the collection of assets.
     /// </summary>
     private async void Assets_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e) =>
-        await UpdateChartAsync(fundamentalUpdate: false);
+        await OnAssetsChangedAsync();
+
+    /// <summary>
+    /// Updates what depends on the assets and their selection.
+    /// </summary>
+    private Task OnAssetsChangedAsync()
+    {
+        UpdateTotals();
+        return UpdateChartAsync(fundamentalUpdate: false);
+    }
 
     /// <summary>
     /// Visualizes the given sticks-and-price data. Must be called in UI thread.
@@ -292,9 +301,21 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     private void VisualizeSticks(ChartData chartData) => Chart.UpdatePlots(chartData.IsValid ? chartData : null);
 
     /// <summary>
-    /// Visualizes the given totals.
+    /// Visualizes the given prices in the table of assets and in the totals.
     /// </summary>
-    private void VisualizeTotals(Totals totals) => (Value, Profit) = totals;
+    private void VisualizePrices(IReadOnlyDictionary<string, double> prices)
+    {
+        if (!IsActivated)
+            return; // de-activated while the prices were being retrieved
+
+        AssetPricing.Apply(prices, Assets);
+        UpdateTotals();
+    }
+
+    /// <summary>
+    /// Updates the total value and the total profit.
+    /// </summary>
+    private void UpdateTotals() => (Value, Profit) = AssetPricing.GetTotals(Assets);
 
     /// <summary>
     /// Returns the given <param name="valueStick"/> with the values
@@ -392,49 +413,15 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     }
 
     /// <summary>
-    /// What the value and the profit are to be shown of.
+    /// Which prices are to be retrieved.
     /// </summary>
-    private sealed record AssetInput(IList<AssetRecord> Assets, IClientCached Client);
+    private sealed record PriceInput(IReadOnlyList<string> Symbols, IClientCached Client);
 
     /// <summary>
     /// What the chart is to show.
     /// </summary>
     private sealed record ChartInput(TimeFrame TimeFrame, IList<AssetRecord> Assets, IClientCached Client,
         bool ShowValue);
-
-    /// <summary>
-    /// The total value of all selected assets and the corresponding profit.
-    /// </summary>
-    private sealed record Totals(double Value, double Profit);
-
-    /// <summary>
-    /// Returns current total value of all selected assets and the corresponding profit.
-    /// </summary>
-    private static async Task<Totals> RetrieveTotals(AssetInput input)
-    {
-        if (input.Client == null)
-            return new Totals(double.NaN, double.NaN); // the exchange is not available
-
-        var assets = input.Assets.Select(x => x.Copy()).ToList();
-        var values = new double[assets.Count];
-        var profits = new double[assets.Count];
-
-        await Task.WhenAll(assets.Select(async (asset, assetId) =>
-        {
-            // The price is requested for every asset because the table of assets shows the cached prices.
-            var price = await input.Client.GetPriceAsync(asset.Symbol, 500);
-
-            if (!asset.Selected)
-                return Task.CompletedTask;
-
-            var priceExpanded = price?.Price ?? double.NaN;
-            values[assetId] = asset.Value(priceExpanded);
-            profits[assetId] = asset.Profit(priceExpanded);
-            return Task.CompletedTask;
-        }));
-
-        return new Totals(values.Sum(), profits.Sum());
-    }
 
     /// <summary>
     /// Retrieves the "k-line" data for the given time interval.
@@ -499,7 +486,7 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
     }
 
     private readonly LatestUpdater<ChartInput, ChartData> _chartUpdater;
-    private readonly LatestUpdater<AssetInput, Totals> _totalsUpdater;
+    private readonly LatestUpdater<PriceInput, IReadOnlyDictionary<string, double>> _priceUpdater;
 
     /// <summary>
     /// Method to update chart.
@@ -510,10 +497,11 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
             _client[Settings.ExchangeId], ShowValueChart), fundamentalUpdate);
 
     /// <summary>
-    /// Method to update price label.
+    /// Method to update the prices.
     /// </summary>
-    private Task UpdatePrice() => !IsActivated ? Task.CompletedTask :
-        _totalsUpdater.UpdateAsync(new AssetInput(Assets.ToArray(), _client[Settings.ExchangeId]));
+    private Task UpdatePricesAsync() => !IsActivated ? Task.CompletedTask :
+        _priceUpdater.UpdateAsync(new PriceInput(Assets.Select(x => x.Symbol).ToArray(),
+            _client[Settings.ExchangeId]));
 
     /// <summary>
     /// Disposes resources.

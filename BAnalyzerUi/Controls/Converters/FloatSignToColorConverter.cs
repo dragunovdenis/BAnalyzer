@@ -33,7 +33,8 @@ public class FloatSignToColorConverter : IValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         if (value is double floatValue)
-            return floatValue >= 0 ? new SolidColorBrush(Colors.Green) : new SolidColorBrush(Colors.Red);
+            return new SolidColorBrush(double.IsNaN(floatValue) ? Colors.Gray :
+                floatValue >= 0 ? Colors.Green : Colors.Red);
 
         throw new InvalidOperationException("Unexpected type of the input value");
     }

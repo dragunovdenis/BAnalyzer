@@ -15,7 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using System.Collections.ObjectModel;
@@ -23,7 +22,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Threading;
 
 namespace BAnalyzer.Controls;
 
@@ -72,26 +70,9 @@ public partial class AssetManagerControl
     }
 
     /// <summary>
-    /// Dependency property.
-    /// </summary>
-    public static readonly DependencyProperty ExchangeIdProperty =
-        InitProperty(nameof(ExchangeId), DataStructures.ExchangeId.Binance);
-
-    /// <summary>
-    /// Collection of th managed assets.
-    /// </summary>
-    public ExchangeId ExchangeId
-    {
-        get => (ExchangeId)GetValue(ExchangeIdProperty);
-        set => SetValue(ExchangeIdProperty, value);
-    }
-
-    /// <summary>
     /// Maximal number of decimal places of the amount and investment.
     /// </summary>
     private const int NumberDecimals = 8;
-
-    private DispatcherTimer _updateTimer;
 
     /// <summary>
     /// Constructor.
@@ -102,39 +83,6 @@ public partial class AssetManagerControl
 
         NumericTextBoxBehavior.Attach(AssetAmountBox, NumberDecimals);
         NumericTextBoxBehavior.Attach(AssetInvestmentBox, NumberDecimals);
-    }
-
-    /// <summary>
-    /// Activates the control.
-    /// </summary>
-    public void Activate()
-    {
-        _updateTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(1.0)
-        };
-        _updateTimer.Tick += (_, _) =>
-        {
-            if (Assets == null)
-                return;
-
-            foreach (var a in Assets)
-            {
-                var cachedPrice = BinanceClientController.Client[ExchangeId].
-                    GetCachedPrice(a.Symbol, 3000 /*ms*/);
-                a.Price = cachedPrice?.Price ?? double.NaN;
-            }
-        };
-        _updateTimer.Start();
-    }
-
-    /// <summary>
-    /// De-activates the control.
-    /// </summary>
-    public void Deactivate()
-    {
-        _updateTimer.Stop();
-        _updateTimer = null;
     }
 
     /// <summary>
@@ -189,15 +137,17 @@ public partial class AssetManagerControl
             return;
         }
 
+        var existingRecord = indexOfExistingRecord < 0 ? null : Assets[indexOfExistingRecord];
         var assetRecord = new AssetRecord()
         {
             Amount = amount,
             Investment = ToNumber(AssetInvestmentBox.Text),
             AssetId = AssetBox.Text,
-            Selected = indexOfExistingRecord < 0 || Assets[indexOfExistingRecord].Selected,
+            Selected = existingRecord?.Selected ?? true,
+            Price = existingRecord?.Price ?? double.NaN,
         };
 
-        if (indexOfExistingRecord < 0)
+        if (existingRecord == null)
             Assets.Add(assetRecord);
         else
             Assets[indexOfExistingRecord] = assetRecord;
@@ -222,6 +172,7 @@ public partial class AssetManagerControl
             {
                 AssetGrid.SelectedItem = null;
                 AssetAmountBox.Text = "0";
+                AssetInvestmentBox.Text = "0";
                 return;
             }
 

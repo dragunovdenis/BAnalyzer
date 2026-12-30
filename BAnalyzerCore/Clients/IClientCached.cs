@@ -54,12 +54,6 @@ public interface IClientCached : IDisposable
     Task<IOrderBook> GetOrderBookAsync(string symbol, int maxOrderItems = 50);
 
     /// <summary>
-    /// Returns cached spot-price object for the given <paramref name="symbol"/>
-    /// if it exists in the cache or null, otherwise.
-    /// </summary>
-    IPriceData GetCachedPrice(string symbol, int acceptableStalenessMs);
-
-    /// <summary>
     /// Returns current price for the given symbol. The price might be retrieved
     /// from cache if it is not alder than <paramref name="acceptableStalenessMs"/> milliseconds.
     /// </summary>
