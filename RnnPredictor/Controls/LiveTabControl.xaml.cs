@@ -44,6 +44,9 @@ public partial class LiveTabControl
     /// <summary>Number of candles in the visible time frame of the chart.</summary>
     private const int VisibleChartCandles = 100;
 
+    /// <summary>Time to wait before a journal that could not be accessed is tried again.</summary>
+    private static readonly TimeSpan JournalRetryDelay = TimeSpan.FromSeconds(2);
+
     private readonly DispatcherTimer _clock;
     private PredictorWorkspace _workspace;
     private ActiveModel _active;
@@ -83,10 +86,12 @@ public partial class LiveTabControl
     }
 
     /// <summary>
-    /// "True" if a live predictor exists or is still being released (it has to be shut down before exiting).
+    /// "True" if a live predictor exists, is still being released (it has to be shut down before exiting) or could not
+    /// be released without an error that the user has not seen yet.
     /// </summary>
-    public bool HasPredictor => _predictor != null || !_releases.IsCompleted;
+    public bool HasPredictor => _predictor != null || !_releases.IsCompletedSuccessfully;
 
+    /// <summary>Releases of the predictors detached since the last time the result was shown.</summary>
     private Task _releases = Task.CompletedTask;
 
     /// <summary>
@@ -126,7 +131,18 @@ public partial class LiveTabControl
     /// <summary>
     /// Stops the live loop and releases the predictor (waits for the running update to finish).
     /// </summary>
-    public Task ShutdownAsync() => ReleasePredictor();
+    public async Task ShutdownAsync()
+    {
+        try
+        {
+            await ReleasePredictor();
+        }
+        finally
+        {
+            // An error is shown by the caller, once.
+            _releases = Task.CompletedTask;
+        }
+    }
 
     #region Bindable state
 
@@ -265,12 +281,13 @@ public partial class LiveTabControl
         if (active?.Model == _active?.Model)
         {
             // The model has been saved or its file has been deleted.
-            var isReady = StatusText == ReadyText;
+            var readyText = ReadyText;
             _active = active;
             UpdateModelText();
 
-            if (isReady)
-                StatusText = ReadyText;
+            // A problem with the previous model may precede the text.
+            if (StatusText.EndsWith(readyText, StringComparison.Ordinal))
+                StatusText = StatusText[..^readyText.Length] + ReadyText;
 
             return;
         }
@@ -294,32 +311,49 @@ public partial class LiveTabControl
             StatusText = "Loading the journal…";
         }
 
+        var releaseProblem = "";
+
         try
         {
             await release;
         }
         catch (Exception exception)
         {
-            StatusText = $"Failed to stop the previous live predictor: {exception.Message}";
+            releaseProblem = $"Problem with the previous model: {exception.Message} ";
         }
 
-        if (version != _modelVersion || active == null)
+        // If another model has been chosen meanwhile, its handler shows the problem.
+        if (version != _modelVersion)
             return;
+
+        if (release == _releases)
+            _releases = Task.CompletedTask;
+
+        if (active == null)
+        {
+            StatusText = releaseProblem + StatusText;
+            return;
+        }
 
         var info = active.Model.Info;
         var path = PredictionJournal.GetFilePath(_workspace.JournalsFolder, info.Id);
 
-        try
+        while (_journal == null)
         {
-            _journal = PredictionJournal.Load(path, info.Id);
-            StatusText = ReadyText;
-        }
-        catch (InvalidDataException exception)
-        {
-            var backup = path + ".corrupted";
-            File.Move(path, backup, overwrite: true);
-            _journal = PredictionJournal.Load(path, info.Id);
-            StatusText = $"{exception.Message} It has been renamed to \"{Path.GetFileName(backup)}\"; a new journal is started.";
+            try
+            {
+                (_journal, var message) = PredictionJournal.LoadOrStartNew(path, info.Id);
+                StatusText = releaseProblem + (message ?? ReadyText);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Another program may hold the file. No new journal is started, it would replace this one.
+                StatusText = $"{releaseProblem}The journal can't be loaded, trying again: {exception.Message}";
+                await Task.Delay(JournalRetryDelay);
+
+                if (version != _modelVersion)
+                    return;
+            }
         }
 
         var now = DateTime.UtcNow;

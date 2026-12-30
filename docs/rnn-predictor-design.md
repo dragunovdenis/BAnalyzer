@@ -562,10 +562,12 @@ public sealed record LiveUpdate(LivePrediction Prediction, bool IsNew, IReadOnly
 * `ImpliedMove.FromBuckets(testBuckets, pUp)`: the most specific test confidence bucket that the prediction
   falls into with ≥ 30 test samples of the predicted side → mean and median move (§5.6.3).
 * `PredictionJournal`: per-model `RnnPredictorData\Journals\<modelId>.xml` (DataContract, atomic
-  write; a corrupted file is renamed to `*.corrupted` and a new journal is started), plus **running live
-  metrics** (`GetLiveReport()`: a `DirectionReport` of the resolved predictions) and a **drift flag**
-  (`IsDrifting`) when the CI of the live accuracy (≥ 30 non-tie predictions) lies entirely below the
-  test-set accuracy.
+  write; a corrupted file is renamed to `*.corrupted` and a new journal is started;
+  when loading, a file held by another program is left alone, and the Live tab tries again every
+  2 seconds; what could not be saved is tried again after 15 s in the live loop, at every update and on disposal,
+  see `HasUnsavedChanges`), plus **running live metrics** (`GetLiveReport()`: a `DirectionReport` of the
+  resolved predictions) and a **drift flag** (`IsDrifting`) when the CI of the live accuracy (≥ 30 non-tie
+  predictions) lies entirely below the test-set accuracy.
 * On exit the application stops the live loop and waits for the running update, because a top-up
   persists the cache.
 ---

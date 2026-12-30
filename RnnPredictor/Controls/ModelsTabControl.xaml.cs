@@ -18,6 +18,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using BAnalyzerCore.Prediction;
 using RnnPredictor.Controllers;
@@ -212,9 +213,13 @@ public partial class ModelsTabControl
     private async void Load_OnClick(object sender, RoutedEventArgs e) => await LoadSelectedAsync();
 
     /// <summary>
-    /// Double-click handler of the table.
+    /// Double-click handler of the table. A double-click beside the rows, e.g. on a header or a scroll bar, is ignored.
     /// </summary>
-    private async void Grid_OnMouseDoubleClick(object sender, MouseButtonEventArgs e) => await LoadSelectedAsync();
+    private async void Grid_OnMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement((DataGrid)sender, (DependencyObject)e.OriginalSource) is DataGridRow)
+            await LoadSelectedAsync();
+    }
 
     /// <summary>
     /// Delete button click handler.

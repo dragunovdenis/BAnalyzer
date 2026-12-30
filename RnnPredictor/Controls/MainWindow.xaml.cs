@@ -190,8 +190,8 @@ public partial class MainWindow : INotifyPropertyChanged
             }
             catch (Exception exception)
             {
-                MessageBox.Show(this, $"Failed to stop background work: {exception.Message}", "RnnPredictor",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, $"Problem while stopping the background work: {exception.Message}",
+                    "RnnPredictor", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {

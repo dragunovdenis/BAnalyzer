@@ -151,6 +151,8 @@ public sealed class PredictionJournal
     private readonly object _lock = new();
     private readonly List<LivePrediction> _pending;
     private readonly List<ResolvedPrediction> _resolved;
+    private int _version;
+    private int _savedVersion;
 
     /// <summary>Identifier of the model the journal belongs to.</summary>
     public Guid ModelId { get; }
@@ -198,22 +200,70 @@ public sealed class PredictionJournal
     }
 
     /// <summary>
+    /// Loads the journal from the given file or, if the file is damaged, renames it and starts a new journal. A file
+    /// that can't be accessed stays as it is and leads to an exception, because it may be all right.
+    /// </summary>
+    /// <returns>The journal and a message about the damaged file ("null" if there was none).</returns>
+    public static (PredictionJournal Journal, string Message) LoadOrStartNew(string filePath, Guid modelId)
+    {
+        try
+        {
+            return (Load(filePath, modelId), null);
+        }
+        catch (InvalidDataException e)
+        {
+            var backup = filePath + ".corrupted";
+
+            try
+            {
+                File.Move(filePath, backup, overwrite: true);
+            }
+            catch (Exception moveError) when (moveError is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException($"{e.Message} It can't be renamed: {moveError.Message}", moveError);
+            }
+
+            return (Load(filePath, modelId),
+                $"{e.Message} It has been renamed to \"{Path.GetFileName(backup)}\"; a new journal is started.");
+        }
+    }
+
+    /// <summary>
+    /// "True" if the journal has been changed since it was loaded or saved successfully.
+    /// </summary>
+    public bool HasUnsavedChanges
+    {
+        get
+        {
+            lock (_lock)
+                return _version != _savedVersion;
+        }
+    }
+
+    /// <summary>
     /// Atomically saves the journal.
     /// </summary>
     public void Save()
     {
         JournalData data;
+        int version;
 
         // The predictions are immutable, so copies of the lists are all that has to be taken under the lock.
         lock (_lock)
+        {
             data = new JournalData
             {
                 ModelId = ModelId,
                 Pending = [.. _pending],
                 Resolved = [.. _resolved],
             };
+            version = _version;
+        }
 
         DataContractSerializationUtils.SaveToFile(FilePath, data);
+
+        lock (_lock)
+            _savedVersion = version;
     }
 
     /// <summary>Predictions whose candles have not closed yet (chronologically).</summary>
@@ -262,6 +312,7 @@ public sealed class PredictionJournal
                 throw new InvalidOperationException($"The candle opening at {prediction.ForCandleOpenUtc:u} is already predicted");
 
             _pending.Add(prediction);
+            _version++;
         }
     }
 
@@ -286,6 +337,7 @@ public sealed class PredictionJournal
             };
 
             _resolved.Add(result);
+            _version++;
             return result;
         }
     }

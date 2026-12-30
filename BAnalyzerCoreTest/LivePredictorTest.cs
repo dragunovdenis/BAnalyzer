@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Threading.Channels;
 using System.Xml.Linq;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
@@ -31,6 +32,9 @@ public class LivePredictorTest
     {
         public bool Fail { get; set; }
 
+        /// <summary>Error thrown by every request ("null" if none).</summary>
+        public Exception Error { get; set; }
+
         /// <summary>Requests of older candles fail.</summary>
         public DateTime FailBefore { get; set; }
 
@@ -40,6 +44,9 @@ public class LivePredictorTest
         public Task<(IReadOnlyList<KLine> Candles, bool Success)> GetClosedCandlesAsync(DateTime from, DateTime now,
             CancellationToken cancellationToken)
         {
+            if (Error != null)
+                throw Error;
+
             exchange.Now = now;
             Requests.Add(from);
             IReadOnlyList<KLine> candles = exchange.Expected(from).Where(x => x.CloseTime < now).ToArray();
@@ -118,6 +125,164 @@ public class LivePredictorTest
         Assert.AreEqual(third.Prediction, reloaded.Pending[0]);
         Assert.HasCount(1, reloaded.Resolved);
         Assert.AreEqual(resolved, reloaded.Resolved[0]);
+    }
+
+    /// <summary>
+    /// Opens the given file like a program that only reads it: others can read it as well but not replace it.
+    /// </summary>
+    private static FileStream Hold(string path) => File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task JournalThatCouldNotBeSavedIsSavedByTheNextUpdate(bool isDataUpToDate)
+    {
+        // Arrange
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var start = Listing.AddHours(100).AddMinutes(30);
+        var time = new ManualTimeProvider(start);
+        var source = new FakeCandleSource(new FakeKLineExchange(Listing, start));
+        var journal = CreateJournal(model);
+        await using var predictor = new LivePredictor(model, source, journal, time);
+        await predictor.UpdateAsync(CancellationToken.None);
+
+        // Act: the predicted candle has closed while another program holds the journal.
+        time.UtcNow = Listing.AddHours(101).AddSeconds(5);
+        LiveUpdate held;
+
+        using (Hold(journal.FilePath))
+            held = await predictor.UpdateAsync(CancellationToken.None);
+
+        var unsaved = CreateJournal(model);
+        source.Fail = !isDataUpToDate;
+        var next = await predictor.UpdateAsync(CancellationToken.None);
+        var saved = CreateJournal(model);
+
+        // Assert
+        Assert.IsTrue(held.IsNew);
+        Assert.HasCount(1, held.Resolved);
+        Assert.Contains("can't be saved", held.Message);
+        Assert.IsEmpty(unsaved.Resolved);
+        Assert.IsFalse(next.IsNew);
+        Assert.AreEqual(isDataUpToDate, next.Message == null);
+        Assert.AreEqual(held.Prediction, saved.Pending.Single());
+        Assert.AreEqual(held.Resolved[0], saved.Resolved.Single());
+        Assert.IsFalse(journal.HasUnsavedChanges);
+    }
+
+    [TestMethod]
+    public async Task JournalThatCouldNotBeSavedIsSavedAlsoIfTheCandlesCanNotBeObtained()
+    {
+        // Arrange
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var path = SaveJournal(model.Info.Id);
+        var start = Listing.AddHours(100).AddMinutes(30);
+        var source = new FakeCandleSource(new FakeKLineExchange(Listing, start));
+        var time = new ManualTimeProvider(start);
+        await using var predictor = new LivePredictor(model, source, CreateJournal(model), time);
+        LiveUpdate held;
+
+        using (Hold(path))
+            held = await predictor.UpdateAsync(CancellationToken.None);
+
+        // Act
+        source.Error = new IOException("The cache is in use");
+        await Assert.ThrowsAsync<IOException>(() => predictor.UpdateAsync(CancellationToken.None));
+
+        // Assert
+        Assert.AreEqual(held.Prediction, CreateJournal(model).Pending.Single());
+    }
+
+    [TestMethod]
+    public void JournalChangedWhileItIsSavedIsStillUnsaved()
+    {
+        // Arrange
+        var modelId = Guid.NewGuid();
+        var path = SaveJournal(modelId);
+        var journal = PredictionJournal.Load(path, modelId);
+
+        for (var i = 1; i <= 200; i++)
+        {
+            // Act: the prediction is added before, during or after the saving.
+            var candle = Listing.AddHours(i);
+            var prediction = new LivePrediction { ModelId = modelId, ForCandleOpenUtc = candle, PUp = 0.6 };
+            Parallel.Invoke(journal.Save, () => journal.Add(prediction));
+
+            // Assert
+            if (!journal.HasUnsavedChanges)
+                Assert.HasCount(i + 1, PredictionJournal.Load(path, modelId).Pending);
+        }
+    }
+
+    [TestMethod]
+    public async Task JournalThatCouldNotBeSavedIsSavedOnDisposal()
+    {
+        // Arrange
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var path = SaveJournal(model.Info.Id);
+        var start = Listing.AddHours(100).AddMinutes(30);
+
+        LivePredictor Create() => new(model, new FakeCandleSource(new FakeKLineExchange(Listing, start)),
+            CreateJournal(model), new ManualTimeProvider(start));
+
+        var released = Create();
+        var stillHeld = Create();
+
+        // Act
+        IOException error;
+
+        using (Hold(path))
+        {
+            await released.UpdateAsync(CancellationToken.None);
+            await stillHeld.UpdateAsync(CancellationToken.None);
+            error = await Assert.ThrowsAsync<IOException>(() => stillHeld.DisposeAsync().AsTask());
+        }
+
+        await released.DisposeAsync();
+        await stillHeld.DisposeAsync();
+
+        // Assert
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => stillHeld.UpdateAsync(CancellationToken.None));
+        Assert.Contains(path, error.Message);
+        Assert.IsTrue(stillHeld.Journal.HasUnsavedChanges);
+        Assert.AreEqual(Listing.AddHours(100), CreateJournal(model).Pending.Single().ForCandleOpenUtc);
+    }
+
+    [TestMethod]
+    public async Task LiveLoopTriesToSaveTheJournalAgain()
+    {
+        // Arrange
+        var (model, _, _) = PredictorModelStoreTest.TrainModel();
+        using var owner = model;
+        var path = SaveJournal(model.Info.Id);
+        var start = Listing.AddHours(100).AddMinutes(30);
+        var time = new ManualTimeProvider(start);
+        var source = new FakeCandleSource(new FakeKLineExchange(Listing, start));
+        await using var predictor = new LivePredictor(model, source, CreateJournal(model), time);
+        var updates = Channel.CreateUnbounded<LiveUpdate>();
+        predictor.Updated += (_, update) => updates.Writer.TryWrite(update);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        // Act: the candle is still the same one when the loop tries again.
+        LiveUpdate held;
+
+        using (Hold(path))
+        {
+            predictor.Start(TimeSpan.FromMilliseconds(20));
+            held = await updates.Reader.ReadAsync(timeout.Token);
+        }
+
+        time.UtcNow = start + LivePredictor.RetryDelay;
+        var next = await updates.Reader.ReadAsync(timeout.Token);
+        await predictor.StopAsync();
+
+        // Assert
+        Assert.Contains("can't be saved", held.Message);
+        Assert.IsNull(next.Message);
+        Assert.AreEqual(held.Prediction, CreateJournal(model).Pending.Single());
     }
 
     [TestMethod]
@@ -321,6 +486,65 @@ public class LivePredictorTest
         Assert.IsNull(first.Prediction.CorrectedPUp);
         Assert.IsNull(first.Prediction.CorrectionSlope);
         Assert.IsNotNull(second.Prediction.CorrectedPUp, "The correction has to be tried again");
+    }
+
+    /// <summary>
+    /// Saves a journal with one prediction for the given model and returns the path to its file.
+    /// </summary>
+    private string SaveJournal(Guid modelId)
+    {
+        var path = PredictionJournal.GetFilePath(_folder, modelId);
+        var journal = PredictionJournal.Load(path, modelId);
+        journal.Add(new LivePrediction { ModelId = modelId, ForCandleOpenUtc = Listing, PUp = 0.6 });
+        journal.Save();
+        return path;
+    }
+
+    [TestMethod]
+    public void JournalHeldByAnotherProgramIsNeitherReplacedNorRenamed()
+    {
+        // Arrange
+        var modelId = Guid.NewGuid();
+        var path = SaveJournal(modelId);
+        var content = File.ReadAllText(path);
+
+        // Act: the file can't be read but could be renamed
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete))
+            Assert.Throws<IOException>(() => PredictionJournal.LoadOrStartNew(path, modelId));
+
+        // Assert
+        Assert.AreEqual(content, File.ReadAllText(path));
+        Assert.HasCount(1, Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*"));
+        var (journal, message) = PredictionJournal.LoadOrStartNew(path, modelId);
+        Assert.HasCount(1, journal.Pending);
+        Assert.IsNull(message);
+    }
+
+    [TestMethod]
+    public void DamagedJournalIsKeptUnderAnotherNameAndANewOneIsStarted()
+    {
+        // Arrange
+        var modelId = Guid.NewGuid();
+        var path = SaveJournal(modelId);
+        var damaged = File.ReadAllText(path)[..^20];
+        File.WriteAllText(path, damaged);
+
+        // Act: while another program reads the file, it can't be renamed
+        IOException error;
+
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            error = Assert.Throws<IOException>(() => PredictionJournal.LoadOrStartNew(path, modelId));
+
+        var contentAfterFailure = File.ReadAllText(path);
+        var (journal, message) = PredictionJournal.LoadOrStartNew(path, modelId);
+
+        // Assert
+        Assert.Contains($"\"{path}\" can't be read", error.Message);
+        Assert.AreEqual(damaged, contentAfterFailure);
+        Assert.IsEmpty(journal.Pending);
+        Assert.IsFalse(File.Exists(path));
+        Assert.AreEqual(damaged, File.ReadAllText(path + ".corrupted"));
+        Assert.Contains(Path.GetFileName(path) + ".corrupted", message);
     }
 
     [TestMethod]

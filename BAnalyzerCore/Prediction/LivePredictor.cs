@@ -155,6 +155,10 @@ public sealed class LivePredictor : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
+            // What an earlier update could not save must not wait for the candles: getting them can fail. If saving
+            // fails now, it is tried again below.
+            TrySaveJournal();
+
             var now = _time.GetUtcNow().UtcDateTime;
             var span = _model.Info.Granularity.Span;
             var from = now - span * _historyCandles;
@@ -177,7 +181,7 @@ public sealed class LivePredictor : IAsyncDisposable
                 // successful top-up; nothing is resolved or predicted from it.
                 _nextUpdateUtc = now + RetryDelay;
                 var failed = new LiveUpdate(Journal.Pending.LastOrDefault(), false, [], candles,
-                    "Failed to bring the data up to date; retrying shortly.", now);
+                    AddSavingError("Failed to bring the data up to date; retrying shortly.", TrySaveJournal()), now);
                 Updated?.Invoke(this, failed);
                 return failed;
             }
@@ -186,13 +190,17 @@ public sealed class LivePredictor : IAsyncDisposable
             var resolved = Resolve(candles, expirationTime, now);
             var (prediction, isNew, message) = Predict(candles, auxiliaryCandles, now);
 
-            if (isNew || resolved.Count > 0)
-                Journal.Save();
+            var savingError = TrySaveJournal();
 
+            var retryUtc = now + RetryDelay;
             _nextUpdateUtc = prediction != null && prediction.ForCandleOpenUtc + span > now
                 ? prediction.ForCandleOpenUtc + span + CloseDelay
-                : now + RetryDelay;
+                : retryUtc;
 
+            if (savingError != null)
+                _nextUpdateUtc = _nextUpdateUtc.Min(retryUtc);
+
+            message = AddSavingError(message, savingError);
             var update = new LiveUpdate(prediction, isNew, resolved, candles, message, now);
             Updated?.Invoke(this, update);
             return update;
@@ -201,6 +209,38 @@ public sealed class LivePredictor : IAsyncDisposable
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Saves the journal if it has unsaved changes, also those of an earlier update that could not be saved, e.g.
+    /// because another program held the file. Returns the error if this fails and "null" otherwise.
+    /// </summary>
+    private Exception TrySaveJournal()
+    {
+        try
+        {
+            if (Journal.HasUnsavedChanges)
+                Journal.Save();
+
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return e;
+        }
+    }
+
+    /// <summary>
+    /// Adds a warning to the given message (can be "null") if the journal could not be saved.
+    /// </summary>
+    private string AddSavingError(string message, Exception error)
+    {
+        if (error == null)
+            return message;
+
+        var warning = $"The journal \"{Journal.FilePath}\" can't be saved ({error.Message}); this is tried again at " +
+                      "the next update and before another model is loaded or the program is closed.";
+        return message == null ? warning : $"{message} {warning}";
     }
 
     /// <summary>
@@ -413,7 +453,10 @@ public sealed class LivePredictor : IAsyncDisposable
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Stops the live loop and releases the model. Predictions and scores that could not be saved so far are saved now;
+    /// throws <see cref="IOException"/> if this fails again.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -426,6 +469,11 @@ public sealed class LivePredictor : IAsyncDisposable
         {
             _disposed = true;
             _model.Dispose();
+
+            if (TrySaveJournal() is { } error)
+                throw new IOException($"The latest predictions or scores of the model of {_model.Info.Symbol} are " +
+                                      $"not saved, because the journal \"{Journal.FilePath}\" can't be written " +
+                                      $"({error.Message}).", error);
         }
         finally
         {
