@@ -194,7 +194,12 @@ public partial class TrainingTabControl
             return;
 
         var settings = _workspace.Settings;
-        settings.FeatureSet = value ? settings.FeatureSet | feature : settings.FeatureSet & ~feature;
+        var featureSet = value ? settings.FeatureSet | feature : settings.FeatureSet & ~feature;
+
+        if (settings.FeatureSet == featureSet)
+            return;
+
+        settings.FeatureSet = featureSet;
         OnPropertyChanged(feature == FeatureSet.Calendar ? nameof(UseCalendar) : nameof(UseTakerImbalance));
         _workspace.NotifyDatasetSettingsChanged();
     }
@@ -238,12 +243,16 @@ public partial class TrainingTabControl
         if (TryReadInputs(out var datasetOptions, out var trainingOptions, out var error))
         {
             var settings = _workspace.Settings;
+            settings.Training = trainingOptions;
+            // Most of the hyper-parameters do not affect the dataset, which takes a while to survey.
+            var isDatasetChanged = datasetOptions != _workspace.CreateDatasetOptions();
             settings.Depth = datasetOptions.Depth;
             settings.TieThreshold = datasetOptions.TieThreshold;
             settings.TrainFraction = datasetOptions.TrainFraction;
             settings.ValidationFraction = datasetOptions.ValidationFraction;
-            settings.Training = trainingOptions;
-            _workspace.NotifyDatasetSettingsChanged();
+
+            if (isDatasetChanged)
+                _workspace.NotifyDatasetSettingsChanged();
         }
 
         InputError = error;
@@ -442,7 +451,7 @@ public partial class TrainingTabControl
             _model = PredictorModel.Create(result, data, extractor, trainingOptions, target.ExchangeName,
                 target.Symbol, target.Granularity, DateTime.UtcNow, target.AuxiliarySymbol);
             _isModelSaved = false;
-            _workspace.ActiveModel = new ActiveModel(_model, result, data);
+            _workspace.ActiveModel = new ActiveModel(_model);
             ResultText = DescribeResult(target, result);
             StatusText = $"{target}: {ReportFormatter.StopReason(result.StopReason)} after {result.Epochs.Count} epochs " +
                          $"({ReportFormatter.Duration(result.Elapsed)}); the model is active. Save it to keep it.";

@@ -59,9 +59,7 @@ public sealed record PredictionTarget(ExchangeId Exchange, string Symbol, TimeGr
 /// The model the application currently works with (just trained or loaded from disk).
 /// </summary>
 /// <param name="Model">The model.</param>
-/// <param name="TrainingResult">Result of the training (only for a model trained in the current session).</param>
-/// <param name="Dataset">Dataset the model was trained on (only for a model trained in the current session).</param>
-public sealed record ActiveModel(PredictorModel Model, TrainingResult TrainingResult, PredictionDataset Dataset)
+public sealed record ActiveModel(PredictorModel Model)
 {
     /// <summary>
     /// Path to the file the model is saved to or "null" if the model is not saved.

@@ -76,7 +76,7 @@ public partial class LiveTabControl
             if (e.PropertyName == nameof(PredictorWorkspace.ActiveModel))
                 await OnActiveModelChangedAsync();
             else if (e.PropertyName == nameof(PredictorWorkspace.IsConnected))
-                OnPropertyChanged(nameof(CanPredict));
+                RefreshButtons();
         };
 
         ShowNoModel();
@@ -149,7 +149,7 @@ public partial class LiveTabControl
         private set
         {
             if (SetField(ref _isBusy, value))
-                OnPropertyChanged(nameof(CanPredict));
+                RefreshButtons();
         }
     }
 
@@ -161,6 +161,15 @@ public partial class LiveTabControl
 
     /// <summary>"True" if the live loop can be started or stopped.</summary>
     public bool CanToggleLive => IsLive || CanPredict;
+
+    /// <summary>
+    /// Refreshes the state of the buttons.
+    /// </summary>
+    private void RefreshButtons()
+    {
+        OnPropertyChanged(nameof(CanPredict));
+        OnPropertyChanged(nameof(CanToggleLive));
+    }
 
     /// <summary>Text of the live button.</summary>
     public string LiveButtonText => IsLive ? "Stop live" : "Start live";
@@ -237,24 +246,36 @@ public partial class LiveTabControl
         JournalRows = [];
         _candles = [];
         RefreshChart();
-        OnPropertyChanged(nameof(CanPredict));
-        OnPropertyChanged(nameof(CanToggleLive));
+        RefreshButtons();
     }
+
+    /// <summary>
+    /// What can be done with the active model.
+    /// </summary>
+    private string ReadyText => "Press \"Predict now\" or \"Start live\"." + (_active is { IsSaved: true } ? ""
+        : " The model is not saved: without its file, its journal can't be found again later.");
 
     /// <summary>
     /// Switches to the new active model: stops the live loop of the previous one and loads the journal of the new one.
     /// </summary>
     private async Task OnActiveModelChangedAsync()
     {
-        var version = ++_modelVersion;
         var active = _workspace.ActiveModel;
 
         if (active?.Model == _active?.Model)
         {
+            // The model has been saved or its file has been deleted.
+            var isReady = StatusText == ReadyText;
             _active = active;
             UpdateModelText();
+
+            if (isReady)
+                StatusText = ReadyText;
+
             return;
         }
+
+        var version = ++_modelVersion;
 
         // The new model takes over before waiting for the previous predictor to be released.
         var release = ReleasePredictor();
@@ -262,8 +283,7 @@ public partial class LiveTabControl
         _journal = null;
         _current = null;
         _candles = [];
-        OnPropertyChanged(nameof(CanPredict));
-        OnPropertyChanged(nameof(CanToggleLive));
+        RefreshButtons();
 
         if (active == null)
             ShowNoModel();
@@ -292,8 +312,7 @@ public partial class LiveTabControl
         try
         {
             _journal = PredictionJournal.Load(path, info.Id);
-            StatusText = active.IsSaved ? "Press \"Predict now\" or \"Start live\"."
-                : "Press \"Predict now\" or \"Start live\". The model is not saved: save it to find its journal again later.";
+            StatusText = ReadyText;
         }
         catch (InvalidDataException exception)
         {
@@ -328,8 +347,7 @@ public partial class LiveTabControl
             _candles = cached;
 
         RefreshJournal();
-        OnPropertyChanged(nameof(CanPredict));
-        OnPropertyChanged(nameof(CanToggleLive));
+        RefreshButtons();
     }
 
     private void UpdateModelText()

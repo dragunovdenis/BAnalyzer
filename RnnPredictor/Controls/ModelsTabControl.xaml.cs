@@ -192,7 +192,7 @@ public partial class ModelsTabControl
         try
         {
             var model = await Task.Run(() => PredictorModelStore.Load(entry.FilePath));
-            _workspace.ActiveModel = new ActiveModel(model, null, null) { FilePath = entry.FilePath };
+            _workspace.ActiveModel = new ActiveModel(model) { FilePath = entry.FilePath };
 
             if (PredictionTarget.FromModel(model.Info) is { } target)
                 await _workspace.SelectAsync(target);
