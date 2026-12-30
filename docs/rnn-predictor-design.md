@@ -661,6 +661,7 @@ is not available, the other one can be used, and **Retry** tries to reach the un
 * Cached range summary: begin, end, candle count, invalid (gap) candles, % usable windows and the
   actual split of the selected range (`DatasetBuilder.Survey`).
 * Candle chart (`ExchangeChartControl`) of the last 2 000 valid candles of the selected range.
+  The axes of the price and of the volume fit the visible candles, also while the chart is scrolled.
 
 ### 7.2 Training tab
 

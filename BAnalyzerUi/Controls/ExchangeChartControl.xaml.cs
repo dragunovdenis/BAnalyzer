@@ -43,6 +43,12 @@ public partial class ExchangeChartControl : ISynchronizableChart
         set => SetField(ref _showVolumePlot, value);
     }
 
+    /// <summary>
+    /// If "true" the axes of the price and of the volume cover the visible candle-sticks, and are adjusted when
+    /// the chart is scrolled. If "false" they cover all the candle-sticks of the chart, also the hidden ones.
+    /// </summary>
+    public bool FitToVisible { get; set; }
+
     private string _infoTipString;
 
     /// <summary>
@@ -453,11 +459,28 @@ public partial class ExchangeChartControl : ISynchronizableChart
 
         var localFrameEnd = double.IsPositiveInfinity(TimeFrameEndLocalTime) ? _chartData.MaxStickTime : TimeFrameEndLocalTime;
 
-        VolPlot.Plot.Axes.SetLimitsX(localFrameEnd - _chartData.TimeFrameDurationOad, localFrameEnd);
+        var localFrameBegin = localFrameEnd - _chartData.TimeFrameDurationOad;
+
+        if (FitToVisible)
+            FitValueAxes(localFrameBegin, localFrameEnd);
+
+        VolPlot.Plot.Axes.SetLimitsX(localFrameBegin, localFrameEnd);
         VolPlot.Refresh();
 
-        MainPlot.Plot.Axes.SetLimitsX(localFrameEnd - _chartData.TimeFrameDurationOad, localFrameEnd);
+        MainPlot.Plot.Axes.SetLimitsX(localFrameBegin, localFrameEnd);
         MainPlot.Refresh();
+    }
+
+    /// <summary>
+    /// Fits the axes of the price and of the volume to what is visible in the given time frame.
+    /// </summary>
+    private void FitValueAxes(double frameBegin, double frameEnd)
+    {
+        if (_chartData.FindPriceRange(frameBegin, frameEnd) is { } prices)
+            MainPlot.Plot.Axes.SetLimitsY(prices.Low, prices.High, MainPlot.Plot.Axes.Right);
+
+        if (ShowVolumePlot && _chartData.FindVolumeRange(frameBegin, frameEnd) is { } volumes)
+            VolPlot.Plot.Axes.SetLimitsY(volumes.Low, volumes.High, VolPlot.Plot.Axes.Right);
     }
 
     /// <summary>
@@ -544,8 +567,9 @@ public partial class ExchangeChartControl : ISynchronizableChart
             TimeFrameEndLocalTime = plot.Plot.Axes.GetLimits().Right;
         }
 
+        // The price is read anew, because scrolling can have changed the price axis.
         if (plot == MainPlot)
-            FocusPrice = dataPt.Y;
+            FocusPrice = plot.Plot.GetCoordinates(pixel, xAxis: chart.Axes.XAxis, yAxis: chart.Axes.YAxis).Y;
 
         InFocusTime = dataPt.X;
 

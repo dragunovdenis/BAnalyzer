@@ -33,6 +33,7 @@
     <Compile Include="..\BAnalyzerUi\Utils\ObservableObject.cs" Link="BAnalyzerUi\ObservableObject.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\TimeFrameLimits.cs" Link="BAnalyzerUi\TimeFrameLimits.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\UnexpectedErrorReporter.cs" Link="BAnalyzerUi\UnexpectedErrorReporter.cs" />
+    <Compile Include="..\BAnalyzerUi\Utils\VisibleRange.cs" Link="BAnalyzerUi\VisibleRange.cs" />
   </ItemGroup>
 
   <ItemGroup>

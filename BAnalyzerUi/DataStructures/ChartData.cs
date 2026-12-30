@@ -134,6 +134,34 @@ public class ChartData
     public static ChartData CreateInvalid => new([], [], [], 0);
 
     /// <summary>
+    /// Part of its time span a candle-stick covers on a chart; bars of the volume are as wide or, if there are
+    /// gaps between the candle-sticks, wider.
+    /// </summary>
+    private const double DrawnWidth = 0.8;
+
+    /// <summary>
+    /// Returns the range of the prices visible in the given time frame including some free space,
+    /// or "null" if there are none. Candle-sticks missing on the exchange, whose prices are zero, are left out.
+    /// </summary>
+    public (double Low, double High)? FindPriceRange(double frameBegin, double frameEnd) =>
+        FindRange(frameBegin, frameEnd,
+            i => Sticks[i].Low > 0 ? (Sticks[i].Low, Sticks[i].High) : (double.NaN, double.NaN));
+
+    /// <summary>
+    /// Returns the range from zero to the highest trade volume visible in the given time frame including
+    /// some free space, or "null" if there is no volume.
+    /// </summary>
+    public (double Low, double High)? FindVolumeRange(double frameBegin, double frameEnd) =>
+        TradeVolumeData == null ? null : FindRange(frameBegin, frameEnd, i => (0, TradeVolumeData[i]));
+
+    /// <summary>
+    /// Returns the range of the given values of the candle-sticks visible in the given time frame.
+    /// </summary>
+    private (double Low, double High)? FindRange(double frameBegin, double frameEnd,
+        Func<int, (double Low, double High)> getValues) => !IsValid ? null :
+        VisibleRange.Find(_times, 0.5 * DrawnWidth * Sticks[0].TimeSpan.TotalDays, frameBegin, frameEnd, getValues);
+
+    /// <summary>
     /// Returns index of a stick that corresponds to the given time-point
     /// in OLE Automation date equivalent format or "-1" if the given time
     /// point falls outside the time-frame of the chart.
