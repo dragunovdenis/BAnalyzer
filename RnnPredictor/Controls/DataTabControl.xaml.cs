@@ -22,7 +22,6 @@ using BAnalyzer.DataStructures;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 using RnnPredictor.Controllers;
-using RnnPredictor.Utils;
 
 namespace RnnPredictor.Controls;
 
@@ -368,7 +367,7 @@ public partial class DataTabControl
     {
         HasChartData = candles is { Length: > 0 };
         Chart.UpdatePlots(HasChartData ?
-            new ChartData(candles, [], [], 0, granularity.Span.TotalDays * VisibleChartCandles) { EndsWithNewest = true } : null);
+            new ChartData(candles, [], [], granularity.Span.TotalDays * VisibleChartCandles) { EndsWithNewest = true } : null);
     }
 
     private string _summaryText;

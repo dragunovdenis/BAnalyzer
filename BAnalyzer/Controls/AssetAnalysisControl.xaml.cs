@@ -481,8 +481,7 @@ public partial class AssetAnalysisControl : IDisposable, ISynchronizableExchange
 
         valueSticks = valueSticks.Reverse().ToArray();
 
-        return new ChartData(valueSticks, null, [], [],
-            0, timeFrame.Duration.TotalDays);
+        return new ChartData(valueSticks, null, [], [], timeFrame.Duration.TotalDays);
     }
 
     private readonly LatestUpdater<ChartInput, ChartData> _chartUpdater;

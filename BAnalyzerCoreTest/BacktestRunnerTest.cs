@@ -17,7 +17,6 @@
 
 using BAnalyzerCore.Backtest;
 using BAnalyzerCore.Bots;
-using BAnalyzerCore.Cache;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 using FluentAssertions;

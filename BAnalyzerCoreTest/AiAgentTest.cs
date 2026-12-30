@@ -73,9 +73,6 @@ public class AiAgentTest
         public Task<ModelCaps?> GetModelCapsAsync(string model, CancellationToken ct) =>
             Task.FromResult(Caps.GetValueOrDefault(model));
 
-        public async Task<bool> SupportsToolsAsync(string model, CancellationToken ct) =>
-            (await GetModelCapsAsync(model, ct).ConfigureAwait(false))?.Tools ?? false;
-
         /// <summary>
         /// The options the client was called with, in order.
         /// </summary>

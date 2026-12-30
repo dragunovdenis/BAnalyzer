@@ -30,14 +30,12 @@ public class ChartData
     /// Constructor.
     /// </summary>
     public ChartData(OHLC[] sticks, IList<double> tradeVolumeData,
-        IList<int> priceIndicatorPoints, IList<int> volumeIndicatorPoints, int indicatorWindowSize,
-        double timeFrameDurationOad)
+        IList<int> priceIndicatorPoints, IList<int> volumeIndicatorPoints, double timeFrameDurationOad)
     {
         Sticks = sticks;
         TradeVolumeData = tradeVolumeData;
         PriceIndicatorPoints = priceIndicatorPoints;
         VolumeIndicatorPoints = volumeIndicatorPoints;
-        IndicatorWindowSize = indicatorWindowSize;
         _times = sticks.Select(x => x.DateTime.ToOADate()).ToArray();
         TimeFrameDurationOad = timeFrameDurationOad;
 
@@ -56,9 +54,9 @@ public class ChartData
     /// Constructor.
     /// </summary>
     public ChartData(IList<KLine> candleStickData,
-        IList<int> priceIndicatorPoints, IList<int> volumeIndicatorPoints, int indicatorWindowSize, double timeFrameDurationOad) :
+        IList<int> priceIndicatorPoints, IList<int> volumeIndicatorPoints, double timeFrameDurationOad) :
         this(candleStickData.ToScottPlotCandleSticks(), ToTradeVolumes(candleStickData),
-            priceIndicatorPoints, volumeIndicatorPoints, indicatorWindowSize, timeFrameDurationOad)
+            priceIndicatorPoints, volumeIndicatorPoints, timeFrameDurationOad)
     {}
 
     /// <summary>
@@ -121,11 +119,6 @@ public class ChartData
     public IList<int> VolumeIndicatorPoints { get; }
 
     /// <summary>
-    /// Window size used to calculate indicator points
-    /// </summary>
-    public int IndicatorWindowSize { get; }
-
-    /// <summary>
     /// Duration of the displayed time frame in OLE automation Date format.
     /// </summary>
     public double TimeFrameDurationOad { get; }
@@ -138,18 +131,7 @@ public class ChartData
     /// <summary>
     /// Returns an "invalid" instance.
     /// </summary>
-    public static ChartData CreateInvalid => new([], [], [], 0, 0);
-
-    /// <summary>
-    /// Returns "true" if the last candle-stick in the corresponding collection is green.
-    /// </summary>
-    public bool IsPriceUp()
-    {
-        if (Sticks == null || Sticks.Length == 0)
-            throw new InvalidOperationException("Invalid collection of candle-sticks.");
-
-        return Sticks.Last().IsGreen();
-    }
+    public static ChartData CreateInvalid => new([], [], [], 0);
 
     /// <summary>
     /// Returns index of a stick that corresponds to the given time-point

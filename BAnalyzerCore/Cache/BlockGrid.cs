@@ -468,23 +468,6 @@ public class BlockGrid : IBlockGridReadOnly
     }
 
     /// <summary>
-    /// Thread-safe version of <see cref="Refine"/> method.
-    /// </summary>
-    public void RefineThreadSafe(int targetKlineCountInBlock)
-    {
-        _lock.EnterWriteLock();
-
-        try
-        {
-            Refine(targetKlineCountInBlock);
-        }
-        finally
-        {
-            _lock.ExitWriteLock();
-        }
-    }
-
-    /// <summary>
     /// Ensures that the size of blocks in the grid does
     /// not exceed 2*<param name="targetKlineCountInBlock"/>.
     /// </summary>

@@ -81,11 +81,6 @@ public interface IKLineBlockReadOnly
     bool Contains(IKLineBlockReadOnly block);
 
     /// <summary>
-    /// Returns "true" if the current block coincide with the given one.
-    /// </summary>
-    bool Coincide(IKLineBlockReadOnly block);
-
-    /// <summary>
     /// Returns "true" if the granularities of the given
     /// <param name="block"/> and the current block are the same.
     /// </summary>
@@ -184,9 +179,6 @@ public class KLineBlock : IKLineBlockReadOnly
 
     /// <inheritdoc/>
     public bool Contains(IKLineBlockReadOnly block) => Begin <= block.Begin && End >= block.End;
-
-    /// <inheritdoc/>
-    public bool Coincide(IKLineBlockReadOnly block) => Contains(block) && block.Contains(this);
 
     /// <inheritdoc/>
     public bool SameGranularity(IKLineBlockReadOnly block) => Granularity.Equals(block.Granularity);
@@ -289,99 +281,6 @@ public class KLineBlock : IKLineBlockReadOnly
 
     /// <inheritdoc/>
     public int FindItem(KLine item) => _data.BinarySearch(item, new OpenTimeComparer());
-
-    /// <summary>
-    /// Subtracts the given <param name="blockToSubtract"/> from the current block.
-    /// The two blocks are supposed to have the same "granularity", otherwise
-    /// an exception will be thrown.
-    /// Returns pointer to the resulting block.
-    /// Raises an exception if subtraction would result in a non-continuous
-    /// block (which is not basically a block). The latter, obviously, can happen
-    /// if and only if the given <param name="blockToSubtract"/> is contained inside the current
-    /// one (and they do not share any of the boundaries).
-    /// </summary>
-    public KLineBlock Subtract(IKLineBlockReadOnly blockToSubtract)
-    {
-        if (!SameGranularity(blockToSubtract))
-            throw new ArgumentException("The operation is supported only for blocks with the same granularity");
-
-        if (blockToSubtract.Begin > Begin && blockToSubtract.End < End && !blockToSubtract.IsEmpty())
-            throw new InvalidOperationException("Subtraction would result in a discontinuous block");
-
-        if (blockToSubtract.End <= Begin || blockToSubtract.Begin >= End)
-            return this; // Nothing to subtract.
-
-        if (blockToSubtract.Begin <= Begin && blockToSubtract.End >= End)
-        {
-            _data.Clear();
-        } else if (blockToSubtract.Begin > Begin)
-        {
-            var startId = FindItem(blockToSubtract.Data.First());
-            if (startId < 0) throw new InvalidOperationException("Unexpected scenario");
-
-            _data.RemoveRange(startId, _data.Count - startId);
-        } else if (blockToSubtract.End < End)
-        {
-            var endId = FindItem(blockToSubtract.Data.Last());
-            if (endId < 0) throw new InvalidOperationException("Unexpected scenario");
-
-            _data.RemoveRange(0, endId + 1);
-        } else throw new InvalidOperationException("Unexpected scenario");
-
-        return this;
-    }
-
-    /// <summary>
-    /// Inserts the data from the given <param name="blockToInsert"/>
-    /// into the current block.
-    /// IMPORTANT: <param name="blockToInsert"/> must be contained
-    /// by the current block (chronologically).
-    /// </summary>
-    private void Insert(IKLineBlockReadOnly blockToInsert)
-    {
-        if (blockToInsert.IsEmpty())
-            return;
-
-        var insertStartId = FindItem(blockToInsert.Data[0]);
-
-        for (var itemId = 0; itemId < blockToInsert.Data.Count; itemId++)
-            _data[insertStartId + itemId] = blockToInsert.Data[itemId];
-    }
-
-    /// <summary>
-    /// Merges given <param name="blockToMerge"/> to the current one.
-    /// For the operation to succeed the two blocks should be either
-    /// intersecting each other of adjacent to each other;
-    /// IMPORTANT: the data from <param name="blockToMerge"/> which
-    /// is duplicated (chronologically) in the current block will be
-    /// overwritten with the corresponding data from <param name="blockToMerge"/>.
-    /// I.e., "k-lines" from <param name="blockToMerge"/> will substitute
-    /// the corresponding "k-lines" from the current block.
-    /// Returns pointer to the merged instance.
-    /// </summary>
-    public KLineBlock MergeOverwrite(IKLineBlockReadOnly blockToMerge)
-    {
-        if (!SameGranularity(blockToMerge))
-            throw new ArgumentException("The operation is supported only for blocks with the same granularity");
-
-        if (Contains(blockToMerge))
-        {
-            Insert(blockToMerge);
-            return this;
-        }
-
-        Subtract(blockToMerge);
-
-        if (IsEmpty() || IsAdjacentAndPrecedingTo(blockToMerge))
-        {
-            _data.AddRange(blockToMerge.Data);
-        } else if (IsAdjacentAndFollowingTo(blockToMerge))
-        {
-            _data.InsertRange(0, blockToMerge.Data);
-        } else throw new InvalidOperationException("Unexpected scenario");
-
-        return this;
-    }
 
     /// <summary>
     /// Merges given <param name="blockToMerge"/> to the current one.

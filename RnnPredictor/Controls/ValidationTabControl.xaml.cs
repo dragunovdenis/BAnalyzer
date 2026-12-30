@@ -404,7 +404,7 @@ public partial class ValidationTabControl
         ChartCaption = $"Last {test.Count - first:N0} test predictions: ▲ up / ▼ down; blue = correct, orange = wrong, " +
                        "gray = flat candle. Hover a candle for details; drag to scroll.";
         Chart.SetAnnotations(annotations);
-        Chart.UpdatePlots(shown.Length > 0 ? new ChartData(shown, [], [], 0, info.Granularity.Span.TotalDays * VisibleChartCandles)
+        Chart.UpdatePlots(shown.Length > 0 ? new ChartData(shown, [], [], info.Granularity.Span.TotalDays * VisibleChartCandles)
             { EndsWithNewest = true } : null);
     }
 

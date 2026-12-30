@@ -91,16 +91,6 @@ internal static class DateTimeUtils
     public static DateTime Min(this DateTime t0, DateTime t1) => new(Math.Min(t0.Ticks, t1.Ticks));
 
     /// <summary>
-    /// Returns maximum of the given two time spans.
-    /// </summary>
-    public static TimeSpan Max(this TimeSpan s0, TimeSpan s1) => new(Math.Max(s0.Ticks, s1.Ticks));
-
-    /// <summary>
-    /// Returns minimum of the given two time spans.
-    /// </summary>
-    public static TimeSpan Min(this TimeSpan s0, TimeSpan s1) => new(Math.Min(s0.Ticks, s1.Ticks));
-
-    /// <summary>
     /// Trims the given time by decreasing the number of ticks in the given <param name="t"/>
     /// to the closest number that is divisible by <param name="ticks"/>.
     /// </summary>

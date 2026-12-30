@@ -257,11 +257,6 @@ public interface IOllamaClient : IDisposable
     Task<ModelCaps?> GetModelCapsAsync(string model, CancellationToken ct);
 
     /// <summary>
-    /// Returns "true" if the model with the given name declares the "tools" capability.
-    /// </summary>
-    Task<bool> SupportsToolsAsync(string model, CancellationToken ct);
-
-    /// <summary>
     /// Sends the given <paramref name="history"/> to the model with the given
     /// <paramref name="model"/> name and returns the answer in portions, as it
     /// is being generated.
@@ -271,7 +266,7 @@ public interface IOllamaClient : IDisposable
     /// <param name="tools">
     /// Tools the model is allowed to call, or "null" if it must answer on its
     /// own. Must be left "null" for the models that do not declare the
-    /// corresponding capability (see <see cref="SupportsToolsAsync"/>).
+    /// corresponding capability (see <see cref="ModelCaps.Tools"/>).
     /// </param>
     /// <param name="options">Optional settings of the request (can be "null").</param>
     /// <param name="ct">Cancellation token.</param>

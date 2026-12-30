@@ -156,11 +156,6 @@ public sealed class PredictionDataset
     public int Depth { get; }
 
     /// <summary>
-    /// Number of candles in the source series.
-    /// </summary>
-    public int CandleCount => OpenTimes.Length;
-
-    /// <summary>
     /// Size of a single sample input.
     /// </summary>
     public int InputSize => Depth * FeatureCount;

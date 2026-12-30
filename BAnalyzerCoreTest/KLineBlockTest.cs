@@ -30,7 +30,6 @@ public class KLineBlockTest
     /// </summary>
     public enum MergeDataType : int
     {
-        DistinctBlocks = 0,
         AdjacentBlocks = 1,
         IntersectingBlocks = 2,
         ContainingBlocks = 3,
@@ -46,7 +45,6 @@ public class KLineBlockTest
     {
         switch (dataType)
         {
-            case MergeDataType.DistinctBlocks : return CreateDistinctBlocks();
             case MergeDataType.AdjacentBlocks : return CreateAdjacentBlocks();
             case MergeDataType.IntersectingBlocks : return CreateIntersectingBlocks();
             case MergeDataType.ContainingBlocks : return CreateContainingBlocks();
@@ -292,63 +290,6 @@ public class KLineBlockTest
     /// <summary>
     /// Runs general merging tests for the given pair of non-distinct sets.
     /// </summary>
-    private static void RunMergeOverwriteTest(KLineBlock block0, KLineBlock block1)
-    {
-        // Act
-        var mergedBlock = block0.Copy().MergeOverwrite(block1);
-
-        // Assert
-        mergedBlock.IsValid().Should().BeTrue("because the merged block should be valid");
-
-        mergedBlock.Contains(block0).Should()
-            .BeTrue("because the result of merging operation is supposed to contain each of the operands");
-
-        mergedBlock.Contains(block1).Should()
-            .BeTrue("because the result of merging operation is supposed to contain each of the operands");
-
-        // Check that all the items from "block1" (i.e., the one which was merged)
-        // are present in the merging result. This is the contract obligation
-        // of the merging procedure.
-        var block1StartId = mergedBlock.FindBeginKLineId(block1.Begin);
-        for (var itemId = 0; itemId < block1.Data.Count; itemId++)
-            mergedBlock.Data[itemId + block1StartId].Equals(block1.Data[itemId]).Should()
-                .BeTrue("because this is the requirement of the merge contract");
-    }
-
-    [DataRow(MergeDataType.AdjacentBlocks)]
-    [DataRow(MergeDataType.CoincidingBlocks)]
-    [DataRow(MergeDataType.IntersectingBlocks)]
-    [DataRow(MergeDataType.ContainingBlocks)]
-    [DataRow(MergeDataType.EmptyAndNonEmptyBlocks)]
-    [DataRow(MergeDataType.TwoEmptyBlocks)]
-    [TestMethod]
-    public void MergeOverwriteTest(MergeDataType dataType)
-    {
-        // Arrange
-        var (block0, block1) = CreateData(dataType);
-
-        // Act
-        RunMergeOverwriteTest(block0, block1);
-        RunMergeOverwriteTest(block1, block0);
-    }
-
-    [TestMethod]
-    public void MergeOverwriteOfDistinctBlocksTest()
-    {
-        // Arrange
-        var (block0, block1) = CreateDistinctBlocks();
-
-        // Act/assert
-        block0.Invoking(x => x.MergeOverwrite(block1)).Should().
-            ThrowExactly<InvalidOperationException>("because distinct blocks can't be merged");
-
-        block1.Invoking(x => x.MergeOverwrite(block0)).Should().
-            ThrowExactly<InvalidOperationException>("because distinct blocks can't be merged");
-    }
-
-    /// <summary>
-    /// Runs general merging tests for the given pair of non-distinct sets.
-    /// </summary>
     private static void RunMergePreserveTest(KLineBlock block0, KLineBlock block1)
     {
         // Act
@@ -401,115 +342,6 @@ public class KLineBlockTest
 
         block1.Invoking(x => x.MergePreserve(block0)).Should().
             ThrowExactly<InvalidOperationException>("because distinct blocks can't be merged");
-    }
-
-    [TestMethod]
-    public void SubtractionOfCoincidingBlocks()
-    {
-        // Arrange
-        var (block0, block1) = CreateCoincidingBlocks();
-
-        // Act 
-        var block0WithoutBlock1 = block0.Copy().Subtract(block1);
-        var block1WithoutBlock0 = block1.Copy().Subtract(block0);
-
-        // Assert
-        block0WithoutBlock1.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block1WithoutBlock0.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block0WithoutBlock1.IsEmpty().Should().BeTrue("because the two blocks coincide");
-        block1WithoutBlock0.IsEmpty().Should().BeTrue("because the two blocks coincide");
-    }
-
-    [TestMethod]
-    public void SubtractionOfContainingBlocks()
-    {
-        // Arrange
-        var (block0, block1) = CreateContainingBlocks();
-
-        // Act 
-        block0.Copy().Invoking(x =>x.Subtract(block1)).
-            Should().ThrowExactly<InvalidOperationException>("because such a subtraction would result in a discontinuous block");
-
-        var block1WithoutBlock0 = block1.Copy().Subtract(block0);
-
-        // Assert
-        block1WithoutBlock0.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block1WithoutBlock0.IsEmpty().Should().BeTrue("because the first block contains the second one");
-    }
-
-    [TestMethod]
-    public void SubtractionOfIntersectingBlocks()
-    {
-        // Arrange
-        var (block0, block1) = CreateIntersectingBlocks();
-
-        // Act 
-        var block0WithoutBlock1 = block0.Copy().Subtract(block1);
-        var block1WithoutBlock0 = block1.Copy().Subtract(block0);
-
-        // Assert
-        block0WithoutBlock1.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block1WithoutBlock0.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block0WithoutBlock1.IsAdjacentAndPrecedingTo(block1).Should()
-            .BeTrue("because the two blocks are non-distinct and ordered chronologically");
-
-        block0WithoutBlock1.Begin.Should().Be(block0.Begin,
-            "because the leftmost part of block \"0\" is not intersected by block \"1\" (by design)");
-
-        block1WithoutBlock0.IsAdjacentAndFollowingTo(block0).Should()
-            .BeTrue("because the two blocks are non-distinct and ordered chronologically");
-
-        block1WithoutBlock0.End.Should().Be(block1.End,
-            "because the rightmost part of block \"1\" is not intersected by block \"0\"");
-    }
-
-    /// <summary>
-    /// Runs trivial subtraction (no subtraction) tests of the given pair of
-    /// non-intersecting
-    /// </summary>
-    private static void RunTrivialSubtractionTest(KLineBlock block0, KLineBlock block1)
-    {
-        // Act 
-        var block0WithoutBlock1 = block0.Copy().Subtract(block1);
-        var block1WithoutBlock0 = block1.Copy().Subtract(block0);
-
-        // Assert
-        block0WithoutBlock1.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block1WithoutBlock0.IsValid().Should().
-            BeTrue("because result of subtraction should be a valid block");
-
-        block0WithoutBlock1.Coincide(block0).Should()
-            .BeTrue("because the two blocks do not intersect");
-
-        block1WithoutBlock0.Coincide(block1).Should()
-            .BeTrue("because the two blocks do not intersect");
-    }
-
-    [DataRow(MergeDataType.AdjacentBlocks)]
-    [DataRow(MergeDataType.DistinctBlocks)]
-    [DataRow(MergeDataType.EmptyAndNonEmptyBlocks)]
-    [DataRow(MergeDataType.TwoEmptyBlocks)]
-    [TestMethod]
-    public void BlockSubtractionTest(MergeDataType dataType)
-    {
-        // Arrange
-        var (block0, block1) = CreateData(dataType);
-
-        // Act/assert
-        RunTrivialSubtractionTest(block0, block1);
-        RunTrivialSubtractionTest(block1, block0);
     }
 
     [TestMethod]

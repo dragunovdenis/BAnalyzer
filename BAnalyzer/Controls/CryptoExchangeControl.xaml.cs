@@ -113,7 +113,7 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     /// <summary>
     /// Returns price and volume indicators calculated according to the current settings.
     /// </summary>
-    private static async Task<(IList<int> PriceIndicators, IList<int> VolumeIndicators, int WindowSize)>
+    private static async Task<(IList<int> PriceIndicators, IList<int> VolumeIndicators)>
         CalculateIndicatorPoints(IList<KLine> sticks, IList<double> tradeVolumeData, AnalysisSettings settings)
     {
         var analysisIndicator = settings.AnalysisIndicator;
@@ -132,7 +132,7 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
         var volumeData = tradeVolumeData.Select(x => new TimeSeriesAnalyzer.Input { InData = (float)x }).ToArray();
         var volumeIndicators = await CalculateIndicators(analysisIndicator, volumeData, analysisWindowSize);
 
-        return (priceIndicators, volumeIndicators, analysisWindowSize);
+        return (priceIndicators, volumeIndicators);
     }
 
     /// <summary>
@@ -168,11 +168,11 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
         if (sticks.IsNullOrEmpty())
             return ChartData.CreateInvalid;
 
-        var (priceIndicators, volumeIndicators, windowSize) =
+        var (priceIndicators, volumeIndicators) =
             await CalculateIndicatorPoints(sticks, ChartData.ToTradeVolumes(sticks), input.Analysis);
 
         return new ChartData(sticks, priceIndicators,
-            volumeIndicators, windowSize, timeFrame.Duration.TotalDays);
+            volumeIndicators, timeFrame.Duration.TotalDays);
     }
 
     /// <summary>

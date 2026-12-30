@@ -74,9 +74,6 @@ public class ChatTurnRunnerTest
         public Task<ModelCaps?> GetModelCapsAsync(string model, CancellationToken ct) => 
             throw new NotSupportedException();
 
-        public Task<bool> SupportsToolsAsync(string model, CancellationToken ct) =>
-            throw new NotSupportedException();
-
         /// <summary>
         /// What the client reports as the models the service has loaded.
         /// </summary>

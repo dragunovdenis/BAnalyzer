@@ -37,12 +37,6 @@ internal static class HexCharUtils
         array == null ? string.Empty : ToHexString(ByteConversionUtils.ToByteArray(array));
 
     /// <summary>
-    /// Converts given struct into a HEX-char string.
-    /// </summary>
-    public static string ToHexString<T>(this T value)
-        where T : struct => ToHexString([value]);
-
-    /// <summary>
     /// Converts the given HEX-char string into an array of bytes.
     /// </summary>
     public static byte[] HexStringToByteArray(this string hexString) => Convert.FromHexString(hexString);

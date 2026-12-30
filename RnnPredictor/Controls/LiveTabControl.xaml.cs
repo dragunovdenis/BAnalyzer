@@ -649,7 +649,7 @@ public partial class LiveTabControl
         }
 
         Chart.SetAnnotations(annotations);
-        Chart.UpdatePlots(new ChartData(candles, [], [], 0, span.TotalDays * VisibleChartCandles) { EndsWithNewest = true });
+        Chart.UpdatePlots(new ChartData(candles, [], [], span.TotalDays * VisibleChartCandles) { EndsWithNewest = true });
     }
 
     #endregion

@@ -19,7 +19,6 @@ using System.Diagnostics;
 using System.Globalization;
 using BAnalyzerCore;
 using BAnalyzerCore.Clients;
-using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 using BAnalyzerCore.Prediction.Search;
 

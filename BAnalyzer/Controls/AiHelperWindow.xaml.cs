@@ -190,14 +190,8 @@ public class ChatMessageVm : ObservableObject
 
             _content = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(HasContent));
         }
     }
-
-    /// <summary>
-    /// Indicates that there is an answer to display.
-    /// </summary>
-    public bool HasContent => !string.IsNullOrEmpty(Content);
 
     /// <summary>
     /// Indicates that the answer is displayed as a formatted "markdown"

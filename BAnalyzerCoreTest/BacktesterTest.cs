@@ -16,7 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzerCore.Backtest;
-using BAnalyzerCore.Bots;
 using BAnalyzerCore.DataStructures;
 using FluentAssertions;
 

@@ -50,28 +50,6 @@ public partial class OrderSheetControl
         set => SetField(ref _priceColor, value);
     }
 
-    private Brush _backgroundColor = Brushes.White;
-
-    /// <summary>
-    /// Color of the background.
-    /// </summary>
-    public Brush BackgroundColor
-    {
-        get => _backgroundColor;
-        set => SetField(ref _backgroundColor, value);
-    }
-
-    private Brush _selectionColor = Brushes.LightGray;
-
-    /// <summary>
-    /// Color of selection.
-    /// </summary>
-    public Brush SelectionColor
-    {
-        get => _selectionColor;
-        set => SetField(ref _selectionColor, value);
-    }
-
     /// <summary>
     /// Event that gets raised each time index of the margin order changes.
     /// </summary>

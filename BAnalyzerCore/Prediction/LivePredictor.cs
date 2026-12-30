@@ -134,9 +134,6 @@ public sealed class LivePredictor : IAsyncDisposable
     /// <summary>The journal.</summary>
     public PredictionJournal Journal { get; }
 
-    /// <summary>Description of the model.</summary>
-    public PredictorModelInfo ModelInfo => _model.Info;
-
     /// <summary>"True" if the live loop is running.</summary>
     public bool IsRunning => _loop != null;
 

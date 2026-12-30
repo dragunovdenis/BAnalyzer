@@ -24,7 +24,6 @@ using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Bots;
-using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.TradeSim;
 
 namespace BAnalyzer.Controls;

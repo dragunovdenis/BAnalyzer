@@ -15,7 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.Globalization;
 using BAnalyzerCore.Ollama;
 using FluentAssertions;
 using System.Net;
@@ -560,50 +559,50 @@ public class OllamaClientTest
     }
 
     [TestMethod]
-    public async Task SupportsToolsAsync_CapabilityDeclared_ReturnsTrue()
+    public async Task GetModelCapsAsync_ToolsDeclared_ReportsThem()
     {
         using var client = CreateClient(_ => Json(HttpStatusCode.OK,
             """{"capabilities":["completion","vision","tools","thinking"]}"""));
 
-        (await client.SupportsToolsAsync("some-model", CancellationToken.None)).Should().BeTrue();
+        (await client.GetModelCapsAsync("some-model", CancellationToken.None)).Value.Tools.Should().BeTrue();
     }
 
     [TestMethod]
-    public async Task SupportsToolsAsync_CapabilityMissing_ReturnsFalse()
+    public async Task GetModelCapsAsync_ToolsMissing_ReportsNone()
     {
         using var client = CreateClient(_ => Json(HttpStatusCode.OK,
             """{"capabilities":["completion","thinking"]}"""));
 
-        (await client.SupportsToolsAsync("some-model", CancellationToken.None)).Should().BeFalse();
+        (await client.GetModelCapsAsync("some-model", CancellationToken.None)).Value.Tools.Should().BeFalse();
     }
 
     [TestMethod]
-    public async Task SupportsToolsAsync_NoCapabilitiesField_ReturnsFalse()
+    public async Task GetModelCapsAsync_NoCapabilitiesField_ReportsNoTools()
     {
         // Builds of the service that predate the capability reporting.
         using var client = CreateClient(_ => Json(HttpStatusCode.OK, """{"details":{"family":"qwen"}}"""));
 
-        (await client.SupportsToolsAsync("some-model", CancellationToken.None)).Should().BeFalse();
+        (await client.GetModelCapsAsync("some-model", CancellationToken.None)).Value.Tools.Should().BeFalse();
     }
 
     [TestMethod]
-    public async Task SupportsToolsAsync_ServiceUnreachable_ReturnsFalse()
+    public async Task GetModelCapsAsync_ServiceUnreachable_ReturnsNull()
     {
         using var client = CreateClient(_ => throw new HttpRequestException("Connection refused"));
 
-        (await client.SupportsToolsAsync("some-model", CancellationToken.None)).Should().BeFalse();
+        (await client.GetModelCapsAsync("some-model", CancellationToken.None)).Should().BeNull();
     }
 
     [TestMethod]
-    public async Task SupportsToolsAsync_ErrorStatusCode_ReturnsFalse()
+    public async Task GetModelCapsAsync_ErrorStatusCode_ReturnsNull()
     {
         using var client = CreateClient(_ => Json(HttpStatusCode.NotFound, "{}"));
 
-        (await client.SupportsToolsAsync("some-model", CancellationToken.None)).Should().BeFalse();
+        (await client.GetModelCapsAsync("some-model", CancellationToken.None)).Should().BeNull();
     }
 
     [TestMethod]
-    public async Task SupportsToolsAsync_QueriesTheServiceOnlyOnce()
+    public async Task GetModelCapsAsync_QueriesTheServiceOnlyOnce()
     {
         var requests = 0;
 
@@ -613,8 +612,8 @@ public class OllamaClientTest
             return Json(HttpStatusCode.OK, """{"capabilities":["tools"]}""");
         });
 
-        await client.SupportsToolsAsync("some-model", CancellationToken.None);
-        await client.SupportsToolsAsync("some-model", CancellationToken.None);
+        await client.GetModelCapsAsync("some-model", CancellationToken.None);
+        await client.GetModelCapsAsync("some-model", CancellationToken.None);
 
         requests.Should().Be(1);
     }

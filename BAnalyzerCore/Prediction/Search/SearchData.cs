@@ -41,9 +41,6 @@ public sealed class SearchData
     /// <summary>Number of folds.</summary>
     public int FoldCount => _folds.Length;
 
-    /// <summary>Number of scored samples of a fold.</summary>
-    public int GetScoreCount(int fold) => _folds[fold].Score.Length;
-
     /// <summary>Open time of the first predicted candle of the holdout.</summary>
     public DateTime HoldoutBegin => _candles[_final.Holdout[0] + 1].OpenTime;
 

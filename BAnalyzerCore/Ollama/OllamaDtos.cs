@@ -147,12 +147,6 @@ internal sealed class OllamaModelInfo
 internal sealed class OllamaModelDetails
 {
     /// <summary>
-    /// Family the model belongs to, for example "llama" or "qwen3".
-    /// </summary>
-    [JsonPropertyName("family")]
-    public string Family { get; set; }
-
-    /// <summary>
     /// Human-readable size of the model, for example "8B" or "27B".
     /// </summary>
     [JsonPropertyName("parameter_size")]
@@ -243,18 +237,6 @@ internal sealed class OllamaChatMessageDto
     [JsonPropertyName("tool_name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string ToolName { get; set; }
-
-    /// <summary>
-    /// Base64-encoded media attached to the message. Despite the name, the
-    /// service accepts audio (for example, a WAV file) here as well: the media
-    /// type is detected from the content, and the audio-capable models
-    /// receive it as speech. The REST API reference documents images only,
-    /// but this is how Ollama's own CLI attaches ".wav" files and how its
-    /// audio integration tests ("integration/audio_test.go") transcribe speech.
-    /// </summary>
-    [JsonPropertyName("images")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<string> Images { get; set; }
 }
 
 /// <summary>
@@ -262,13 +244,6 @@ internal sealed class OllamaChatMessageDto
 /// </summary>
 internal sealed class OllamaChatOptionsDto
 {
-    /// <summary>
-    /// Sampling temperature; "0" makes the output (close to) deterministic.
-    /// </summary>
-    [JsonPropertyName("temperature")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public double? Temperature { get; set; }
-
     /// <summary>
     /// Size of the context window the model is to be loaded with, in tokens.
     /// Left to the service if "null", in which case the outcome depends on

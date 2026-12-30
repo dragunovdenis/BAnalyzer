@@ -236,15 +236,6 @@ public sealed class OllamaClient : IOllamaClient
     }
 
     /// <summary>
-    /// Returns "true" if the model with the given name declares the "tools" capability.
-    /// </summary>
-    public async Task<bool> SupportsToolsAsync(string model, CancellationToken ct)
-    {
-        var caps = await GetModelCapsAsync(model, ct).ConfigureAwait(false);
-        return caps?.Tools ?? false;
-    }
-
-    /// <summary>
     /// Returns "true" if the response declares the given capability.
     /// </summary>
     private bool CheckCapability(OllamaShowResponse response, string capabilityId)

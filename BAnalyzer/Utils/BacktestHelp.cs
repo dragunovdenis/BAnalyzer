@@ -16,7 +16,6 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzer.DataStructures;
-using BAnalyzerCore.Backtest;
 using BAnalyzerCore.Bots;
 
 namespace BAnalyzer.Utils;
