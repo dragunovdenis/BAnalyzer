@@ -111,7 +111,8 @@ public class ExchangeClientKLineTest
         public int MaxKLinesPerTime => Exchange.MaxKLinesPerTime;
 
         public async Task<(IList<KLine> KLines, bool Success)> GetKLinesAsync(string symbol,
-            TimeGranularity granularity, DateTime? startTime, DateTime? endTime, int? limit)
+            TimeGranularity granularity, DateTime? startTime, DateTime? endTime, int? limit,
+            CancellationToken cancellationToken = default)
         {
             lock (_scene.Requests) _scene.Requests.Add((startTime, endTime));
 

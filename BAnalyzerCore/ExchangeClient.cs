@@ -1038,16 +1038,32 @@ public class ExchangeClient<C> : IClientCached
         private long _downloadedBytes;
 
         /// <summary>
+        /// Requests k-lines in the given time interval. A cancellation takes effect at once and always results in
+        /// an exception, whereas the clients can report a canceled request as a failed one, and don't react
+        /// to a cancellation at all while the data is being received.
+        /// </summary>
+        private async Task<(IList<KLine> KLines, bool Success)> RequestAsync(TimeGranularity granularity,
+            DateTime begin, DateTime end)
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+
+            var result = await Client.GetKLinesAsync(Symbol, granularity, startTime: begin, endTime: end,
+                limit: Client.MaxKLinesPerTime, CancellationToken).WaitAsync(CancellationToken);
+
+            if (!result.Success)
+                CancellationToken.ThrowIfCancellationRequested();
+
+            return result;
+        }
+
+        /// <summary>
         /// Requests k-lines in the given time interval, appends them to the grid
         /// and returns the appended collection (empty if there was no data) or
         /// null if the request has failed.
         /// </summary>
         public async Task<KLine[]> DownloadAsync(DateTime begin, DateTime end)
         {
-            CancellationToken.ThrowIfCancellationRequested();
-
-            var kLines = await Client.GetKLinesAsync(Symbol, Granularity,
-                startTime: begin, endTime: end, limit: Client.MaxKLinesPerTime);
+            var kLines = await RequestAsync(Granularity, begin, end);
 
             if (!kLines.Success)
                 return null;
@@ -1078,11 +1094,8 @@ public class ExchangeClient<C> : IClientCached
 
             while (end > Client.MinTime)
             {
-                CancellationToken.ThrowIfCancellationRequested();
-
                 var begin = end.Subtract(requestSpan).Max(Client.MinTime);
-                var kLines = await Client.GetKLinesAsync(Symbol, coarsest,
-                    startTime: begin, endTime: end, limit: Client.MaxKLinesPerTime);
+                var kLines = await RequestAsync(coarsest, begin, end);
 
                 if (!kLines.Success)
                     return (null, false);

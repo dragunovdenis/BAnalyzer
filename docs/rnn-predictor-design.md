@@ -339,7 +339,8 @@ Owns one `Cache` per exchange and its folder `RnnPredictorData\Cache\<Exchange>\
   does not mix the data of different exchanges.
 * `UpdateAsync(client, exchange, symbol, granularity, from, progress, ct)` → `CacheHistoryAsync` into the
   exchange's `Cache`, then persists the symbol (also if the download failed or was cancelled, so that the
-  data downloaded so far is kept). Downloads and live top-ups both go through it.
+  data downloaded so far is kept). Downloads and live top-ups both go through it; those of the same symbol
+  take turns, those of different symbols don't wait for each other.
 * `GetClosedKLines(exchange, symbol, granularity, from, to, now)` → `IReadOnlyList<KLine>` from the grid
   (`BlockGrid.RetrieveContiguousThreadSafe`, which pads holes between blocks with `KLine.Invalid`),
   trimmed to closed candles.

@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Collections.Concurrent;
 using BAnalyzerCore.Cache;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
@@ -53,7 +54,11 @@ public sealed class HistoryStore
     private readonly Dictionary<string, Cache.Cache> _caches = new();
     private readonly HashSet<(string Exchange, string Symbol)> _loaded = new();
     private readonly object _lock = new();
-    private readonly SemaphoreSlim _updateGate = new(1, 1);
+
+    /// <summary>
+    /// Makes the updates of a symbol take turns; the downloads of different symbols don't wait for each other.
+    /// </summary>
+    private readonly ConcurrentDictionary<(string Exchange, string Symbol), SemaphoreSlim> _updateGates = new();
 
     /// <summary>
     /// Root folder of the store.
@@ -123,6 +128,7 @@ public sealed class HistoryStore
     /// Downloads the missing history of the given <paramref name="symbol"/> and <paramref name="granularity"/>
     /// starting from <paramref name="from"/> using the given <paramref name="client"/> and persists the result.
     /// The (partially) downloaded data is persisted even if the operation has failed or has been canceled.
+    /// Different symbols can be downloaded at the same time; the updates of the same symbol take turns.
     /// Returns "false" if some of the requests to the exchange have failed.
     /// </summary>
     public async Task<bool> UpdateAsync(IClientCached client, string exchange, string symbol,
@@ -132,7 +138,8 @@ public sealed class HistoryStore
         ArgumentNullException.ThrowIfNull(client);
         symbol = NormalizeSymbol(symbol);
 
-        await _updateGate.WaitAsync(cancellationToken);
+        var gate = _updateGates.GetOrAdd((exchange, symbol), _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
 
         try
         {
@@ -150,7 +157,7 @@ public sealed class HistoryStore
         }
         finally
         {
-            _updateGate.Release();
+            gate.Release();
         }
     }
 

@@ -57,6 +57,21 @@ internal sealed class FakeKLineExchange(DateTime listingTime, DateTime now) : IC
     public bool Fail { get; set; }
 
     /// <summary>
+    /// Number of the first k-line request that is not answered: it only ends, as a failed one, if it is canceled.
+    /// </summary>
+    public int FirstHangingRequest { get; set; } = int.MaxValue;
+
+    /// <summary>
+    /// If "true", the requests that are not answered don't even end if they are canceled.
+    /// </summary>
+    public bool IgnoresCancellation { get; set; }
+
+    /// <summary>
+    /// The cancellation token of the latest k-line request.
+    /// </summary>
+    public CancellationToken LatestCancellationToken { get; private set; }
+
+    /// <summary>
     /// Number of k-line requests received so far.
     /// </summary>
     public int RequestCount { get; set; }
@@ -130,11 +145,24 @@ internal sealed class FakeKLineExchange(DateTime listingTime, DateTime now) : IC
             Select(x => x.First() with { OpenTime = x.Key, CloseTime = x.Key.Add(Weekly.Span).Subtract(GapSpan) }).ToList();
     }
 
+    /// <summary>
+    /// Waits for the cancellation and reports it the way the clients of the exchanges do: as a failure.
+    /// </summary>
+    private static async Task<(IList<KLine> KLines, bool Success)> HangAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, CancellationToken.None);
+        return ([], false);
+    }
+
     public Task<(IList<KLine> KLines, bool Success)> GetKLinesAsync(string symbol, TimeGranularity granularity,
-        DateTime? startTime, DateTime? endTime, int? limit)
+        DateTime? startTime, DateTime? endTime, int? limit, CancellationToken cancellationToken = default)
     {
         RequestCount++;
+        LatestCancellationToken = cancellationToken;
         OnRequest?.Invoke();
+
+        if (RequestCount >= FirstHangingRequest)
+            return HangAsync(IgnoresCancellation ? CancellationToken.None : cancellationToken);
 
         if (Fail)
             return Task.FromResult<(IList<KLine>, bool)>(([], false));

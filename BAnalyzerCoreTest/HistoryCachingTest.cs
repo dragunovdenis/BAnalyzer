@@ -391,4 +391,169 @@ public class HistoryCachingTest
                 Directory.Delete(root, recursive: true);
         }
     }
+
+    /// <summary>
+    /// Runs the given test with a folder for a store which is deleted afterwards.
+    /// </summary>
+    private static async Task WithStoreFolderAsync(Func<string, Task> test)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "BAnalyzerHistoryStoreTest-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            await test(root);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Updates the hourly history of the given symbol.
+    /// </summary>
+    private static Task<bool> UpdateAsync(HistoryStore store, StubToolClient client, string exchange, string symbol,
+        CancellationToken cancellationToken = default) =>
+        store.UpdateAsync(client, exchange, symbol, Hourly, DateTime.MinValue, null, cancellationToken);
+
+    [TestMethod]
+    [Timeout(20000)]
+    public Task UpdateOfOneSymbolDoesNotHoldUpTheOthers() => WithStoreFolderAsync(async root =>
+    {
+        // Arrange
+        var answer = new TaskCompletionSource<bool>();
+        var client = new StubToolClient([])
+        {
+            CacheHistoryHandler = (symbol, _, _, cache, _, _) =>
+                symbol == Symbol && cache.Exchange == "Binance" ? answer.Task : Task.FromResult(true)
+        };
+        var store = new HistoryStore(root);
+        var hanging = UpdateAsync(store, client, "Binance", Symbol);
+
+        // Act
+        var otherSymbol = await UpdateAsync(store, client, "Binance", "ETHUSDT");
+        var otherExchange = await UpdateAsync(store, client, "ByBit", Symbol);
+        var isStillHanging = !hanging.IsCompleted;
+        answer.SetResult(true);
+
+        // Assert
+        Assert.IsTrue(otherSymbol);
+        Assert.IsTrue(otherExchange);
+        Assert.IsTrue(isStillHanging);
+        Assert.IsTrue(await hanging);
+    });
+
+    [TestMethod]
+    [Timeout(20000)]
+    public Task UpdatesOfTheSameSymbolTakeTurns() => WithStoreFolderAsync(async root =>
+    {
+        // Arrange
+        var active = 0;
+        var maxActive = 0;
+        var client = new StubToolClient([])
+        {
+            CacheHistoryHandler = async (_, _, _, _, _, _) =>
+            {
+                maxActive = Math.Max(maxActive, Interlocked.Increment(ref active));
+                await Task.Delay(20);
+                Interlocked.Decrement(ref active);
+                return true;
+            }
+        };
+        var store = new HistoryStore(root);
+
+        // Act (the case of the symbol does not matter)
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(i =>
+            Task.Run(() => UpdateAsync(store, client, "Binance", i % 2 == 0 ? "BTCUSDT" : "btcusdt"))));
+
+        // Assert
+        Assert.AreEqual(1, maxActive);
+    });
+
+    [TestMethod]
+    [Timeout(60000)]
+    public async Task SymbolsCanBeSavedForTheFirstTimeTogether()
+    {
+        var exchange = CreateExchange(10);
+        var client = new StubToolClient([])
+        {
+            CacheHistoryHandler = (symbol, granularity, from, cache, progress, ct) =>
+                ExchangeClient<ClientBinance>.CacheHistoryAsync(exchange, symbol, granularity, from, exchange.Now,
+                    cache, progress, ct)
+        };
+        var symbols = Enumerable.Range(0, 10).Select(x => $"COIN{x}USDT").ToArray();
+
+        // What the symbols share is only written by the first of them, so a new folder is needed every time.
+        for (var round = 0; round < 10; round++)
+            await WithStoreFolderAsync(async root =>
+            {
+                var store = new HistoryStore(root);
+                await Task.WhenAll(symbols.Select(x => Task.Run(() => UpdateAsync(store, client, "Binance", x))));
+
+                var reloaded = new HistoryStore(root);
+                Assert.IsTrue(symbols.All(x => reloaded.Describe("Binance", x, Hourly).CandleCount == 11));
+                Assert.AreEqual("Binance", Cache.LoadExchange(Path.Combine(root, "Binance")));
+            });
+    }
+
+    [TestMethod]
+    [Timeout(20000)]
+    [DataRow(1, 0, 0, false, DisplayName = "The first request")]
+    [DataRow(1, 0, 0, true, DisplayName = "The first request, the client does not react")]
+    [DataRow(3, 0, 2 * 1000 - 2, true, DisplayName = "A later request, what was received before is kept")]
+    [DataRow(2, 1500, 0, true, DisplayName = "The search for candles before a long halt")]
+    public Task CancellationDoesNotWaitForTheExchange(int hangingRequest, int haltHours, int expectedCount,
+        bool clientIgnoresCancellation) =>
+        WithStoreFolderAsync(async root =>
+        {
+            // Arrange
+            var exchange = CreateExchange(5000);
+            exchange.FirstHangingRequest = hangingRequest;
+            exchange.IgnoresCancellation = clientIgnoresCancellation;
+
+            for (var hour = 0; hour < haltHours; hour++)
+                exchange.Downtime.Add(exchange.ListingTime.AddHours(5000 - hour));
+
+            var client = new StubToolClient([])
+            {
+                CacheHistoryHandler = (symbol, granularity, from, cache, progress, ct) =>
+                    ExchangeClient<ClientBinance>.CacheHistoryAsync(exchange, symbol, granularity, from, exchange.Now,
+                        cache, progress, ct)
+            };
+            using var cancellation = new CancellationTokenSource();
+            exchange.OnRequest = () =>
+            {
+                if (exchange.RequestCount == hangingRequest)
+                    cancellation.CancelAfter(50);
+            };
+
+            var store = new HistoryStore(root);
+
+            // Act
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                UpdateAsync(store, client, "Binance", Symbol, cancellation.Token));
+
+            // Assert
+            Assert.AreEqual(hangingRequest, exchange.RequestCount);
+            Assert.AreEqual(cancellation.Token, exchange.LatestCancellationToken, "The client must be told too");
+            Assert.AreEqual(expectedCount, new HistoryStore(root).Describe("Binance", Symbol, Hourly).CandleCount);
+
+            exchange.FirstHangingRequest = int.MaxValue;
+            Assert.IsTrue(await UpdateAsync(store, client, "Binance", Symbol), "The symbol must not stay locked");
+        });
+
+    [TestMethod]
+    public async Task RequestThatFailsBecauseOfTheCancellationIsNotReportedAsAFailure()
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        var exchange = CreateExchange(100);
+        exchange.Fail = true;
+        exchange.OnRequest = cancellation.Cancel;
+
+        // Act and assert
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            CacheHistoryAsync(exchange, new Cache(), DateTime.MinValue, cancellation.Token));
+    }
 }

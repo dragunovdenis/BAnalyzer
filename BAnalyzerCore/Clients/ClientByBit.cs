@@ -54,10 +54,10 @@ public class ClientByBit : IClient
 
     /// <inheritdoc/>
     public async Task<(IList<KLine> KLines, bool Success)> GetKLinesAsync(string symbol, TimeGranularity granularity,
-        DateTime? startTime, DateTime? endTime, int? limit)
+        DateTime? startTime, DateTime? endTime, int? limit, CancellationToken cancellationToken = default)
     {
         var binanceResult = await _client.V5Api.ExchangeData.GetKlinesAsync(Category.Spot, symbol,
-            _lookup[granularity.Seconds], startTime: startTime, endTime: endTime, limit: limit);
+            _lookup[granularity.Seconds], startTime: startTime, endTime: endTime, limit: limit, ct: cancellationToken);
 
         if (!binanceResult.Success)
             return (new List<KLine>(), false);

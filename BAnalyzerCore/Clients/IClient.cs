@@ -37,10 +37,11 @@ public interface IClient : IDisposable
 
     /// <summary>
     /// Returns ordered collection of k-lines retrieved from
-    /// the client according to the given set of parameters.
+    /// the client according to the given set of parameters. A canceled request
+    /// ends either as a failed one or with an exception, but not necessarily at once.
     /// </summary>
     Task<(IList<KLine> KLines, bool Success)> GetKLinesAsync(string symbol, TimeGranularity granularity,
-        DateTime? startTime, DateTime? endTime, int? limit);
+        DateTime? startTime, DateTime? endTime, int? limit, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns current spot-price and the related information for the given <paramref name="symbol"/>.

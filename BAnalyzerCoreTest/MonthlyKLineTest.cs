@@ -48,7 +48,7 @@ public class MonthlyKLineTest
             [new TimeGranularity("1w", 7 * 24 * 3600), Monthly];
 
         public Task<(IList<KLine> KLines, bool Success)> GetKLinesAsync(string symbol, TimeGranularity granularity,
-            DateTime? startTime, DateTime? endTime, int? limit)
+            DateTime? startTime, DateTime? endTime, int? limit, CancellationToken cancellationToken = default)
         {
             var result = new List<KLine>();
 

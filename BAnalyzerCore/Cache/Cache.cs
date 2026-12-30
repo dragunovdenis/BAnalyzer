@@ -45,6 +45,11 @@ public class Cache : ICacheReadOnly
     private readonly Dictionary<string, AssetTimeView> _data = new();
 
     /// <summary>
+    /// Guards the file containing name of the exchange.
+    /// </summary>
+    private readonly object _exchangeFileLock = new();
+
+    /// <summary>
     /// Name of the file (in the root of the cache folder) containing name of the exchange.
     /// </summary>
     private const string ExchangeFileName = "exchange.txt";
@@ -202,8 +207,13 @@ public class Cache : ICacheReadOnly
                 return;
 
             var subDir = Directory.CreateDirectory(Path.Combine(folderPath, symbol));
-            if (LoadExchange(folderPath) != Exchange)
-                SaveExchange(folderPath);
+
+            // Symbols can be saved at the same time, but share this file.
+            lock (_exchangeFileLock)
+            {
+                if (LoadExchange(folderPath) != Exchange)
+                    SaveExchange(folderPath);
+            }
 
             view.Save(subDir.FullName, progressReporter);
         }
