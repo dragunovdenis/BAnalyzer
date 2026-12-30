@@ -73,7 +73,7 @@ public class LatestUpdaterTest
         private TaskCompletionSource<string> _result;
 
         /// <summary>
-        /// Constructor.
+        /// Constructor. What an input is about is given by its tens.
         /// </summary>
         public Source() => Updater = new LatestUpdater<int, string>(async (input, isFundamental, token) =>
         {
@@ -82,7 +82,12 @@ public class LatestUpdaterTest
             _result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             _started.Release();
             return await _result.Task;
-        }, Shown.Add);
+        }, Shown.Add, input => input / 10, () => Shown.Add(Cleared));
+
+        /// <summary>
+        /// Stands among what has been shown for having been cleared.
+        /// </summary>
+        public const string Cleared = "cleared";
 
         /// <summary>
         /// The updater under test.
@@ -113,6 +118,17 @@ public class LatestUpdaterTest
         /// Ends the running retrieval with the given result.
         /// </summary>
         public void Finish(string result) => _result.SetResult(result);
+
+        /// <summary>
+        /// Updates according to the given input; the retrieval ends with the given result.
+        /// </summary>
+        public async Task Update(int input, string result, bool isFundamental = false)
+        {
+            var update = Updater.UpdateAsync(input, isFundamental);
+            await WaitForStart();
+            Finish(result);
+            await update;
+        }
 
         /// <summary>
         /// Ends the running retrieval with an error.
@@ -208,19 +224,113 @@ public class LatestUpdaterTest
 
     [TestMethod]
     [Timeout(TimeoutMs)]
-    public async Task NothingIsShownIfThereIsNoResult()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ShownOutputStaysWithoutAResultForTheSameSubject(bool isFundamental)
     {
         // Arrange
         var source = new Source();
-        var update = source.Updater.UpdateAsync(1);
+        await source.Update(11, "a");
+
+        // Act
+        await source.Update(12, null, isFundamental);
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { "a" }, source.Shown);
+    }
+
+    [TestMethod]
+    [Timeout(TimeoutMs)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ShownOutputIsClearedOnceWithoutAResultForAnotherSubject(bool isFundamental)
+    {
+        // Arrange
+        var source = new Source();
+        await source.Update(11, "a");
+
+        // Act
+        await source.Update(21, null, isFundamental);
+        await source.Update(22, null, isFundamental);
+        await source.Update(23, "b", isFundamental);
+        await source.Update(24, null, isFundamental);
+        await source.Update(11, null, isFundamental);
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { "a", Source.Cleared, "b", Source.Cleared }, source.Shown);
+    }
+
+    [TestMethod]
+    [Timeout(TimeoutMs)]
+    public async Task OutputOfThePreviousSubjectThatArrivesLateIsClearedAsWell()
+    {
+        // Arrange
+        var source = new Source();
+        var update = source.Updater.UpdateAsync(11);
         await source.WaitForStart();
 
         // Act
+        await source.Updater.UpdateAsync(21);
+        source.Finish("a");
+        await source.WaitForStart();
         source.Finish(null);
         await update;
 
         // Assert
-        Assert.IsEmpty(source.Shown);
+        CollectionAssert.AreEqual(new[] { "a", Source.Cleared }, source.Shown);
+    }
+
+    [TestMethod]
+    [Timeout(TimeoutMs)]
+    [DataRow("b", "b")]
+    [DataRow(null, Source.Cleared)]
+    public async Task CancelledUpdateNeitherClearsNorCountsAsShown(string result, string shown)
+    {
+        // Arrange
+        var source = new Source();
+        await source.Update(11, "a");
+        var update = source.Updater.UpdateAsync(21, isFundamental: true);
+        await source.WaitForStart();
+
+        // Act
+        await source.Updater.UpdateAsync(22);
+        source.Finish(null);
+        await source.WaitForStart();
+        source.Finish(result);
+        await update;
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { "a", shown }, source.Shown);
+    }
+
+    [TestMethod]
+    [Timeout(TimeoutMs)]
+    public async Task ClearsAtTheBeginningWithoutAResult()
+    {
+        // Arrange
+        var source = new Source();
+
+        // Act
+        await source.Update(11, null);
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { Source.Cleared }, source.Shown);
+    }
+
+    [TestMethod]
+    [Timeout(TimeoutMs)]
+    public async Task ShownOutputStaysWithoutAResultIfSubjectsAreNotDistinguished()
+    {
+        // Arrange
+        var shown = new List<string>();
+        var updater = new LatestUpdater<string, string>((x, _, _) => Task.FromResult(x), shown.Add);
+
+        // Act
+        await updater.UpdateAsync("a");
+        await updater.UpdateAsync(null);
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { "a" }, shown);
     }
 
     [TestMethod]

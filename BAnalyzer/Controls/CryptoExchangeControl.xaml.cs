@@ -136,15 +136,14 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     }
 
     /// <summary>
-    /// What the chart is to show.
-    /// </summary>
-    private sealed record ChartInput(TimeFrame TimeFrame, string Symbol, IClientCached Client,
-        AnalysisSettings Analysis);
-
-    /// <summary>
-    /// What the price and the orders are to be shown of.
+    /// A coin on an exchange; the client is "null" if the exchange is not available.
     /// </summary>
     private sealed record MarketInput(string Symbol, IClientCached Client);
+
+    /// <summary>
+    /// What the chart is to show.
+    /// </summary>
+    private sealed record ChartInput(TimeFrame TimeFrame, MarketInput Market, AnalysisSettings Analysis);
 
     /// <summary>
     /// Retrieves the sticks-and-price data for the given time interval.
@@ -152,13 +151,14 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     private static async Task<ChartData> RetrieveSticks(ChartInput input, bool isFundamental, CancellationToken token)
     {
         var timeFrame = input.TimeFrame;
+        var (symbol, client) = input.Market;
 
-        if (!timeFrame.Discretization.IsValid || input.Symbol is null or "" || input.Client == null ||
+        if (!timeFrame.Discretization.IsValid || symbol is null or "" || client == null ||
             token.IsCancellationRequested)
             return null;
 
         var frameExtension = 0.25 * timeFrame.Duration;
-        var (sticks, success) = await input.Client.GetKLinesAsync(input.Symbol,
+        var (sticks, success) = await client.GetKLinesAsync(symbol,
             timeFrame.Discretization, timeFrame.Begin.Subtract(frameExtension),
             timeFrame.End.Add(frameExtension), isFundamental);
 
@@ -214,7 +214,7 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     private readonly LatestUpdater<MarketInput, IOrderBook> _orderUpdater;
 
     /// <summary>
-    /// The market the price and the orders are shown of.
+    /// The market the chart, the price and the orders are shown of.
     /// </summary>
     private MarketInput Market => new(ExchangeDescriptor, _client[Settings.ExchangeId]);
 
@@ -224,8 +224,7 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     private Task UpdateChartAsync(bool force) => _chartUpdater.UpdateAsync(new ChartInput(
         new TimeFrame(TimeDiscretization, Settings.StickRange,
             DateTimeUtils.LocalToUtcOad(Chart.TimeFrameEndLocalTime)),
-        ExchangeDescriptor, _client[Settings.ExchangeId],
-        new AnalysisSettings(Settings.CurrentAnalysisIndicator, Settings.MainAnalysisWindow)), force);
+        Market, new AnalysisSettings(Settings.CurrentAnalysisIndicator, Settings.MainAnalysisWindow)), force);
 
     /// <summary>
     /// Updates orders.
@@ -285,9 +284,10 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     public CryptoExchangeControl(IMultiExchange client, ExchangeSettings settings,
         IChartSynchronizationController syncController)
     {
-        _chartUpdater = new(RetrieveSticks, VisualizeSticks);
-        _priceUpdater = new((x, _, _) => RetrievePrice(x), x => VisualizePrice(x.Price));
-        _orderUpdater = new((x, _, _) => RetrieveOrderBook(x), VisualizeOrders);
+        _chartUpdater = new(RetrieveSticks, VisualizeSticks, x => x.Market, () => Chart.UpdatePlots(null));
+        _priceUpdater = new((x, _, _) => RetrievePrice(x), x => VisualizePrice(x.Price), x => x,
+            () => VisualizePrice(double.NaN));
+        _orderUpdater = new((x, _, _) => RetrieveOrderBook(x), VisualizeOrders, x => x, () => VisualizeOrders(null));
         Settings = settings;
         _client = client;
         AvailableTimeIntervals = new ObservableCollection<TimeGranularity>(client.Granularities);

@@ -24,8 +24,12 @@ namespace BAnalyzer.Controllers;
 /// <param name="retrieve">Retrieves what is to be shown; "null" if there is nothing to show. The second parameter
 /// tells whether new data may be requested from the server, the third one whether the result is still needed.</param>
 /// <param name="show">Shows what has been retrieved.</param>
+/// <param name="getSubject">Returns what the given input is about, for example the coin; needed for
+/// <paramref name="clear"/>.</param>
+/// <param name="clear">Clears what is shown. Called if there is nothing to show and what is shown is about something
+/// else. What is shown of the same subject stays, because the retrieval might succeed the next time.</param>
 public sealed class LatestUpdater<TInput, TOutput>(Func<TInput, bool, CancellationToken, Task<TOutput>> retrieve,
-    Action<TOutput> show) where TOutput : class
+    Action<TOutput> show, Func<TInput, object> getSubject = null, Action clear = null) where TOutput : class
 {
     /// <summary>
     /// An update that has been asked for.
@@ -51,6 +55,26 @@ public sealed class LatestUpdater<TInput, TOutput>(Func<TInput, bool, Cancellati
     private Request _latest;
 
     private bool _isRunning;
+
+    /// <summary>
+    /// What the shown output is about.
+    /// </summary>
+    private object _shownSubject;
+
+    /// <summary>
+    /// Shows the given output of the given input; "null" if there is nothing to show.
+    /// </summary>
+    private void Show(TInput input, TOutput output)
+    {
+        var subject = getSubject?.Invoke(input);
+
+        if (output != null)
+            show(output);
+        else if (!Equals(subject, _shownSubject))
+            clear?.Invoke();
+
+        _shownSubject = subject;
+    }
 
     /// <summary>
     /// Updates what is shown according to the given input.
@@ -85,8 +109,8 @@ public sealed class LatestUpdater<TInput, TOutput>(Func<TInput, bool, Cancellati
                 var token = request.Cancellation.Token;
                 var output = await Task.Run(() => retrieve(request.Input, request.IsFundamental, token));
 
-                if (output != null && !token.IsCancellationRequested)
-                    show(output);
+                if (!token.IsCancellationRequested)
+                    Show(request.Input, output);
 
             } while (request != _latest);
         }

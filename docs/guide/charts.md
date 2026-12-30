@@ -41,3 +41,4 @@ The **Orders** tab lists the current buy orders (*bid*, green) and sell orders (
 
 * **View → Dark mode** switches between the dark and the light mode of all the windows.
 * If one of the exchanges can't be reached, the program works with the other one.
+* If the chosen exchange does not have the coin, the chart and the orders are empty and the price is "N/A".
