@@ -205,14 +205,12 @@ public partial class StartBotWindow : INotifyPropertyChanged
     {
         request = null;
         problem = null;
-        // A text that matches no symbol leaves the symbol selected before, which is not what the box shows.
-        var typed = SymbolBox.Text?.Trim();
+        var symbol = SymbolBox.SelectedItem as string;
 
         if (_controller.Runner == null)
             problem = _controller.Problem;
-        else if (SymbolBox.SelectedItem is not string symbol ||
-                 !string.Equals(typed, symbol, StringComparison.OrdinalIgnoreCase))
-            problem = $"\"{typed}\" is not in the list of symbols: select one of them.";
+        else if (SymbolInput.GetProblem(SymbolBox.Text, symbol) is { } symbolProblem)
+            problem = symbolProblem;
         else if (NumericTextBoxBehavior.Parse(CapitalBox.Text) is not { } capital)
             problem = "Enter the capital in USDT.";
         else if (NumericTextBoxBehavior.Parse(FeeBox.Text) is not { } fee)

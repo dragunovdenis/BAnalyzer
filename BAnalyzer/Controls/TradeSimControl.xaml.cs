@@ -238,6 +238,11 @@ public partial class TradeSimControl
 
     private bool _isActive;
 
+    /// <summary>
+    /// What is wrong with the text in the box of the symbol, so that nothing can be traded; "null" if nothing is.
+    /// </summary>
+    private string _symbolProblem;
+
     private PriceState _priceState = PriceState.Loading;
 
     private decimal _price;
@@ -474,28 +479,6 @@ public partial class TradeSimControl
         private set => SetField(ref _sellToolTip, value);
     }
 
-    private string _statusText;
-
-    /// <summary>
-    /// Outcome of the last trade.
-    /// </summary>
-    public string StatusText
-    {
-        get => _statusText;
-        private set => SetField(ref _statusText, value);
-    }
-
-    private Brush _statusBrush;
-
-    /// <summary>
-    /// Color of <see cref="StatusText"/> ("null": that of the theme).
-    /// </summary>
-    public Brush StatusBrush
-    {
-        get => _statusBrush;
-        private set => SetField(ref _statusBrush, value);
-    }
-
     private string _saveWarning;
 
     /// <summary>
@@ -572,28 +555,6 @@ public partial class TradeSimControl
     public string DailyHint => "The daily figures are taken over the full days: the days of the UTC calendar " +
                                "(like the daily candles) that are over and that the account had something " +
                                "in from the beginning to the end. The day of the first deposit is not one of them.";
-
-    private string _accountStatusText;
-
-    /// <summary>
-    /// Outcome of the last account operation.
-    /// </summary>
-    public string AccountStatusText
-    {
-        get => _accountStatusText;
-        private set => SetField(ref _accountStatusText, value);
-    }
-
-    private Brush _accountStatusBrush;
-
-    /// <summary>
-    /// Color of <see cref="AccountStatusText"/> ("null": that of the theme).
-    /// </summary>
-    public Brush AccountStatusBrush
-    {
-        get => _accountStatusBrush;
-        private set => SetField(ref _accountStatusBrush, value);
-    }
 
     private string _historyHeader = "Trade history";
 
@@ -694,19 +655,71 @@ public partial class TradeSimControl
         {
             SelectedExchange = Enum.TryParse<ExchangeId>(bot.Exchange, out var exchange)
                 ? exchange : Exchanges.FirstOrDefault();
-            SelectedSymbol = bot.Symbol;
+            SelectSymbol(bot.Symbol);
             return;
         }
 
         SelectedExchange = Exchanges.Contains(_settings.Exchange) ? _settings.Exchange : Exchanges.FirstOrDefault();
-        SelectedSymbol = Symbols.Contains(_settings.Symbol) ? _settings.Symbol :
+        SelectSymbol(Symbols.Contains(_settings.Symbol) ? _settings.Symbol :
             Symbols.Contains(TradeSimSettings.DefaultSymbol) ? TradeSimSettings.DefaultSymbol :
-            Symbols.FirstOrDefault();
+            Symbols.FirstOrDefault());
 
         // The setters do nothing if the values have not changed.
         _settings.Exchange = SelectedExchange;
         _settings.Symbol = SelectedSymbol;
     }
+
+    /// <summary>
+    /// Selects the given symbol, whatever has been typed into the box.
+    /// </summary>
+    private void SelectSymbol(string symbol)
+    {
+        SelectedSymbol = symbol;
+        // If the symbol is the one selected before, the box still has the text that matches no symbol.
+        SymbolBox.Text = SelectedSymbol ?? string.Empty;
+        RefreshSymbolProblem();
+    }
+
+    /// <summary>
+    /// Handles a change of the text in the box of the symbol. The box completes the text and selects the symbol in
+    /// several steps, so the text is checked when it is done.
+    /// </summary>
+    private void SymbolBox_OnTextChanged(object sender, TextChangedEventArgs e) =>
+        Dispatcher.BeginInvoke(RefreshSymbolProblem);
+
+    /// <summary>
+    /// Checks the text in the box of the symbol.
+    /// </summary>
+    private void RefreshSymbolProblem()
+    {
+        if (_controller == null)
+            return; // not initialized yet
+
+        // The market of a bot is not a choice of the user.
+        var problem = IsOwnAccount ? SymbolInput.GetProblem(SymbolBox.Text, SelectedSymbol) : null;
+
+        if (problem == _symbolProblem)
+            return;
+
+        // The result of a trade that was made meanwhile stays.
+        var isShown = _symbolProblem != null && TradeStatusLine.Text == DescribeSymbolProblem();
+        _symbolProblem = problem;
+
+        if (problem != null || isShown)
+            ShowSymbolProblem();
+
+        OnMarketChanged();
+    }
+
+    /// <summary>
+    /// Returns the message about the text in the box of the symbol; "null" if nothing is wrong with it.
+    /// </summary>
+    private string DescribeSymbolProblem() => _symbolProblem != null ? "✖ " + _symbolProblem : null;
+
+    /// <summary>
+    /// Shows what is wrong with the text in the box of the symbol, if anything is, in the status line of the trades.
+    /// </summary>
+    private void ShowSymbolProblem() => TradeStatusLine.Show(DescribeSymbolProblem(), Brushes.Red);
 
     /// <summary>
     /// Shows another account.
@@ -730,8 +743,8 @@ public partial class TradeSimControl
         (_priceHistory, _priceHistoryNeeds) = (PriceHistory.Empty, null);
         Performance = new PerformanceView { Message = "…" };
         CashBox.Text = string.Empty;
-        SetStatus(null, null);
-        SetAccountStatus(null, null);
+        TradeStatusLine.Show(null);
+        AccountStatusLine.Show(null);
         OnPropertyChanged(nameof(IsOwnAccount));
         OnPropertyChanged(nameof(TradingLabel));
 
@@ -796,7 +809,7 @@ public partial class TradeSimControl
     /// </summary>
     private void OnMarketChanged()
     {
-        _priceState = PriceState.Loading;
+        _priceState = _symbolProblem == null ? PriceState.Loading : PriceState.Unavailable;
         _price = 0m;
 
         UpdatePriceText();
@@ -810,7 +823,7 @@ public partial class TradeSimControl
     /// </summary>
     private void RequestPrice()
     {
-        if (_isActive)
+        if (_isActive && _symbolProblem == null)
             _ = _priceUpdater.RunAsync();
     }
 
@@ -858,6 +871,9 @@ public partial class TradeSimControl
     /// </summary>
     private void ApplyPrice(IPriceData data)
     {
+        if (_symbolProblem != null)
+            return;
+
         if (data != null && TradeSimulator.TryToDecimalPrice(data.Price, out var price))
         {
             _price = price;
@@ -876,6 +892,7 @@ public partial class TradeSimControl
     /// </summary>
     private void UpdatePriceText() => PriceText = _priceState switch
     {
+        _ when _symbolProblem != null => "Price: N/A",
         PriceState.Loading => "Price: …",
         PriceState.Unavailable => $"Price: N/A on {SelectedExchange}",
         _ => $"Price: {FormatPrice(_price)} {QuoteAsset}" + (IsPriceStale ? " (stale)" : string.Empty),
@@ -1004,9 +1021,10 @@ public partial class TradeSimControl
     #region Trading
 
     /// <summary>
-    /// Returns the traded coin or "null" if the selected symbol is not a USDT pair.
+    /// Returns the traded coin or "null" if the selected symbol is not a USDT pair or not what the box shows.
     /// </summary>
-    private string CoinAssetOrNull() => TradeSimulator.TryGetAsset(SelectedSymbol, out var asset) ? asset : null;
+    private string CoinAssetOrNull() =>
+        _symbolProblem == null && TradeSimulator.TryGetAsset(SelectedSymbol, out var asset) ? asset : null;
 
     /// <summary>
     /// Returns an order of the given side for the amount in the primary field or "null" if there is no amount.
@@ -1023,6 +1041,7 @@ public partial class TradeSimControl
         var buyOrder = CreateOrder(TradeSide.Buy);
 
         var commonReason = _busy ? "Executing…" :
+            _symbolProblem != null ? _symbolProblem :
             CoinAssetOrNull() == null ? "Select a USDT-quoted symbol." :
             _priceState == PriceState.Loading ? "Waiting for the price…" :
             _priceState == PriceState.Unavailable ? $"There is no price on {SelectedExchange}." :
@@ -1091,7 +1110,7 @@ public partial class TradeSimControl
         var account = _controller;
 
         SetBusy(true);
-        SetStatus("Executing…", null);
+        TradeStatusLine.Show("Executing…");
 
         try
         {
@@ -1099,14 +1118,15 @@ public partial class TradeSimControl
 
             if (account != _controller)
             {
-                SetAccountStatus($"✖ Your order for {symbol} was dropped: another account was selected before " +
-                                 "its price arrived.", Brushes.Red);
+                AccountStatusLine.Show($"✖ Your order for {symbol} was dropped: another account was selected " +
+                                       "before its price arrived.", Brushes.Red);
                 return;
             }
 
             if (data == null || !TradeSimulator.TryToDecimalPrice(data.Price, out var executionPrice))
             {
-                SetStatus($"✖ Could not get the current price from {exchange}; nothing was traded.", Brushes.Red);
+                TradeStatusLine.Show($"✖ Could not get the current price from {exchange}; nothing was traded.",
+                    Brushes.Red);
                 return;
             }
 
@@ -1121,7 +1141,7 @@ public partial class TradeSimControl
                 if (orderUnchanged)
                     ClearAmounts();
 
-                SetStatus(DescribeTrade(result.Trade), Brushes.Green);
+                TradeStatusLine.Show(DescribeTrade(result.Trade), Brushes.Green);
                 return;
             }
 
@@ -1129,7 +1149,7 @@ public partial class TradeSimControl
             if (result.Rejection == TradeRejection.PriceMoved && exchange == SelectedExchange && symbol == SelectedSymbol)
                 ApplyPrice(data);
 
-            SetStatus("✖ " + result.Message, Brushes.Red);
+            TradeStatusLine.Show("✖ " + result.Message, Brushes.Red);
         }
         finally
         {
@@ -1161,15 +1181,6 @@ public partial class TradeSimControl
               $"{FormatAmount(trade.QuoteAmount, true)} {QuoteAsset} at {price} (fee {fee})"
             : $"✔ Sold {FormatAmount(trade.CoinAmount, true)} {trade.Asset} for " +
               $"{FormatAmount(trade.QuoteAmount - trade.Fee, true)} {QuoteAsset} at {price} (fee {fee})";
-    }
-
-    /// <summary>
-    /// Shows the given message in the trade status line ("null" brush means the color of the theme).
-    /// </summary>
-    private void SetStatus(string text, Brush brush)
-    {
-        StatusText = text;
-        StatusBrush = brush;
     }
 
     #endregion
@@ -1337,7 +1348,7 @@ public partial class TradeSimControl
         var symbol = row.Coin + QuoteAsset;
 
         if (Symbols.Contains(symbol))
-            SelectedSymbol = symbol;
+            SelectSymbol(symbol);
     }
 
     /// <summary>
@@ -1360,13 +1371,13 @@ public partial class TradeSimControl
         var amount = NumericTextBoxBehavior.Parse(CashBox.Text);
 
         if (amount is not > 0)
-            SetAccountStatus("✖ Enter a positive amount of USDT.", Brushes.Red);
+            AccountStatusLine.Show("✖ Enter a positive amount of USDT.", Brushes.Red);
         else if (!operation(amount.Value, out var error))
-            SetAccountStatus("✖ " + error, Brushes.Red);
+            AccountStatusLine.Show("✖ " + error, Brushes.Red);
         else
         {
             CashBox.Text = string.Empty;
-            SetAccountStatus($"✔ {verb} {FormatAmount(amount.Value, true)} {QuoteAsset}.", Brushes.Green);
+            AccountStatusLine.Show($"✔ {verb} {FormatAmount(amount.Value, true)} {QuoteAsset}.", Brushes.Green);
         }
     }
 
@@ -1399,11 +1410,11 @@ public partial class TradeSimControl
         var previous = Sim.FeeRate;
 
         if (percent == null)
-            SetAccountStatus("✖ Enter the fee in percent, e.g. 0.1.", Brushes.Red);
+            AccountStatusLine.Show("✖ Enter the fee in percent, e.g. 0.1.", Brushes.Red);
         else if (!Sim.SetFeeRate(percent.Value / 100, out var error))
-            SetAccountStatus("✖ " + error, Brushes.Red);
+            AccountStatusLine.Show("✖ " + error, Brushes.Red);
         else if (Sim.FeeRate != previous)
-            SetAccountStatus($"✔ The fee is now {FormatFeePercent(Sim.FeeRate)} % (applies to new trades).",
+            AccountStatusLine.Show($"✔ The fee is now {FormatFeePercent(Sim.FeeRate)} % (applies to new trades).",
                 Brushes.Green);
 
         FeeBox.Text = FormatFeePercent(Sim.FeeRate);
@@ -1423,17 +1434,8 @@ public partial class TradeSimControl
 
         ClearAmounts();
         Sim.Reset();
-        SetStatus(null, null);
-        SetAccountStatus("✔ The simulation has been reset.", Brushes.Green);
-    }
-
-    /// <summary>
-    /// Shows the given message in the account status line ("null" brush means the color of the theme).
-    /// </summary>
-    private void SetAccountStatus(string text, Brush brush)
-    {
-        AccountStatusText = text;
-        AccountStatusBrush = brush;
+        ShowSymbolProblem();
+        AccountStatusLine.Show("✔ The simulation has been reset.", Brushes.Green);
     }
 
     #endregion

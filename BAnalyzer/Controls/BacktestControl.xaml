@@ -22,6 +22,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:wpf="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
              xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             xmlns:local="clr-namespace:BAnalyzer.Controls"
              xmlns:utils="clr-namespace:BAnalyzer.Utils"
              mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="980" Name="Ui"
              IsVisibleChanged="BacktestControl_OnIsVisibleChanged">
@@ -64,10 +65,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Exchanges}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedExchange}"
                       Margin="3" Width="100" Style="{StaticResource ComboBoxStyle}"/>
-            <ComboBox Name="SymbolBox" ItemsSource="{Binding ElementName=Ui, Path=Symbols}"
-                      SelectedItem="{Binding ElementName=Ui, Path=SelectedSymbol}"
-                      Margin="3" Width="120" Style="{StaticResource ComboBoxStyle}"
-                      IsEditable="True" IsTextSearchEnabled="True"/>
+            <local:SymbolComboBox x:Name="SymbolBox" ItemsSource="{Binding ElementName=Ui, Path=Symbols}"
+                                  SelectedItem="{Binding ElementName=Ui, Path=SelectedSymbol}"
+                                  Margin="3" Width="120" Style="{StaticResource ComboBoxStyle}"/>
             <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Granularities}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedGranularity}"
                       Margin="3" Width="130" Style="{StaticResource ComboBoxStyle}"
@@ -151,8 +151,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <TextBlock Grid.Row="3" Text="{Binding ElementName=Ui, Path=StatusText}" TextWrapping="Wrap"
-                   ui:TextColor.Brush="{Binding ElementName=Ui, Path=StatusBrush}" Style="{StaticResource LabelStyle}"/>
+        <ui:StatusLine Grid.Row="3" x:Name="StatusLine" Style="{StaticResource LabelStyle}"/>
 
         <TextBlock Grid.Row="4" Text="{Binding ElementName=Ui, Path=SummaryText}" TextWrapping="Wrap"
                    FontWeight="Bold" Style="{StaticResource LabelStyle}"/>

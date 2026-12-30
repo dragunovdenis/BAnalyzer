@@ -210,7 +210,7 @@ public partial class BotsControl
             OnPropertyChanged(nameof(IsBotSelected));
             _shownEntry = null;
             Journal.Clear();
-            SetBotStatus(null, null);
+            BotStatusLine.Show(null);
             RefreshSelectedBot();
             AccountSelected?.Invoke(this, value.Account);
         }
@@ -279,28 +279,6 @@ public partial class BotsControl
     {
         get => _description;
         private set => SetField(ref _description, value);
-    }
-
-    private string _botStatusText;
-
-    /// <summary>
-    /// The outcome of the last command, or what keeps the selected bot from deciding.
-    /// </summary>
-    public string BotStatusText
-    {
-        get => _botStatusText;
-        private set => SetField(ref _botStatusText, value);
-    }
-
-    private Brush _botStatusBrush;
-
-    /// <summary>
-    /// Color of <see cref="BotStatusText"/> ("null": that of the theme).
-    /// </summary>
-    public Brush BotStatusBrush
-    {
-        get => _botStatusBrush;
-        private set => SetField(ref _botStatusBrush, value);
     }
 
     /// <summary>
@@ -492,9 +470,9 @@ public partial class BotsControl
                       $"{TradeSimulator.QuoteAsset} · {DescribeWait(bot)}";
 
         if (SelectedBot?.Problem is { } problem)
-            SetBotStatus("⚠ " + problem, Brushes.OrangeRed);
-        else if (BotStatusText?.StartsWith('⚠') == true)
-            SetBotStatus(null, null);
+            BotStatusLine.Show("⚠ " + problem, Brushes.OrangeRed);
+        else if (BotStatusLine.Text.StartsWith('⚠'))
+            BotStatusLine.Show(null);
 
         var last = bot.Journal.LastOrDefault();
 
@@ -634,16 +612,7 @@ public partial class BotsControl
     private void ShowOutcome(RunningBot bot, string problem)
     {
         if (bot == Bot)
-            SetBotStatus(problem != null ? "✖ " + problem : null, Brushes.Red);
-    }
-
-    /// <summary>
-    /// Shows the given message about the selected bot ("null" brush means the color of the theme).
-    /// </summary>
-    private void SetBotStatus(string text, Brush brush)
-    {
-        BotStatusText = text;
-        BotStatusBrush = brush;
+            BotStatusLine.Show(problem != null ? "✖ " + problem : null, Brushes.Red);
     }
 
     #endregion

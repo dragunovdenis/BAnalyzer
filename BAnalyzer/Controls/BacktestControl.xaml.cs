@@ -316,28 +316,6 @@ public partial class BacktestControl
         private set => SetField(ref _runButtonText, value);
     }
 
-    private string _statusText;
-
-    /// <summary>
-    /// What is going on, or what went wrong.
-    /// </summary>
-    public string StatusText
-    {
-        get => _statusText;
-        private set => SetField(ref _statusText, value);
-    }
-
-    private Brush _statusBrush;
-
-    /// <summary>
-    /// Color of <see cref="StatusText"/> ("null": that of the theme).
-    /// </summary>
-    public Brush StatusBrush
-    {
-        get => _statusBrush;
-        private set => SetField(ref _statusBrush, value);
-    }
-
     private string _summaryText;
 
     /// <summary>
@@ -581,7 +559,7 @@ public partial class BacktestControl
 
         if (!CanAddBot)
         {
-            SetStatus("✖ " + AddBotToolTip + ".", Brushes.Red);
+            StatusLine.Show("✖ " + AddBotToolTip + ".", Brushes.Red);
             return;
         }
 
@@ -601,13 +579,19 @@ public partial class BacktestControl
         if (GetRow(sender) is not { } row)
             return;
 
+        if (SymbolInput.GetProblem(SymbolBox.Text, SelectedSymbol) is { } problem)
+        {
+            StatusLine.Show("✖ " + problem, Brushes.Red);
+            return;
+        }
+
         var fee = NumericTextBoxBehavior.Parse(FeeBox.Text) ?? _settings.FeePercent;
         var window = new StartBotWindow(BotController.Instance, _client, row.Definition, SelectedExchange,
             SelectedSymbol, SelectedGranularity, fee) { Owner = Window.GetWindow(this) };
 
         if (window.ShowDialog() == true)
-            SetStatus($"✔ {window.Bot.Name} is running on {window.Bot.Symbol} with an account of its own: " +
-                      "see Tools → Trade Simulator.", Brushes.Green);
+            StatusLine.Show($"✔ {window.Bot.Name} is running on {window.Bot.Symbol} with an account of its own: " +
+                            "see Tools → Trade Simulator.", Brushes.Green);
     }
 
     /// <summary>
@@ -682,12 +666,9 @@ public partial class BacktestControl
             return false;
         }
 
-        // A text that matches no symbol leaves the symbol selected before, which is not what the box shows.
-        var typed = SymbolBox.Text?.Trim();
-
-        if (!string.Equals(typed, SelectedSymbol, StringComparison.OrdinalIgnoreCase))
+        if (SymbolInput.GetProblem(SymbolBox.Text, SelectedSymbol) is { } symbolProblem)
         {
-            error = $"\"{typed}\" is not in the list of symbols: select one of them.";
+            error = symbolProblem;
             return false;
         }
 
@@ -755,7 +736,7 @@ public partial class BacktestControl
 
         if (!TryCreateRequest(out var request, out var error))
         {
-            SetStatus("✖ " + error, Brushes.Red);
+            StatusLine.Show("✖ " + error, Brushes.Red);
             return;
         }
 
@@ -763,7 +744,7 @@ public partial class BacktestControl
 
         if (client == null)
         {
-            SetStatus($"✖ {SelectedExchange} is not available.", Brushes.Red);
+            StatusLine.Show($"✖ {SelectedExchange} is not available.", Brushes.Red);
             return;
         }
 
@@ -772,7 +753,7 @@ public partial class BacktestControl
 
         var cancellation = _cancellation = new CancellationTokenSource();
         RunButtonText = "Cancel";
-        SetStatus("Starting…", null);
+        StatusLine.Show("Starting…");
 
         try
         {
@@ -783,7 +764,7 @@ public partial class BacktestControl
             var progress = new Progress<string>(x =>
             {
                 if (_cancellation == cancellation)
-                    SetStatus(x, null);
+                    StatusLine.Show(x);
             });
 
             var outcome = await Task.Run(() => BacktestRunner.RunAsync(store, client, request, DateTime.UtcNow,
@@ -795,7 +776,7 @@ public partial class BacktestControl
         catch (OperationCanceledException)
         {
             _cancellation = null;
-            SetStatus("Cancelled.", null);
+            StatusLine.Show("Cancelled.");
         }
         finally
         {
@@ -823,7 +804,7 @@ public partial class BacktestControl
         if (_report == null)
         {
             SummaryText = null;
-            SetStatus("✖ " + outcome.Problem, Brushes.Red);
+            StatusLine.Show("✖ " + outcome.Problem, Brushes.Red);
             DrawEquity();
             return;
         }
@@ -851,12 +832,12 @@ public partial class BacktestControl
         var leftOut = _report.Bots.Where(x => !x.IsAvailable).ToArray();
 
         if (leftOut.Length > 0)
-            SetStatus("⚠ " + string.Join(" ", leftOut.Select(x => $"{x.Name} was not tested. {x.Problem}")) +
-                      (outcome.Warning != null ? " " + outcome.Warning : string.Empty), Brushes.OrangeRed);
+            StatusLine.Show("⚠ " + string.Join(" ", leftOut.Select(x => $"{x.Name} was not tested. {x.Problem}")) +
+                            (outcome.Warning != null ? " " + outcome.Warning : string.Empty), Brushes.OrangeRed);
         else if (outcome.Warning != null)
-            SetStatus("⚠ " + outcome.Warning, Brushes.OrangeRed);
+            StatusLine.Show("⚠ " + outcome.Warning, Brushes.OrangeRed);
         else
-            SetStatus(_report.FullDays < 2
+            StatusLine.Show(_report.FullDays < 2
                 ? "✔ Done. The Sharpe ratio needs at least two full days."
                 : "✔ Done. Past results say little about the future.", Brushes.Green);
 
@@ -935,15 +916,6 @@ public partial class BacktestControl
         }
 
         EquityPlot.Refresh();
-    }
-
-    /// <summary>
-    /// Shows the given message in the status line ("null" brush means the color of the theme).
-    /// </summary>
-    private void SetStatus(string text, Brush brush)
-    {
-        StatusText = text;
-        StatusBrush = brush;
     }
 
     #endregion

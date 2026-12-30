@@ -8,7 +8,8 @@
 ## Make a trade
 
 1. Enter an amount of USDT in the **Account** section and press **Deposit**.
-2. Select the exchange and the coin at the top. The price is refreshed every second.
+2. Select the exchange and the coin at the top. The price is refreshed every second. If a typed name is not in the list, nothing can be
+   traded until it is corrected.
 3. Enter the amount either in coins or in USDT. The field you typed in (with the thicker border) stays as it is, and the other one follows
    the price. Click an **Available** link to use your whole balance.
 4. Press **Buy** or **Sell**.

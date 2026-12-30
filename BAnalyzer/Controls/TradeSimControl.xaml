@@ -21,6 +21,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+             xmlns:local="clr-namespace:BAnalyzer.Controls"
              mc:Ignorable="d" d:DesignHeight="650" d:DesignWidth="740" Name="Ui">
     <UserControl.Resources>
         <Style x:Key="LabelStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextBlockStyle}">
@@ -85,11 +86,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedExchange}"
                       IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"
                       Margin="3" Width="100" Style="{StaticResource ComboBoxStyle}"/>
-            <ComboBox Name="SymbolBox" ItemsSource="{Binding ElementName=Ui, Path=Symbols}"
-                      SelectedItem="{Binding ElementName=Ui, Path=SelectedSymbol}"
-                      IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"
-                      Margin="3" Width="120" Style="{StaticResource ComboBoxStyle}"
-                      IsEditable="True" IsTextSearchEnabled="True"/>
+            <local:SymbolComboBox x:Name="SymbolBox" ItemsSource="{Binding ElementName=Ui, Path=Symbols}"
+                                  SelectedItem="{Binding ElementName=Ui, Path=SelectedSymbol}"
+                                  IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"
+                                  Margin="3" Width="120" Style="{StaticResource ComboBoxStyle}"
+                                  TextBoxBase.TextChanged="SymbolBox_OnTextChanged"/>
             <TextBlock Text="{Binding ElementName=Ui, Path=PriceText}" FontWeight="Bold" FontSize="13"
                        Margin="20,3,3,3" Style="{StaticResource LabelStyle}"/>
         </StackPanel>
@@ -139,11 +140,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     ToolTip="{Binding ElementName=Ui, Path=SellToolTip}" Click="Sell_OnClick"/>
         </StackPanel>
 
-        <TextBlock Grid.Row="4" Text="{Binding ElementName=Ui, Path=StatusText}"
-                   ui:TextColor.Brush="{Binding ElementName=Ui, Path=StatusBrush}" TextWrapping="Wrap"
-                   Style="{StaticResource LabelStyle}"
-                   Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
-                        Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        <ui:StatusLine Grid.Row="4" x:Name="TradeStatusLine" Style="{StaticResource LabelStyle}"
+                       Visibility="{Binding ElementName=Ui, Path=IsOwnAccount,
+                            Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
         <TextBlock Grid.Row="5" Text="{Binding ElementName=Ui, Path=SaveWarning}" Foreground="OrangeRed"
                    TextWrapping="Wrap" Style="{StaticResource LabelStyle}"
@@ -194,9 +193,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <TextBlock DockPanel.Dock="Right" Text="Fee" Style="{StaticResource LabelStyle}"/>
         </DockPanel>
 
-        <TextBlock Grid.Row="10" Text="{Binding ElementName=Ui, Path=AccountStatusText}"
-                   ui:TextColor.Brush="{Binding ElementName=Ui, Path=AccountStatusBrush}" TextWrapping="Wrap"
-                   Style="{StaticResource LabelStyle}"/>
+        <ui:StatusLine Grid.Row="10" x:Name="AccountStatusLine" Style="{StaticResource LabelStyle}"/>
 
         <!-- Performance panel -->
         <StackPanel Grid.Row="11" Orientation="Horizontal">

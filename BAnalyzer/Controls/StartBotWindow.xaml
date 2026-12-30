@@ -21,6 +21,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:ui="clr-namespace:BAnalyzer.Controls;assembly=BAnalyzerUi"
+        xmlns:local="clr-namespace:BAnalyzer.Controls"
         xmlns:utils="clr-namespace:BAnalyzer.Utils"
         mc:Ignorable="d" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Title="Start a bot"
         WindowStartupLocation="CenterOwner" Width="620" SizeToContent="Height" Name="Ui"
@@ -71,8 +72,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Market" Style="{StaticResource LabelStyle}"/>
                 <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal">
                     <ComboBox Name="ExchangeBox" Width="110" Margin="3" Style="{StaticResource ComboBoxStyle}"/>
-                    <ComboBox Name="SymbolBox" Width="140" Margin="3" Style="{StaticResource ComboBoxStyle}"
-                              IsEditable="True" IsTextSearchEnabled="True"/>
+                    <local:SymbolComboBox x:Name="SymbolBox" Width="140" Margin="3"
+                                          Style="{StaticResource ComboBoxStyle}"/>
                     <ComboBox Name="GranularityBox" Width="140" Margin="3" Style="{StaticResource ComboBoxStyle}"
                               ToolTip="The size of the candles the bot decides on"/>
                 </StackPanel>

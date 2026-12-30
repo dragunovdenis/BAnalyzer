@@ -107,9 +107,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             </WrapPanel>
             <TextBlock Text="{Binding ElementName=Ui, Path=Description}" TextWrapping="Wrap"
                        Style="{StaticResource LabelStyle}"/>
-            <TextBlock Text="{Binding ElementName=Ui, Path=BotStatusText}" TextWrapping="Wrap"
-                       ui:TextColor.Brush="{Binding ElementName=Ui, Path=BotStatusBrush}"
-                       Style="{StaticResource LabelStyle}"/>
+            <ui:StatusLine x:Name="BotStatusLine" Style="{StaticResource LabelStyle}"/>
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Journal" FontWeight="Bold" FontSize="13" Style="{StaticResource LabelStyle}"/>
                 <ui:HelpButton Topic="{x:Static utils:BotsHelp.Journal}"/>
