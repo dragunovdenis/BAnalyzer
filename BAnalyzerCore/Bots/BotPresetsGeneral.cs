@@ -15,6 +15,8 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzerCore.Optimization;
+
 namespace BAnalyzerCore.Bots;
 
 /// <summary>
@@ -35,7 +37,7 @@ public sealed class RsiPreset : BotPreset
         "less, and with the usual levels of 30 and 70 it may not trade at all.\n" +
         "The bot needs ten times the period in candles before the period to test, since the averages of " +
         "the RSI settle slowly.",
-        "14, the setting of the author of the indicator; 7 for a faster bot, 21 for a slower one."));
+        "14, the setting of the author of the indicator; 7 for a faster bot, 21 for a slower one.")).AsPeriod();
 
     /// <summary>
     /// The level below which the coin is bought.
@@ -297,6 +299,25 @@ public sealed class GridPreset : BotPreset
     /// <inheritdoc/>
     public override IReadOnlyList<BotParameter> Parameters { get; } = [Lower, Upper, Units, Grids, Spacing];
 
+    /// <summary>
+    /// The largest number of decimals of bounds in percent.
+    /// </summary>
+    private const int PercentDecimals = 2;
+
+    /// <summary>
+    /// The bounds are tried within the range of the prices, not within all the numbers that are allowed.
+    /// </summary>
+    protected override SearchDimension GetSearchDimension(BotDefinition definition, BotParameter parameter,
+        BotSearchMarket market)
+    {
+        if (parameter.Key != Lower.Key && parameter.Key != Upper.Key)
+            return base.GetSearchDimension(definition, parameter, market);
+
+        var isPercent = definition.GetValue(Units.Key) is null or PriceUnits.Percent;
+        var (lowest, highest) = market.GetPriceRange(isPercent);
+        return CreateDimension(parameter, lowest, highest, isPercent ? PercentDecimals : parameter.Decimals);
+    }
+
     /// <inheritdoc/>
     protected override string GetCombinationProblem(BotDefinition definition)
     {
@@ -306,7 +327,8 @@ public sealed class GridPreset : BotPreset
         if (lower >= upper)
             return "The lower bound must be below the upper bound.";
 
-        if (isPercent && !(lower > -100 && decimal.Round(lower, 2) == lower && decimal.Round(upper, 2) == upper))
+        if (isPercent && !(lower > -100 && decimal.Round(lower, PercentDecimals) == lower &&
+                           decimal.Round(upper, PercentDecimals) == upper))
             return "Bounds in percent must be above -100 and have no more than 2 decimals.";
 
         if (!isPercent && lower <= 0)

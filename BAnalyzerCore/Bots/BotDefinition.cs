@@ -187,13 +187,25 @@ public sealed record BotParameter
     public BotParameterHelp Help { get; private init; }
 
     /// <summary>
+    /// "True" if a search for the best values of the parameters of a bot may change this one: a number,
+    /// unless it decides which other parameters the bot has.
+    /// </summary>
+    public bool IsSearched { get; private init; }
+
+    /// <summary>
+    /// "True" for a number of candles an indicator looks back over. A search tries such a parameter on a
+    /// logarithmic scale and not beyond a part of the candles it is tuned on.
+    /// </summary>
+    public bool IsPeriod { get; private init; }
+
+    /// <summary>
     /// Describes a parameter that is a whole number.
     /// </summary>
     public static BotParameter Integer(string key, string label, int defaultValue, int min, int max,
         BotParameterHelp help) => new()
     {
         Key = key, Label = label, Kind = BotParameterKind.Integer, Min = min, Max = max, Help = help,
-        Default = Format(defaultValue, 0),
+        Default = Format(defaultValue, 0), IsSearched = true,
     };
 
     /// <summary>
@@ -203,7 +215,7 @@ public sealed record BotParameter
         int decimals, BotParameterHelp help) => new()
     {
         Key = key, Label = label, Kind = BotParameterKind.Number, Min = min, Max = max, Decimals = decimals,
-        Help = help, Default = Format(defaultValue, decimals),
+        Help = help, Default = Format(defaultValue, decimals), IsSearched = true,
     };
 
     /// <summary>
@@ -240,6 +252,16 @@ public sealed record BotParameter
     /// Returns this parameter with the given note on its allowed values in place of its range.
     /// </summary>
     public BotParameter WithAllowedNote(string note) => this with { AllowedNote = note };
+
+    /// <summary>
+    /// Returns this parameter marked as a number of candles an indicator looks back over.
+    /// </summary>
+    public BotParameter AsPeriod() => this with { IsPeriod = true };
+
+    /// <summary>
+    /// Returns this parameter marked as one a search for the best values must not change.
+    /// </summary>
+    public BotParameter NotSearched() => this with { IsSearched = false };
 
     /// <summary>
     /// Returns "true" if a bot with the given values has this parameter.

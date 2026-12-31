@@ -43,11 +43,13 @@ public class ParameterSearchTest
     ]);
 
     /// <summary>
-    /// The settings the tests were written for, whatever the default ones become.
+    /// The settings the tests were written for, whatever the default ones become: the stages are gone
+    /// through once.
     /// </summary>
     private static readonly ParameterSearchOptions Options = new()
     {
         Budget = 4000, ScanShare = 0.5, Starts = 4, StartShare = 0.1, EdgeLength = 0.1, StartDistance = 0.2, Seed = 1,
+        MaxRounds = 1,
     };
 
     /// <summary>
@@ -358,33 +360,118 @@ public class ParameterSearchTest
         Assert.IsTrue(result.IsLocalBest);
     }
 
-    [TestMethod]
-    public void RefinementsStartFromPointsThatLieApart()
+    /// <summary>
+    /// Returns a function on <see cref="Plane"/> with a wide hill of height 1 and a narrow, higher peak that
+    /// no point of the first scan shows: the peak is put next to a point of that scan far from the hill, so
+    /// that this point is worth a little less than the four best points of the scan, which are all on the hill.
+    /// </summary>
+    private static Func<IReadOnlyList<decimal>, double?> CreateHiddenPeak(out decimal[] peak, out double height)
     {
-        // Arrange: the points of the scan, which a search with the same settings tries first. Nothing follows
-        // the scan of a function without any value.
+        // The points of the scan, which a search with the same settings tries first. Nothing follows the scan
+        // of a function without any value.
         var scan = new List<decimal[]>();
         ParameterSearch.Maximize(Plane, null, Record(_ => null, scan), Options);
         double Wide(IReadOnlyList<decimal> x) => Hill(x, 100, 200, 60, 1);
 
-        // A narrow peak is put next to a point of the scan far from the wide hill, so that this point is worth
-        // a little less than the four best points of the scan, which are all on the wide hill.
         var fourth = scan.Select(Wide).OrderDescending().ElementAt(3);
         var near = scan.MinBy(x => Math.Abs((double)x[0] - 400) + Math.Abs((double)x[1] - 700));
         var (peakX, peakY) = ((double)near[0] + 9, (double)near[1]);
-        var height = 0.9 * fourth / Math.Exp(-Math.Pow(9.0 / 12, 2));
-        double? Function(IReadOnlyList<decimal> x) => Math.Max(Wide(x), Hill(x, peakX, peakY, 12, height));
+        var top = 0.9 * fourth / Math.Exp(-Math.Pow(9.0 / 12, 2));
+        double? Function(IReadOnlyList<decimal> x) => Math.Max(Wide(x), Hill(x, peakX, peakY, 12, top));
+
+        Assert.IsGreaterThan(1.2, top);
+        Assert.HasCount(4, scan.Where(x => Function(x) >= fourth).ToArray());
+        (peak, height) = ([(decimal)peakX, (decimal)peakY], top);
+        return Function;
+    }
+
+    [TestMethod]
+    public void RefinementsStartFromPointsThatLieApart()
+    {
+        // Arrange
+        var function = CreateHiddenPeak(out var peak, out var height);
 
         // Act
-        var apart = ParameterSearch.Maximize(Plane, null, Function, Options);
-        var together = ParameterSearch.Maximize(Plane, null, Function, Options with { StartDistance = 0 });
+        var apart = ParameterSearch.Maximize(Plane, null, function, Options);
+        var together = ParameterSearch.Maximize(Plane, null, function, Options with { StartDistance = 0 });
 
-        // Assert: the peak is higher than the hill, but no point of the scan shows it.
-        Assert.IsGreaterThan(1.2, height);
-        Assert.HasCount(4, scan.Where(x => Function(x) >= fourth).ToArray());
-        CollectionAssert.AreEqual(new[] { (decimal)peakX, (decimal)peakY }, apart.Best.ToArray());
+        // Assert: the second refinement starts at the point next to the peak, unless it may start on the hill.
+        CollectionAssert.AreEqual(peak, apart.Best.ToArray());
         Assert.AreEqual(height, apart.BestValue);
         CollectionAssert.AreEqual(new[] { 100m, 200m }, together.Best.ToArray());
+    }
+
+    [TestMethod]
+    public void LaterRoundStartsItsRefinementsElsewhere()
+    {
+        // Arrange: one refinement per round. That of the first round starts on the hill.
+        var function = CreateHiddenPeak(out var peak, out var height);
+        var options = Options with { Starts = 1 };
+
+        // Act
+        var once = ParameterSearch.Maximize(Plane, null, function, options);
+        var twice = ParameterSearch.Maximize(Plane, null, function, options with { MaxRounds = 2 });
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { 100m, 200m }, once.Best.ToArray());
+        Assert.IsTrue(once.IsLocalBest);
+        CollectionAssert.AreEqual(peak, twice.Best.ToArray());
+        Assert.AreEqual(height, twice.BestValue);
+        Assert.IsTrue(twice.IsLocalBest);
+    }
+
+    [TestMethod]
+    public void ResultOfSeveralRoundsIsCalledALocalBestOnlyIfNoNeighbourIsBetter()
+    {
+        // Arrange: many budgets, which run out in one round or another, or not at all.
+        var function = CreateHiddenPeak(out var peak, out _);
+        decimal[] start = [12, 26, 2, 30, 70];
+
+        // Act
+        var onThePlane = Enumerable.Range(0, 80).Select(x => ParameterSearch.Maximize(Plane, null, function,
+            Options with { Budget = 300 + 47 * x, Starts = 1, MaxRounds = 3 })).ToArray();
+        var withJumps = Enumerable.Range(0, 60).Select(x => ParameterSearch.Maximize(BotSpace, start, Rugged,
+            Options with { Budget = 200 + 61 * x, MaxRounds = 5 })).ToArray();
+
+        // Assert
+        Assert.IsFalse(onThePlane.Any(x =>
+            x.IsLocalBest && Plane.GetNeighbours(x.Best).Any(y => function(y) > x.BestValue)));
+        Assert.IsFalse(withJumps.Any(x =>
+            x.IsLocalBest && BotSpace.GetNeighbours(x.Best).Any(y => Rugged(y) > x.BestValue)));
+        Assert.IsTrue(onThePlane.Any(x => x.IsLocalBest && x.Best.SequenceEqual(peak)));
+        Assert.IsTrue(withJumps.Any(x => x.IsLocalBest));
+        Assert.IsTrue(withJumps.Any(x => !x.IsLocalBest));
+    }
+
+    [TestMethod]
+    public void LaterRoundsSpendWhatIsLeftOfTheBudget()
+    {
+        // Arrange
+        var (first, more, all) = (new List<decimal[]>(), new List<decimal[]>(), new List<decimal[]>());
+        decimal[] start = [12, 26, 2, 30, 70];
+
+        // Act
+        var one = ParameterSearch.Maximize(BotSpace, start, Record(Rugged, first), Options);
+        var two = ParameterSearch.Maximize(BotSpace, start, Record(Rugged, more), Options with { MaxRounds = 2 });
+        var many = ParameterSearch.Maximize(BotSpace, start, Record(Rugged, all), Options with { MaxRounds = 50 });
+
+        // Assert: a round ends where no step improves the result, with a part of the budget left. The next
+        // one goes on from there: it begins with the same tries and adds its own, and it is never worse.
+        Assert.IsTrue(one.IsLocalBest);
+        Assert.IsLessThan(2500, one.Tries);
+        Assert.IsGreaterThan(one.Tries + 500, two.Tries);
+        Assert.IsLessThan(4000, two.Tries);
+        Assert.AreEqual(4000, many.Tries);
+        Assert.HasCount(4000, all.Select(x => (x[0], x[1], x[2], x[3], x[4])).Distinct().ToArray());
+
+        Assert.IsGreaterThanOrEqualTo(one.BestValue, two.BestValue);
+        Assert.IsGreaterThanOrEqualTo(two.BestValue, many.BestValue);
+
+        for (var i = 0; i < first.Count; i++)
+            CollectionAssert.AreEqual(first[i], more[i]);
+
+        for (var i = 0; i < more.Count; i++)
+            CollectionAssert.AreEqual(more[i], all[i]);
     }
 
     [TestMethod]
@@ -419,6 +506,18 @@ public class ParameterSearchTest
         Assert.AreEqual(0, result.Tries);
         Assert.IsFalse(result.IsLocalBest);
         CollectionAssert.AreEqual(new[] { 0 }, progress.Reports);
+    }
+
+    [TestMethod]
+    public void StartingValuesWithoutNeighboursAreALocalBestAlsoWithASingleTry()
+    {
+        // Act: values outside of the space in every parameter have no neighbours to try.
+        var result = ParameterSearch.Maximize(Plane, [700, 2000], _ => 1, Options with { Budget = 1 });
+
+        // Assert: the stages are gone through once, though the only try is spent.
+        Assert.AreEqual(1, result.Tries);
+        Assert.IsTrue(result.IsLocalBest);
+        Assert.IsFalse(result.IsComplete);
     }
 
     [TestMethod]
@@ -615,7 +714,7 @@ public class ParameterSearchTest
         [
             new() { Budget = 0 }, new() { ScanShare = -0.1 }, new() { ScanShare = 1.1 }, new() { StartShare = 2 },
             new() { Starts = -1 }, new() { EdgeLength = 0 }, new() { EdgeLength = double.NaN },
-            new() { StartDistance = -1 },
+            new() { StartDistance = -1 }, new() { MaxRounds = 0 },
         ];
 
         // Act, Assert

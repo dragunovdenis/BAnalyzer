@@ -49,6 +49,30 @@ public sealed record BacktestRequest(string Exchange, string Symbol, TimeGranula
 public sealed record BacktestOutcome(BacktestReport Report, string Problem, string Warning);
 
 /// <summary>
+/// The stored history a backtest replays.
+/// </summary>
+/// <param name="Candles">The candles of the coin, the oldest first; the first one is a valid one.</param>
+/// <param name="AuxiliaryCandles">The candles of the second coins the bots need, by symbol.</param>
+/// <param name="Warnings">What to keep in mind about the history.</param>
+internal sealed record BacktestHistory(IReadOnlyList<KLine> Candles,
+    IReadOnlyDictionary<string, IReadOnlyList<KLine>> AuxiliaryCandles, IReadOnlyList<string> Warnings)
+{
+    /// <summary>
+    /// Returns this history from the given moment on: what would have been loaded from that moment.
+    /// A history that begins there or later is returned as it is.
+    /// </summary>
+    public BacktestHistory From(DateTime fromUtc) => Candles.Count == 0 || Candles[0].OpenTime >= fromUtc
+        ? this
+        : this with
+        {
+            Candles = BacktestRunner.TrimInvalidStart(Candles.SkipWhile(x => x.OpenTime < fromUtc).ToArray()),
+            AuxiliaryCandles = AuxiliaryCandles.ToDictionary(x => x.Key,
+                x => (IReadOnlyList<KLine>)x.Value.SkipWhile(y => y.OpenTime < fromUtc).ToArray(),
+                StringComparer.OrdinalIgnoreCase),
+        };
+}
+
+/// <summary>
 /// Makes a backtest from a request: brings the history up to date, prepares the bots and replays them.
 /// </summary>
 public static class BacktestRunner
@@ -144,7 +168,7 @@ public static class BacktestRunner
     /// Returns what is wrong with the given request, or "null" if it can be carried out.
     /// What is wrong is said before anything is downloaded.
     /// </summary>
-    private static string GetProblem(BacktestRequest request, string symbol, IReadOnlyList<BotDefinition> bots)
+    internal static string GetProblem(BacktestRequest request, string symbol, IReadOnlyList<BotDefinition> bots)
     {
         if (string.IsNullOrEmpty(request.Exchange) || string.IsNullOrEmpty(symbol))
             return "Select an exchange and a symbol.";
@@ -179,88 +203,153 @@ public static class BacktestRunner
     }
 
     /// <summary>
+    /// Returns the given bot made ready to be tested on the market of the given context. A bot that can't be
+    /// tested does not stop the others: it says why (<see cref="PreparedBot.Problem"/>).
+    /// </summary>
+    internal static PreparedBot Prepare(BotDefinition definition, BotContext context) =>
+        BotCatalog.Find(definition)?.Prepare(definition, context) ??
+        new UnusableBot("This kind of bot is not known to this version of the program.");
+
+    /// <summary>
+    /// Returns why none of the given bots can be tested.
+    /// </summary>
+    internal static string DescribeNoneUsable(IReadOnlyList<BotDefinition> definitions,
+        IReadOnlyList<PreparedBot> bots) => definitions.Count == 1
+        ? $"{BotCatalog.Describe(definitions[0])} can't be tested. {bots[0].Problem}"
+        : $"None of the bots can be tested. {BotCatalog.Describe(definitions[0])}: {bots[0].Problem}";
+
+    /// <summary>
+    /// Returns the moment the history of the given request has to begin at for bots that need the given
+    /// number of candles before the candle of their first decision. Every bot is to make its first decision
+    /// right before the period, so the history starts as many candles earlier as the slowest of them needs.
+    /// Each of them is then given its own part of that history (see <see cref="Backtester"/>).
+    /// </summary>
+    internal static DateTime GetLoadFrom(BacktestRequest request, int warmUp)
+    {
+        var margin = request.Granularity.Span * (warmUp + 1);
+        return request.FromUtc - DateTime.MinValue > margin ? request.FromUtc - margin : DateTime.MinValue;
+    }
+
+    /// <summary>
+    /// Returns the index of the first candle of the tested period among the given candles. The first decision
+    /// is made after the candle before the period, so the period can't start at the first candle.
+    /// </summary>
+    internal static int GetFirstIndex(IReadOnlyList<KLine> candles, DateTime fromUtc) =>
+        Math.Max(1, candles.TakeWhile(x => x.OpenTime < fromUtc).Count());
+
+    /// <summary>
+    /// Brings the history of the given request up to date and returns it from the given moment on, with
+    /// that of the given second coins.
+    /// </summary>
+    /// <param name="store">The storage the history is kept in.</param>
+    /// <param name="client">The exchange the missing history is downloaded from.</param>
+    /// <param name="request">What to backtest.</param>
+    /// <param name="symbol">The symbol of the request, as it is stored.</param>
+    /// <param name="loadFrom">The moment the history begins at (see <see cref="GetLoadFrom"/>).</param>
+    /// <param name="auxiliarySymbols">The symbols of the second coins the bots need.</param>
+    /// <param name="utcNow">The current time (UTC).</param>
+    /// <param name="progress">Is told what is going on, or "null".</param>
+    /// <param name="cancellationToken">Cancels the loading.</param>
+    internal static async Task<BacktestHistory> LoadAsync(HistoryStore store, IClientCached client,
+        BacktestRequest request, string symbol, DateTime loadFrom, IEnumerable<string> auxiliarySymbols,
+        DateTime utcNow, IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        var warnings = new List<string>();
+
+        async Task<IReadOnlyList<KLine>> LoadSymbolAsync(string loadedSymbol)
+        {
+            progress?.Report($"Updating the history of {loadedSymbol}…");
+            var (loaded, updateProblem) = await store.UpdateAndGetClosedKLinesAsync(client, request.Exchange,
+                loadedSymbol, request.Granularity, loadFrom, request.ToUtc, utcNow, null, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (updateProblem != null)
+                warnings.Add($"The history of {loadedSymbol} could not be brought up to date; " +
+                             "the backtest uses what was stored before.");
+
+            return loaded;
+        }
+
+        var candles = TrimInvalidStart(await LoadSymbolAsync(symbol).ConfigureAwait(false));
+        var auxiliaryCandles = new Dictionary<string, IReadOnlyList<KLine>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var auxiliarySymbol in auxiliarySymbols.Where(x => !string.IsNullOrEmpty(x)))
+            if (!auxiliaryCandles.ContainsKey(auxiliarySymbol))
+                auxiliaryCandles[auxiliarySymbol] = await LoadSymbolAsync(auxiliarySymbol).ConfigureAwait(false);
+
+        return new BacktestHistory(candles, auxiliaryCandles, warnings);
+    }
+
+    /// <summary>
     /// Makes the requested backtest; unexpected failures are left to the caller.
     /// </summary>
     private static async Task<BacktestOutcome> RunCheckedAsync(HistoryStore store, IClientCached client,
         BacktestRequest request, DateTime utcNow, IProgress<string> progress, CancellationToken cancellationToken)
     {
-        var (exchange, symbol, granularity) = (request.Exchange, request.Symbol?.Trim().ToUpperInvariant(),
-            request.Granularity);
+        var symbol = request.Symbol?.Trim().ToUpperInvariant();
         var definitions = request.Bots ?? BotCatalog.CreateDefaultDefinitions();
 
         if (GetProblem(request, symbol, definitions) is { } problem)
             return Fail(problem);
 
         // What the bots share (a network that several of them follow) lives as long as the context.
-        using var context = new BotContext(exchange, symbol, granularity, request.ModelsFolder);
+        using var context = new BotContext(request.Exchange, symbol, request.Granularity, request.ModelsFolder);
         var bots = new List<PreparedBot>();
 
         try
         {
-            // A bot that can't be tested does not stop the others: it is reported with the reason.
             foreach (var definition in definitions)
-                bots.Add(BotCatalog.Find(definition)?.Prepare(definition, context) ??
-                         new UnusableBot("This kind of bot is not known to this version of the program."));
+                bots.Add(Prepare(definition, context));
 
             var usable = bots.Where(x => x.Problem == null).ToArray();
 
             if (usable.Length == 0)
-                return Fail(definitions.Count == 1
-                    ? $"{BotCatalog.Describe(definitions[0])} can't be tested. {bots[0].Problem}"
-                    : $"None of the bots can be tested. {BotCatalog.Describe(definitions[0])}: {bots[0].Problem}");
+                return Fail(DescribeNoneUsable(definitions, bots));
 
-            // Every bot is to make its first decision right before the period, so the history
-            // starts as many candles earlier as the slowest of them needs. Each of them is then
-            // given its own part of that history (see "Backtester").
-            var margin = granularity.Span * (usable.Max(x => x.WarmUp) + 1);
-            var loadFrom = request.FromUtc - DateTime.MinValue > margin ? request.FromUtc - margin : DateTime.MinValue;
-            var warnings = new List<string>();
+            var history = await LoadAsync(store, client, request, symbol,
+                GetLoadFrom(request, usable.Max(x => x.WarmUp)), usable.Select(x => x.AuxiliarySymbol), utcNow,
+                progress, cancellationToken).ConfigureAwait(false);
 
-            async Task<IReadOnlyList<KLine>> LoadAsync(string loadedSymbol)
-            {
-                progress?.Report($"Updating the history of {loadedSymbol}…");
-                var (loaded, updateProblem) = await store.UpdateAndGetClosedKLinesAsync(client, exchange, loadedSymbol,
-                    granularity, loadFrom, request.ToUtc, utcNow, null, cancellationToken).ConfigureAwait(false);
-
-                if (updateProblem != null)
-                    warnings.Add($"The history of {loadedSymbol} could not be brought up to date; " +
-                                 "the backtest uses what was stored before.");
-
-                return loaded;
-            }
-
-            var candles = TrimInvalidStart(await LoadAsync(symbol).ConfigureAwait(false));
-            var auxiliaryCandles = new Dictionary<string, IReadOnlyList<KLine>>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var auxiliarySymbol in usable.Select(x => x.AuxiliarySymbol).Where(x => !string.IsNullOrEmpty(x)))
-                if (!auxiliaryCandles.ContainsKey(auxiliarySymbol))
-                    auxiliaryCandles[auxiliarySymbol] = await LoadAsync(auxiliarySymbol).ConfigureAwait(false);
-
-            // The first decision is made after the candle before the period,
-            // so the period can't start at the first candle.
-            var first = Math.Max(1, candles.TakeWhile(x => x.OpenTime < request.FromUtc).Count());
-
-            if (first >= candles.Count)
+            if (GetFirstIndex(history.Candles, request.FromUtc) >= history.Candles.Count)
                 return Fail($"There are no candles of {symbol} in the period to test.");
 
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report("Replaying the bots…");
-
-            return await Task.Run(() =>
-            {
-                var report = Replay(definitions, bots, candles, auxiliaryCandles, first, request.Options, warnings);
-
-                if (report.Begin > request.FromUtc + granularity.Span)
-                    warnings.Add($"The history of {symbol} begins later than the period to test.");
-
-                return new BacktestOutcome(report, null, warnings.Count > 0 ? string.Join(" ", warnings) : null);
-            }, cancellationToken).ConfigureAwait(false);
+            return await Task.Run(() => Replay(request, symbol, definitions, bots, history), cancellationToken)
+                .ConfigureAwait(false);
         }
         finally
         {
             foreach (var bot in bots)
                 bot.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Replays the given prepared bots of the given request on the given history.
+    /// </summary>
+    /// <param name="request">What to backtest.</param>
+    /// <param name="symbol">The symbol of the request, as it is stored.</param>
+    /// <param name="definitions">The definitions of the bots.</param>
+    /// <param name="bots">The prepared bots of the definitions.</param>
+    /// <param name="history">The history, from the moment the bots need it from (see
+    /// <see cref="GetLoadFrom"/>).</param>
+    internal static BacktestOutcome Replay(BacktestRequest request, string symbol,
+        IReadOnlyList<BotDefinition> definitions, IReadOnlyList<PreparedBot> bots, BacktestHistory history)
+    {
+        var candles = history.Candles;
+        var first = GetFirstIndex(candles, request.FromUtc);
+
+        if (first >= candles.Count)
+            return Fail($"There are no candles of {symbol} in the period to test.");
+
+        var warnings = history.Warnings.ToList();
+        var report = Replay(definitions, bots, candles, history.AuxiliaryCandles, first, request.Options, warnings);
+
+        if (report.Begin > request.FromUtc + request.Granularity.Span)
+            warnings.Add($"The history of {symbol} begins later than the period to test.");
+
+        return new BacktestOutcome(report, null, warnings.Count > 0 ? string.Join(" ", warnings) : null);
     }
 
     /// <summary>
@@ -339,6 +428,6 @@ public static class BacktestRunner
     /// <summary>
     /// Returns the given candles without the invalid ones at the beginning.
     /// </summary>
-    private static IReadOnlyList<KLine> TrimInvalidStart(IReadOnlyList<KLine> candles) =>
+    internal static IReadOnlyList<KLine> TrimInvalidStart(IReadOnlyList<KLine> candles) =>
         candles.SkipWhile(x => x == null || x.IsInvalid()).ToArray();
 }

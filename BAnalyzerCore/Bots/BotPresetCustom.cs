@@ -15,6 +15,8 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzerCore.Optimization;
+
 namespace BAnalyzerCore.Bots;
 
 /// <summary>
@@ -93,7 +95,7 @@ public sealed class CustomPreset : BotPreset
         "The period counts candles, not days. The bot needs that many candles before the period to test, " +
         "and ten times as many for the RSI.",
         "20 for an average or a band, 14 for the RSI."))
-        .When(x => Watches(x, Average, Band, Rsi));
+        .When(x => Watches(x, Average, Band, Rsi)).AsPeriod();
 
     /// <summary>
     /// The period of the short average.
@@ -106,7 +108,7 @@ public sealed class CustomPreset : BotPreset
         "earlier and more often.\n" +
         "A longer one, close to the long period, keeps the indicator near zero and makes it slow.\n" +
         "It must be smaller than the long period. With 1 the short average is the price itself.",
-        "5, 10 or 20.")).When(x => Watches(x, Averages));
+        "5, 10 or 20.")).When(x => Watches(x, Averages)).AsPeriod();
 
     /// <summary>
     /// The period of the long average.
@@ -118,7 +120,7 @@ public sealed class CustomPreset : BotPreset
         "A shorter one, close to the short period, makes the two averages nearly the same, so the " +
         "indicator stays near zero and passes it on small moves.\n" +
         "It must be larger than the short period. The bot needs that many candles before the period to test.",
-        "50, 100 or 200.")).When(x => Watches(x, Averages));
+        "50, 100 or 200.")).When(x => Watches(x, Averages)).AsPeriod();
 
     /// <summary>
     /// The period of the fast average of the MACD.
@@ -130,7 +132,7 @@ public sealed class CustomPreset : BotPreset
         "A shorter one makes the MACD line react to fresh moves sooner.\n" +
         "A longer one, close to the slow period, leaves a MACD line near zero that reacts late.\n" +
         "It must be smaller than the slow period.",
-        "12.")).When(x => Watches(x, Macd));
+        "12.")).When(x => Watches(x, Macd)).AsPeriod();
 
     /// <summary>
     /// The period of the slow average of the MACD.
@@ -142,7 +144,7 @@ public sealed class CustomPreset : BotPreset
         "A shorter one, close to the fast period, makes it small and quick to turn.\n" +
         "It must be larger than the fast period. The bot needs five times the slow and the signal period " +
         "together in candles before the period to test.",
-        "26.")).When(x => Watches(x, Macd));
+        "26.")).When(x => Watches(x, Macd)).AsPeriod();
 
     /// <summary>
     /// The period of the signal line of the MACD.
@@ -153,7 +155,7 @@ public sealed class CustomPreset : BotPreset
         "A shorter one keeps the signal line close to the MACD line: the indicator is small and changes " +
         "its sign at every small turn.\n" +
         "A longer one makes the indicator larger and its changes of sign rarer and later.",
-        "9.")).When(x => Watches(x, Macd));
+        "9.")).When(x => Watches(x, Macd)).AsPeriod();
 
     /// <summary>
     /// The half-width of the Bollinger band.
@@ -210,7 +212,7 @@ public sealed class CustomPreset : BotPreset
         "20, without having put everything in at 35.\n" +
         "More steps mean more trades with smaller parts. The buy levels are spread between the first and " +
         "the last buy level.",
-        "1; 3 to 10 for a bot that buys in portions."));
+        "1; 3 to 10 for a bot that buys in portions.")).NotSearched();
 
     /// <summary>
     /// The buy level of the first step.
@@ -314,6 +316,39 @@ public sealed class CustomPreset : BotPreset
         Indicator, Period, ShortPeriod, LongPeriod, FastPeriod, SlowPeriod, SignalPeriod, Width, NetworkFile,
         Direction, Steps, FirstLevel, LastLevel, SellDistance, Units, Spacing,
     ];
+
+    /// <summary>
+    /// The largest number of decimals levels in percent are tried with.
+    /// </summary>
+    private const int PercentDecimals = 2;
+
+    /// <summary>
+    /// The levels are tried within the range of what the bot watches: the prices, or the values its indicator
+    /// took with the parameters the bot has now. The distance to the sell level is tried up to the width of
+    /// that range.
+    /// </summary>
+    protected override SearchDimension GetSearchDimension(BotDefinition definition, BotParameter parameter,
+        BotSearchMarket market)
+    {
+        if (parameter.Key != FirstLevel.Key && parameter.Key != LastLevel.Key && parameter.Key != SellDistance.Key)
+            return base.GetSearchDimension(definition, parameter, market);
+
+        var isPrice = Watches(definition, Price);
+        var isPercent = isPrice && GetValue(definition, Units) == PriceUnits.Percent;
+        var (lowest, highest) = isPrice ? market.GetPriceRange(isPercent) : market.GetValueRange();
+        var maxDecimals = isPercent ? PercentDecimals : parameter.Decimals;
+
+        if (parameter.Key != SellDistance.Key)
+            return CreateDimension(parameter, lowest, highest, maxDecimals);
+
+        // A bot that buys what fell must sell above the level it buys at: its smallest distance is one step.
+        var distance = CreateDimension(parameter, 0, highest - lowest, maxDecimals);
+        return distance == null || GetValue(definition, Direction) == Trend
+            ? distance
+            : distance.Step < distance.Max
+                ? new SearchDimension(distance.Key, distance.Step, distance.Max, distance.Decimals)
+                : null;
+    }
 
     /// <summary>
     /// The levels and the direction of a bot with a valid definition.

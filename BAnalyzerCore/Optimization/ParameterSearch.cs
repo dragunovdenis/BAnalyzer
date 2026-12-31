@@ -28,13 +28,20 @@ public sealed record ParameterSearchOptions
     public int Budget { get; init; } = 4000;
 
     /// <summary>
-    /// The share of the budget that is spent on the scan of the whole space.
+    /// The share of the budget that is spent on the scan of the whole space; in a later round, the share of
+    /// what is left of the budget.
     /// </summary>
     public double ScanShare { get; init; } = 0.5;
 
     /// <summary>
-    /// The number of points a refinement with <see cref="NelderMead"/> is started from: the best ones of the
-    /// scan and of the starting values.
+    /// How many times the stages are gone through at most. A round usually ends at a point no single step
+    /// improves before the budget is spent; the next one goes on with what is left of it, elsewhere.
+    /// </summary>
+    public int MaxRounds { get; init; } = 5;
+
+    /// <summary>
+    /// The number of points a refinement with <see cref="NelderMead"/> is started from in each round: the best
+    /// ones of the scans and of the starting values.
     /// </summary>
     public int Starts { get; init; } = 4;
 
@@ -92,7 +99,12 @@ public sealed record SearchResult(IReadOnlyList<decimal> Best, double BestValue,
 /// best neighbour is taken, until none is better.</item>
 /// </list>
 /// <para>
-/// A space with no more points than the budget is not searched but tried completely. If the scan finds no
+/// A round of these stages usually ends before the budget is spent. The search then goes through them again
+/// with what is left: another scan, and refinements from the best points that lie apart from those the
+/// earlier refinements were started from. So the rest of the budget goes into other parts of the space.
+/// </para>
+/// <para>
+/// A space with no more points than the budget is not searched but tried completely. If a scan finds no
 /// point the function has a value at, the search ends with it: there is nothing to refine.
 /// </para>
 /// <para>
@@ -139,9 +151,9 @@ public static class ParameterSearch
         if (start != null && start.Count != space.Dimensions.Count)
             throw new ArgumentException("The number of values is not that of the parameters.", nameof(start));
 
-        if (options.Budget < 1 || options.Starts < 0)
+        if (options.Budget < 1 || options.Starts < 0 || options.MaxRounds < 1)
             throw new ArgumentOutOfRangeException(nameof(options),
-                "The budget must be at least 1 and the number of starts not negative.");
+                "The budget and the number of rounds must be at least 1, the number of starts not negative.");
 
         if (!(options.ScanShare >= 0 && options.ScanShare <= 1 && options.StartShare >= 0 && options.StartShare <= 1))
             throw new ArgumentOutOfRangeException(nameof(options), "A share of the budget is from 0 to 1.");
@@ -187,6 +199,16 @@ public static class ParameterSearch
         /// The points of the space the function has a value at, in the order they were tried in.
         /// </summary>
         private readonly List<(decimal[] Values, double Value)> _points = new();
+
+        /// <summary>
+        /// The points the refinements so far were started from.
+        /// </summary>
+        private readonly List<double[]> _starts = new();
+
+        /// <summary>
+        /// The random numbers the points of the scans are made of.
+        /// </summary>
+        private readonly Random _random = new(options.Seed);
 
         /// <summary>
         /// The values the function is highest at so far, or "null".
@@ -255,11 +277,17 @@ public static class ParameterSearch
                 foreach (var values in space.Enumerate())
                     TryGet(values, out _);
             else
-            {
-                Scan();
-                Refine();
-                isLocalBest = Climb();
-            }
+                for (var round = 0; round < options.MaxRounds && (round == 0 || _tried.Count < options.Budget); round++)
+                {
+                    var tried = _tried.Count;
+                    Scan(round == 0 ? options.Budget : options.Budget - tried);
+                    Refine();
+                    isLocalBest = Climb();
+
+                    // A round that has found nothing to try has nothing left to do, and so has the next one.
+                    if (_tried.Count == tried || _best == null)
+                        break;
+                }
 
             // A search that was cancelled during its last try has no result either.
             cancellationToken.ThrowIfCancellationRequested();
@@ -271,12 +299,13 @@ public static class ParameterSearch
         }
 
         /// <summary>
-        /// Tries points that are spread evenly over the whole space.
+        /// Tries points that are spread evenly over the whole space: as many as the share of the scan in the
+        /// given number of tries.
         /// </summary>
-        private void Scan()
+        private void Scan(int tries)
         {
-            var count = (int)(options.Budget * options.ScanShare);
-            var random = new Random(options.Seed);
+            var count = (int)(tries * options.ScanShare);
+            var random = _random;
             var coordinates = new double[count][];
 
             for (var i = 0; i < count; i++)
@@ -305,12 +334,13 @@ public static class ParameterSearch
         }
 
         /// <summary>
-        /// Returns the best points tried so far that keep the required distance from each other,
-        /// the best one first.
+        /// Returns the best points tried so far that keep the required distance from each other and from the
+        /// points earlier refinements were started from, the best one first.
         /// </summary>
         private List<double[]> SelectStarts()
         {
             var result = new List<double[]>();
+            var earlier = _starts.ToArray();
 
             // The sorting keeps the order of equal values, so the first one found comes first.
             foreach (var (values, _) in _points.OrderByDescending(x => x.Value))
@@ -320,10 +350,11 @@ public static class ParameterSearch
 
                 var candidate = space.GetCoordinates(values);
 
-                if (result.All(x => GetDistance(x, candidate) >= options.StartDistance))
+                if (result.Concat(earlier).All(x => GetDistance(x, candidate) >= options.StartDistance))
                     result.Add(candidate);
             }
 
+            _starts.AddRange(result);
             return result;
         }
 

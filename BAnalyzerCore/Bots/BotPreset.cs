@@ -16,6 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzerCore.DataStructures;
+using BAnalyzerCore.Optimization;
 
 namespace BAnalyzerCore.Bots;
 
@@ -50,6 +51,7 @@ public sealed record BotContext(string Exchange, string Symbol, TimeGranularity 
     /// <summary>
     /// Returns the thing with the given key that the bots of this market share; it is created on the first
     /// request and released with the context. So two bots that follow the same network load it once.
+    /// Several threads can ask at the same time.
     /// </summary>
     /// <param name="key">The key of the thing.</param>
     /// <param name="create">Creates the thing.</param>
@@ -58,12 +60,15 @@ public sealed record BotContext(string Exchange, string Symbol, TimeGranularity 
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(create);
 
-        if (_shared.TryGetValue(key, out var existing))
-            return existing as T ?? throw new InvalidOperationException($"\"{key}\" is shared as another type.");
+        lock (_shared)
+        {
+            if (_shared.TryGetValue(key, out var existing))
+                return existing as T ?? throw new InvalidOperationException($"\"{key}\" is shared as another type.");
 
-        var result = create() ?? throw new InvalidOperationException($"\"{key}\" could not be created.");
-        _shared[key] = result;
-        return result;
+            var result = create() ?? throw new InvalidOperationException($"\"{key}\" could not be created.");
+            _shared[key] = result;
+            return result;
+        }
     }
 
     /// <summary>
@@ -75,6 +80,47 @@ public sealed record BotContext(string Exchange, string Symbol, TimeGranularity 
             shared.Dispose();
 
         _shared.Clear();
+    }
+}
+
+/// <summary>
+/// What a search for the best parameters of a bot knows of the market: the part of the tested period the
+/// parameters are tuned on.
+/// </summary>
+/// <param name="CandleCount">The number of candles of that part.</param>
+/// <param name="StartPrice">The price the bot starts at: the close of the candle before the period.</param>
+/// <param name="LowestPrice">The lowest price of that part.</param>
+/// <param name="HighestPrice">The highest price of that part.</param>
+/// <param name="LowestValue">The lowest value the indicator of the bot took in that part, with the parameters
+/// the bot has now; not a number if it had none.</param>
+/// <param name="HighestValue">The highest value the indicator took in that part.</param>
+public sealed record BotSearchMarket(int CandleCount, double StartPrice, double LowestPrice, double HighestPrice,
+    double LowestValue, double HighestValue)
+{
+    /// <summary>
+    /// The part of a range that is added at each of its ends: the best level may lie a little outside of
+    /// what was seen.
+    /// </summary>
+    private const double Margin = 0.1;
+
+    /// <summary>
+    /// Returns the range of the prices of the part, a little widened, as prices or in percent of the price
+    /// the bot starts at. The lower end stays a price: above zero, or above -100 %.
+    /// </summary>
+    public (double Lowest, double Highest) GetPriceRange(bool inPercent)
+    {
+        var margin = Margin * (HighestPrice - LowestPrice);
+        var (lowest, highest) = (Math.Max(LowestPrice - margin, LowestPrice / 2), HighestPrice + margin);
+        return inPercent ? ((lowest / StartPrice - 1) * 100, (highest / StartPrice - 1) * 100) : (lowest, highest);
+    }
+
+    /// <summary>
+    /// Returns the range of the values the indicator of the bot took in the part, a little widened.
+    /// </summary>
+    public (double Lowest, double Highest) GetValueRange()
+    {
+        var margin = Margin * (HighestValue - LowestValue);
+        return (LowestValue - margin, HighestValue + margin);
     }
 }
 
@@ -249,6 +295,72 @@ public abstract class BotPreset
     /// Returns what is wrong with the valid values of the given definition taken together, or "null".
     /// </summary>
     protected virtual string GetCombinationProblem(BotDefinition definition) => null;
+
+    /// <summary>
+    /// A period is searched up to the number of candles the parameters are tuned on, divided by this. With a
+    /// longer one a bot makes a handful of trades, and what they bring is luck.
+    /// </summary>
+    public const int CandlesPerLongestPeriod = 5;
+
+    /// <summary>
+    /// A range that is made of prices or of the values of an indicator is given as many decimals as it takes
+    /// to have at least this many values, if the parameter allows that many. A wide range has more of them
+    /// without any decimals.
+    /// </summary>
+    private const int ValuesOfRange = 1000;
+
+    /// <summary>
+    /// Returns the parameters of the bot with the given definition that a search for the best values may
+    /// change, each with the values it is tried with on the given market. The parameters that decide what the
+    /// bot is (choices, a network, the number of steps) are not among them.
+    /// </summary>
+    public IReadOnlyList<SearchDimension> GetSearchSpace(BotDefinition definition, BotSearchMarket market)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(market);
+        return Parameters.Where(x => x.IsSearched && x.AppliesTo(definition))
+            .Select(x => GetSearchDimension(definition, x, market)).Where(x => x != null).ToArray();
+    }
+
+    /// <summary>
+    /// Returns the values the given parameter of the bot with the given definition is tried with on the given
+    /// market, or "null" if it is left as it is. Unless a preset knows better, these are the allowed values;
+    /// a period is tried on a logarithmic scale, up to a part of the candles (see
+    /// <see cref="CandlesPerLongestPeriod"/>).
+    /// </summary>
+    protected virtual SearchDimension GetSearchDimension(BotDefinition definition, BotParameter parameter,
+        BotSearchMarket market)
+    {
+        if (!parameter.IsPeriod)
+            return new SearchDimension(parameter.Key, parameter.Min, parameter.Max, parameter.Decimals);
+
+        var longest = Math.Clamp(market.CandleCount / CandlesPerLongestPeriod, parameter.Min, parameter.Max);
+        return new SearchDimension(parameter.Key, parameter.Min, longest, 0, parameter.Min > 0);
+    }
+
+    /// <summary>
+    /// Returns the values the given parameter is tried with if they are to cover the given range: the allowed
+    /// ones within it, with as few decimals as it takes to tell at least a thousand of them apart and no more
+    /// than given. Returns "null" if there are no two such values.
+    /// </summary>
+    protected static SearchDimension CreateDimension(BotParameter parameter, double lowest, double highest,
+        int maxDecimals)
+    {
+        if (!(double.IsFinite(lowest) && double.IsFinite(highest) && lowest < highest))
+            return null;
+
+        var (decimals, step) = (0, 1m);
+
+        for (var scale = 1.0; decimals < Math.Min(maxDecimals, parameter.Decimals) &&
+                              (highest - lowest) * scale < ValuesOfRange; scale *= 10)
+            (decimals, step) = (decimals + 1, step / 10);
+
+        // The ends are rounded towards each other, so that they stay within the range and the allowed values.
+        decimal Limit(double value) => (decimal)Math.Clamp(value, (double)parameter.Min, (double)parameter.Max);
+        var min = decimal.Ceiling(Limit(lowest) / step) * step;
+        var max = decimal.Floor(Limit(highest) / step) * step;
+        return min < max ? new SearchDimension(parameter.Key, min, max, decimals) : null;
+    }
 
     /// <summary>
     /// Returns the name of the bot with the given definition, e.g. "SMA(20)";

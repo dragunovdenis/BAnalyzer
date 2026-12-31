@@ -223,7 +223,7 @@ public static class Backtester
     /// <summary>
     /// What the candles of a backtest have in common for all the bots.
     /// </summary>
-    private sealed class Timeline
+    internal sealed class Timeline
     {
         /// <summary>
         /// The closing prices; a candle without trading repeats the price of the one before it.
@@ -300,6 +300,50 @@ public static class Backtester
     {
         ArgumentNullException.ThrowIfNull(candles);
         ArgumentNullException.ThrowIfNull(bots);
+        var prepared = Prepare(candles, first, options);
+        return prepared.Header with { Bots = bots.Select(prepared.Replay).ToArray() };
+    }
+
+    /// <summary>
+    /// A backtest whose candles are made ready: any number of bots can be replayed on them, one after the
+    /// other or at the same time, without that work being done again for each.
+    /// </summary>
+    internal sealed class Prepared
+    {
+        /// <summary>
+        /// What the candles have in common for all the bots.
+        /// </summary>
+        private readonly Timeline _timeline;
+
+        /// <summary>
+        /// The fee charged on every purchase and sale.
+        /// </summary>
+        private readonly double _feeRate;
+
+        /// <summary>
+        /// The report of the backtest without its bots.
+        /// </summary>
+        public BacktestReport Header { get; }
+
+        /// <summary>
+        /// Constructor.
+        /// </summary>
+        internal Prepared(BacktestReport header, Timeline timeline, double feeRate) =>
+            (Header, _timeline, _feeRate) = (header, timeline, feeRate);
+
+        /// <summary>
+        /// Replays the given bot and returns its result, as <see cref="Run"/> does for each of its bots.
+        /// </summary>
+        public BotResult Replay(LadderSetup setup) => Backtester.Replay(setup, Header.Begin, _timeline, _feeRate);
+    }
+
+    /// <summary>
+    /// Makes the given candles ready for bots to be replayed on them (see <see cref="Run"/> for the
+    /// parameters).
+    /// </summary>
+    internal static Prepared Prepare(IReadOnlyList<KLine> candles, int first, BacktestOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(candles);
         ArgumentNullException.ThrowIfNull(options);
 
         if (!(options.FeeRate >= 0 && options.FeeRate < 1))
@@ -321,7 +365,7 @@ public static class Backtester
         timeline.CheckFrom = GetCheckFrom(timeline.Days.Length, options.CheckShare);
         var last = candles.Count - 1;
 
-        return new BacktestReport
+        return new Prepared(new BacktestReport
         {
             Begin = candles[first].OpenTime,
             End = candles[last].CloseTime,
@@ -333,8 +377,7 @@ public static class Backtester
             Months = timeline.Days
                 .Select((x, i) => (Month: new DateTime(x.Year, x.Month, 1), Regime: timeline.RegimeOf[i]))
                 .Distinct().GroupBy(x => x.Regime).ToDictionary(x => x.Key, x => x.Count()),
-            Bots = bots.Select(x => Replay(x, candles[first].OpenTime, timeline, options.FeeRate)).ToArray(),
-        };
+        }, timeline, options.FeeRate);
     }
 
     /// <summary>

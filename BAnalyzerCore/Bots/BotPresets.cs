@@ -72,7 +72,7 @@ public sealed class MovingAveragePreset : BotPreset
         "A long average reacts slowly: few trades and fewer false alarms, but the bot enters a rise late and " +
         "leaves a fall late.\n" +
         "The period counts candles, not days: 20 means 20 hours on one-hour candles and 20 days on daily ones.",
-        "10 and 20 for a fast bot, 50 for a medium one, 100 and 200 for a slow one."));
+        "10 and 20 for a fast bot, 50 for a medium one, 100 and 200 for a slow one.")).AsPeriod();
 
     /// <inheritdoc/>
     public override string Id => "sma";
@@ -126,7 +126,7 @@ public sealed class CrossoverPreset : BotPreset
             "A longer one, close to the long period, makes the averages cross rarely and late.\n" +
             "It must be smaller than the long period. With 1 the short average is the price itself, and the " +
             "bot is the \"SMA\" bot of the long period.",
-            "5, 10 or 20, with a long period two to five times as long."));
+            "5, 10 or 20, with a long period two to five times as long.")).AsPeriod();
 
     /// <summary>
     /// The period of the long average.
@@ -140,7 +140,7 @@ public sealed class CrossoverPreset : BotPreset
             "A shorter one, close to the short period, makes the bot notice a turn sooner, but the two averages " +
             "are then nearly the same and cross on small moves: more trades and more false signals.\n" +
             "It must be larger than the short period. The further apart the two are, the later the signals.",
-            "50, 100 or 200. The pair 50 and 200 on daily candles is the classic \"golden cross\"."));
+            "50, 100 or 200. The pair 50 and 200 on daily candles is the classic \"golden cross\".")).AsPeriod();
 
     /// <inheritdoc/>
     public override string Id => "crossover";
@@ -206,7 +206,8 @@ public sealed class MacdPreset : BotPreset
         "A longer one, close to the slow period, leaves little difference between the two averages: the MACD " +
         "line stays near zero and reacts late, and what makes it cross its signal line is mostly noise.\n" +
         "It must be smaller than the slow period.",
-        "12, with a slow period of 26 and a signal period of 9: the settings of the author of the indicator."));
+        "12, with a slow period of 26 and a signal period of 9: the settings of the author of the indicator."))
+        .AsPeriod();
 
     /// <summary>
     /// The period of the slow average.
@@ -221,7 +222,7 @@ public sealed class MacdPreset : BotPreset
         "the MACD line is small and turns at every little move, so the bot trades more, and more on noise.\n" +
         "It must be larger than the fast period. The bot needs five times the slow and the signal period " +
         "together in candles before the period to test, so a long one needs a long history.",
-        "26, about twice the fast period."));
+        "26, about twice the fast period.")).AsPeriod();
 
     /// <summary>
     /// The period of the signal line.
@@ -236,7 +237,7 @@ public sealed class MacdPreset : BotPreset
             "A longer one waits for a clearer turn: fewer trades, later signals.\n" +
             "It is at least 2: with 1 the signal line would be the MACD line itself, and the bot would never " +
             "hold the coin.",
-            "9."));
+            "9.")).AsPeriod();
 
     /// <inheritdoc/>
     public override string Id => "macd";
@@ -302,7 +303,7 @@ public sealed class BollingerPreset : BotPreset
         "leaves them more often, so the bot trades more.\n" +
         "A longer period gives steadier bands that describe a longer stretch of the market; the bot trades " +
         "less and holds longer.",
-        "20, the setting of the author of the indicator; 10 for a faster bot, 50 for a slower one."));
+        "20, the setting of the author of the indicator; 10 for a faster bot, 50 for a slower one.")).AsPeriod();
 
     /// <summary>
     /// The half-width of the bands.
@@ -615,24 +616,32 @@ public sealed class NetworkPreset : BotPreset
         private double[] _probabilities;
 
         /// <summary>
+        /// Lets one thread at a time make predictions.
+        /// </summary>
+        private readonly object _gate = new();
+
+        /// <summary>
         /// The network.
         /// </summary>
         public PredictorModel Model => model;
 
         /// <summary>
         /// Returns, for each of the given candles, the probability that the next one closes higher.
-        /// The predictions for the same lists of candles are made once.
+        /// The predictions for the same lists of candles are made once, also if several threads ask.
         /// </summary>
         public double[] Predict(IReadOnlyList<KLine> candles, IReadOnlyList<KLine> auxiliaryCandles)
         {
-            if (_probabilities == null || !ReferenceEquals(candles, _candles) ||
-                !ReferenceEquals(auxiliaryCandles, _auxiliaryCandles))
+            lock (_gate)
             {
-                _probabilities = model.PredictSeries(candles, auxiliaryCandles);
-                (_candles, _auxiliaryCandles) = (candles, auxiliaryCandles);
-            }
+                if (_probabilities == null || !ReferenceEquals(candles, _candles) ||
+                    !ReferenceEquals(auxiliaryCandles, _auxiliaryCandles))
+                {
+                    _probabilities = model.PredictSeries(candles, auxiliaryCandles);
+                    (_candles, _auxiliaryCandles) = (candles, auxiliaryCandles);
+                }
 
-            return _probabilities;
+                return _probabilities;
+            }
         }
 
         /// <inheritdoc/>
