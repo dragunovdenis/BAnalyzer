@@ -81,6 +81,19 @@ public static class TechnicalIndicators
     }
 
     /// <summary>
+    /// The shortest period whose sums are made from those of the window before. Below it the mean of an
+    /// array is summed anew, value by value, as fast as its sum is updated, so nothing is slower than it
+    /// was. (The band, and the mean of a part of an array, would gain from a shorter period on already.)
+    /// </summary>
+    private const int ShortestUpdatedPeriod = 16;
+
+    /// <summary>
+    /// The share of an earlier size of it below which an updated sum is made anew: what has left the
+    /// window was far larger than what remains, and has taken digits of the small values with it.
+    /// </summary>
+    private const double SmallestKeptShare = 1.0 / 1024;
+
+    /// <summary>
     /// Simple moving average: the mean of the last <paramref name="period"/> values.
     /// </summary>
     public static double[] Sma(IReadOnlyList<double> values, int period)
@@ -88,20 +101,233 @@ public static class TechnicalIndicators
         Validate(values, period, nameof(period));
 
         var result = Blank(values.Count);
+        Slide(values, period, result, null, null, 0);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Fills the given arrays with the mean of the last <paramref name="period"/> values and, if asked
+    /// for, with the band of the given number of standard deviations (of a population) around it, from
+    /// the first entry that has that many values.
+    /// </summary>
+    /// <param name="values">The series.</param>
+    /// <param name="period">The number of values of a window.</param>
+    /// <param name="means">Gets the means.</param>
+    /// <param name="lower">Gets the lower edge of the band, or "null" if the band is not needed.</param>
+    /// <param name="upper">Gets the upper edge of the band, or "null" if the band is not needed.</param>
+    /// <param name="width">The half-width of the band, in standard deviations.</param>
+    private static void Slide(IReadOnlyList<double> values, int period, double[] means, double[] lower,
+        double[] upper, double width)
+    {
+        if (period >= ShortestUpdatedPeriod)
+        {
+            SlideUpdating(values, period, means, lower, upper, width);
+            return;
+        }
 
         for (var i = period - 1; i < values.Count; i++)
         {
-            // Summed anew for every window: a running sum is faster but
-            // accumulates the rounding errors, and the series are short.
-            var sum = 0.0;
+            means[i] = Sum(values, i, period) / period;
 
-            for (var j = i - period + 1; j <= i; j++)
-                sum += values[j];
+            if (lower == null)
+                continue;
 
-            result[i] = sum / period;
+            var deviation = Math.Sqrt(SumSquares(values, i, period, means[i]) / period);
+
+            lower[i] = means[i] - width * deviation;
+            upper[i] = means[i] + width * deviation;
         }
+    }
+
+    /// <summary>
+    /// Returns the sum of the <paramref name="period"/> values up to the one with the given index, made
+    /// anew, value by value.
+    /// </summary>
+    private static double Sum(IReadOnlyList<double> values, int last, int period)
+    {
+        var result = 0.0;
+
+        for (var i = last - period + 1; i <= last; i++)
+            result += values[i];
 
         return result;
+    }
+
+    /// <summary>
+    /// Returns the sum of the squared distances of the <paramref name="period"/> values up to the one
+    /// with the given index to the given mean of theirs, made anew, value by value.
+    /// </summary>
+    private static double SumSquares(IReadOnlyList<double> values, int last, int period, double mean)
+    {
+        var result = 0.0;
+
+        for (var i = last - period + 1; i <= last; i++)
+            result += (values[i] - mean) * (values[i] - mean);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Adds the given value to a sum that is kept in two parts, the sum as a number of its own and what
+    /// that number is short of, so that the two together are the sum without any rounding.
+    /// </summary>
+    /// <remarks>
+    /// The rounding error of the sum of two numbers is a number itself and can be calculated ("two-sum" of
+    /// D. Knuth). The two parts hold twice the digits of one number, which is all the digits of the sum of
+    /// a window unless its values differ in size by more than about twelve digits. A sum that is beyond
+    /// all numbers ends up as "not a number" here, with the next value at the latest.
+    /// </remarks>
+    private static void Add(ref double sum, ref double rest, double value)
+    {
+        var total = sum + value;
+        var share = total - sum;
+        var error = sum - (total - share) + (value - share);
+
+        rest += error;
+        sum = total + rest;
+        share = sum - total;
+        rest = total - (sum - share) + (rest - share);
+    }
+
+    /// <summary>
+    /// Adds the first of the given values to a sum that is kept in two parts (see <see cref="Add"/>) and
+    /// takes the second one off it, with the same result as doing the one after the other.
+    /// </summary>
+    /// <remarks>
+    /// The difference of the two values is made first, in two parts as well. It does not depend on the
+    /// sum, so a step waits for half as many calculations of the step before as with two additions.
+    /// </remarks>
+    private static void Replace(ref double sum, ref double rest, double entering, double leaving)
+    {
+        var change = entering - leaving;
+        var share = change - entering;
+        var changeRest = entering - (change - share) + (-leaving - share);
+        var total = sum + change;
+
+        share = total - sum;
+        rest += sum - (total - share) + (change - share) + changeRest;
+        sum = total + rest;
+        share = sum - total;
+        rest = total - (sum - share) + (rest - share);
+    }
+
+    /// <summary>
+    /// Does what <see cref="Slide"/> does, by making the sums of a window from those of the window before:
+    /// the value that enters the window is added and the one that leaves is taken off, which costs the
+    /// same for every period.
+    /// </summary>
+    /// <remarks>
+    /// <para>The mean. The sum of the window is kept without any rounding (see <see cref="Add"/>), so the
+    /// mean is the exact sum, rounded once, over the period: it depends on the values of its window alone,
+    /// not on where the series begins, and a bot that is given the last candles only calculates what a
+    /// backtest calculates from all of them. It is within the last digits of the sum made value by value,
+    /// which rounds at every step. A sum that has lost most of the size it had since it was made anew is
+    /// made anew, because values that large can have cost it digits. (A value fifteen digits smaller
+    /// than the others costs a digit as well; that is not looked for, and the last digit of the means
+    /// after it can then be the neighbouring one.) The mean of a run of one value is still made value by
+    /// value: there the price equals its mean, what a rule decides hangs on the last digit, and it is
+    /// the digit it always was. A window with a value that is not a number, and one whose sum is none, is
+    /// summed value by value as well, with the same result as ever.</para>
+    /// <para>The band. The sum of the squared distances to the mean is updated with rounding, so it is
+    /// made anew once per period, when the window has just become a run of one value, and when it has
+    /// lost most of the size it had when it was last made anew or is not a number. A value that leaves
+    /// the window was in it when the sum was last made anew, so nothing large leaves unnoticed. That
+    /// keeps the band within a few last digits of the one made anew for every window, and makes that of
+    /// a run exactly what it was; the last digits elsewhere depend on where the series begins.</para>
+    /// </remarks>
+    private static void SlideUpdating(IReadOnlyList<double> values, int period, double[] means, double[] lower,
+        double[] upper, double width)
+    {
+        var hasBand = lower != null;
+        var (sum, rest, sumPeak, squares, squaresPeak) = (0.0, 0.0, 0.0, 0.0, 0.0);
+
+        // The value before the current one, the number of the values up to the current one that are equal
+        // to it without a break, and the mean of a window of such values.
+        var (previous, run, runMean) = (double.NaN, 0, double.NaN);
+
+        // The number of the values up to the current one that are numbers, without a break.
+        var numbers = 0;
+
+        // Index of the next entry whose sum of squares is made anew in any case.
+        var anewAt = period - 1;
+
+        for (var i = 0; i < values.Count; i++)
+        {
+            var entering = values[i];
+
+            run = entering.Equals(previous) ? run + 1 : 1;
+            numbers = double.IsFinite(entering) ? numbers + 1 : 0;
+            previous = entering;
+
+            if (i < period - 1)
+                continue;
+
+            var leaving = i >= period ? values[i - period] : double.NaN;
+
+            // A window that has just become one of numbers only has no sum to update; one with a value
+            // that is not a number has no sum at all.
+            var isAnew = numbers <= period;
+
+            if (!isAnew)
+            {
+                Replace(ref sum, ref rest, entering, leaving);
+                sumPeak = Math.Max(sumPeak, Math.Abs(sum));
+                // "Not a number" fails every comparison.
+                isAnew = !(Math.Abs(sum) >= sumPeak * SmallestKeptShare);
+            }
+
+            if (isAnew && numbers >= period)
+            {
+                (sum, rest) = (0.0, 0.0);
+
+                for (var j = i - period + 1; j <= i; j++)
+                    Add(ref sum, ref rest, values[j]);
+
+                sumPeak = Math.Abs(sum);
+            }
+
+            if (run == period)
+                runMean = Sum(values, i, period) / period;
+
+            var mean = run >= period ? runMean
+                : numbers >= period && double.IsFinite(sum) ? sum / period
+                : Sum(values, i, period) / period;
+
+            means[i] = mean;
+
+            if (!hasBand)
+                continue;
+
+            if (i == anewAt)
+            {
+                anewAt += period;
+                isAnew = true;
+            }
+
+            // The sum of a window that has just become a run of one value is nothing, or the little the
+            // rounding of its mean leaves; an update can't be relied on for that.
+            isAnew |= run == period;
+
+            if (!isAnew)
+            {
+                // The sum of the squared distances to the mean, from that of the window before. Rounding
+                // can take a sum that is next to nothing below zero.
+                squares += (entering - leaving) * (entering - mean + (leaving - means[i - 1]));
+                isAnew = !(squares >= squaresPeak * SmallestKeptShare);
+            }
+
+            if (isAnew)
+            {
+                squares = SumSquares(values, i, period, mean);
+                squaresPeak = squares;
+            }
+
+            var deviation = Math.Sqrt(squares / period);
+
+            lower[i] = mean - width * deviation;
+            upper[i] = mean + width * deviation;
+        }
     }
 
     /// <summary>
@@ -193,22 +419,10 @@ public static class TechnicalIndicators
     {
         Validate(values, period, nameof(period));
 
-        var middle = Sma(values, period);
+        var middle = Blank(values.Count);
         var lower = Blank(values.Count);
         var upper = Blank(values.Count);
-
-        for (var i = period - 1; i < values.Count; i++)
-        {
-            var sumOfSquares = 0.0;
-
-            for (var j = i - period + 1; j <= i; j++)
-                sumOfSquares += (values[j] - middle[i]) * (values[j] - middle[i]);
-
-            var deviation = Math.Sqrt(sumOfSquares / period);
-
-            lower[i] = middle[i] - width * deviation;
-            upper[i] = middle[i] + width * deviation;
-        }
+        Slide(values, period, middle, lower, upper, width);
 
         return new BandSeries(lower, middle, upper);
     }
