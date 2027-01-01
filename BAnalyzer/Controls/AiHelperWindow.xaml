@@ -200,6 +200,38 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                                  VerticalScrollBarVisibility="Disabled"
                                                  utils:MarkdownPresenter.Markdown="{Binding FormattedContent}"
                                                  Visibility="{Binding IsFormatted, Converter={StaticResource BoolToVisibility}}"/>
+                                    <!-- The outlooks the answer states in the form code can read, in words -->
+                                    <ItemsControl ItemsSource="{Binding Verdicts}" Margin="0,6,0,0"
+                                                  Visibility="{Binding HasVerdicts,
+                                                       Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderThickness="1" CornerRadius="3" Padding="6,2"
+                                                        Margin="0,2,0,0" HorizontalAlignment="Left"
+                                                        BorderBrush="{DynamicResource ForegroundColor}">
+                                                    <TextBlock Text="{Binding Text, Mode=OneTime}"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding Source, Mode=OneTime}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="{x:Type TextBlock}"
+                                                                   BasedOn="{StaticResource TextBlockStyle}">
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger
+                                                                        Binding="{Binding IsUsable, Mode=OneTime}"
+                                                                        Value="False">
+                                                                        <Setter Property="Foreground"
+                                                                                Value="OrangeRed"/>
+                                                                        <Setter Property="FontWeight" Value="Normal"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                                 Visibility="{Binding CanSave, Converter={StaticResource BoolToVisibility}}">
                                         <Button Content="Copy" Margin="0,6,6,0" Padding="8,0,8,0"

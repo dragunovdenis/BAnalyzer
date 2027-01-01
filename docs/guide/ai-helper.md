@@ -55,6 +55,29 @@ measured in tokens; a candle takes about 40 of them.
   ones and is told so. With "Server default" the limit is the context the server has loaded the model with.
 * The line under the selectors shows how much of the context is used. Press **Clear context** when it is nearly full.
 
+## Ask for an outlook
+
+When you ask where the price of a coin is likely to go, for example *What is your outlook for BTC for the next week?*, the answer
+ends with a **verdict**, which is shown in a frame below the answer:
+
+> Outlook for BTCUSDT over 7 days: down, confidence -0.35
+
+* **The direction** is up, down or sideways.
+* **The confidence** runs from -1 to +1. +1 means that the model is certain the price will be higher at the end of the horizon than
+  it is now, -1 that it is certain it will be lower, and 0 that it sees no lean either way. It is how sure the model says it is, not
+  a measured probability.
+* **The horizon** is the time the outlook is for, counted from the answer.
+
+The model writes the verdict as a line of a fixed form, which BAnalyzer reads and checks. A verdict that is incomplete, out of its
+ranges or contradicts itself, such as "up" with a negative confidence, is marked with ⚠ and shown with the reason. It is not to be
+relied on: ask again. Point at a verdict to see the line the model wrote. **Copy** and **Save as text** keep the answer as the model wrote
+it, with that line.
+
+An answer to a question about the past or the present (a price, an indicator, the order book) has no verdict.
+
+The verdict makes answers comparable: the same question on two days, or to two models, gives two lines that can be put side by side.
+Nothing is traded or recorded by it.
+
 ## Ask by voice
 
 If the Ollama server has a model with the *audio* capability (e.g. `lfm3-audio`) and a microphone is connected, a microphone button appears

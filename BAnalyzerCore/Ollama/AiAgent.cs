@@ -84,8 +84,13 @@ public interface IAiAgentObserver
 /// <param name="Usage">
 /// What the turn has cost or "null" if the service has not reported it.
 /// </param>
+/// <param name="Verdicts">
+/// The outlooks the answer states in the form code can read (see <see cref="VerdictFormat"/>), each
+/// checked, and the answer without them; "null" if the turn has produced no answer.
+/// </param>
 public sealed record AiTurnResult(string Answer, string Error,
-    bool Cancelled = false, bool ToolsUnavailable = false, ChatTurnUsage Usage = null)
+    bool Cancelled = false, bool ToolsUnavailable = false, ChatTurnUsage Usage = null,
+    VerdictReading Verdicts = null)
 {
     /// <summary>
     /// Indicates that the turn has produced an answer.
@@ -276,7 +281,8 @@ public sealed class AiAgent
             .ConfigureAwait(false);
 
         return new AiTurnResult(result.Answer, result.Error,
-            Cancelled: !result.Success && _cancelRequested, Usage: result.Usage);
+            Cancelled: !result.Success && _cancelRequested, Usage: result.Usage,
+            Verdicts: result.Success ? VerdictFormat.Read(result.Answer) : null);
     }, ct);
 
     /// <summary>

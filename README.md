@@ -60,6 +60,8 @@ needs from Binance, has technical indicators calculated from them, and explains 
 
 * Choose the model and how much it should think before answering.
 * Read its reasoning and see which market data it used.
+* Ask for an outlook and get a verdict you can compare: a direction, a confidence and the time it is for, checked for
+  contradictions.
 * Ask by voice if you have a speech model.
 * Copy an answer or save it as text.
 

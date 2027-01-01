@@ -122,6 +122,22 @@ public sealed record ContextOptionVm(int Tokens, string Name)
 public sealed record ToolCallVm(string Description, bool Success);
 
 /// <summary>
+/// An outlook a model has stated in the form code can read, as the transcript shows it.
+/// </summary>
+/// <param name="Text">The outlook in words, or why the line of the model can't be used.</param>
+/// <param name="IsUsable">"True" if the line of the model is a verdict that can be used.</param>
+/// <param name="Source">The line as the model wrote it.</param>
+public sealed record VerdictVm(string Text, bool IsUsable, string Source)
+{
+    /// <summary>
+    /// Returns what the transcript shows for the given line of an answer.
+    /// </summary>
+    public static VerdictVm Create(VerdictLine line) => line.Verdict != null
+        ? new VerdictVm("Outlook for " + line.Verdict.Describe(), true, line.Text)
+        : new VerdictVm("⚠ The model has stated an outlook that can't be used. " + line.Problem, false, line.Text);
+}
+
+/// <summary>
 /// A single item of the visible conversation transcript.
 /// </summary>
 /// <remarks>
@@ -220,9 +236,36 @@ public class ChatMessageVm : ObservableObject
 
     /// <summary>
     /// The "markdown" to render: "null" until the answer is complete, because
-    /// rendering is expensive even if the result is not visible.
+    /// rendering is expensive even if the result is not visible. The lines of
+    /// the answer that are verdicts are left out: they are shown in words
+    /// below it (see <see cref="Verdicts"/>).
     /// </summary>
-    public string FormattedContent => IsFormatted ? Content : null;
+    public string FormattedContent => IsFormatted ? _answerWithoutVerdicts ?? Content : null;
+
+    /// <summary>
+    /// The answer without its verdict lines ("null" if it has none, or is not complete).
+    /// </summary>
+    private string _answerWithoutVerdicts;
+
+    /// <summary>
+    /// The outlooks the answer states in the form code can read, in words;
+    /// those that can't be used are shown with the reason.
+    /// </summary>
+    public IReadOnlyList<VerdictVm> Verdicts
+    {
+        get;
+        private set
+        {
+            field = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasVerdicts));
+        }
+    } = [];
+
+    /// <summary>
+    /// Indicates that the answer states an outlook in the form code can read.
+    /// </summary>
+    public bool HasVerdicts => Verdicts.Count > 0;
 
     /// <summary>
     /// Indicates that the answer is displayed as a plain text.
@@ -233,8 +276,18 @@ public class ChatMessageVm : ObservableObject
     /// Declares the item complete, so that its content can be displayed in
     /// its final, formatted form.
     /// </summary>
-    public void Complete()
+    /// <param name="verdicts">
+    /// What the answer says of an outlook, or "null" if it was not read (the
+    /// turn has failed or was terminated).
+    /// </param>
+    public void Complete(VerdictReading verdicts = null)
     {
+        if (verdicts is { Lines.Count: > 0 })
+        {
+            _answerWithoutVerdicts = verdicts.Answer;
+            Verdicts = verdicts.Lines.Select(VerdictVm.Create).ToArray();
+        }
+
         IsFormatted = true;
     }
 
@@ -365,7 +418,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         "explain your reasoning and give a statistical estimate of the reliability of your conclusions. " +
         "In case answering a question requires an extra market data which can't be retrieved via the " +
         "available set of tools, clearly state to the user what exact piece of data is missing. " +
-        "You are not a financial advisor; do not give investment advice.";
+        "You are not a financial advisor; do not give investment advice.\n\n" + VerdictFormat.Instruction;
 
     private readonly AiAgent _agent;
 
@@ -880,8 +933,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
             // The answer is not going to change anymore, so whatever has been
             // collected (including a partial answer of a terminated request)
-            // can now be displayed as a formatted "markdown".
-            response.Complete();
+            // can now be displayed as a formatted "markdown". The outlooks of
+            // a complete answer are shown in words below it.
+            response.Complete(result.Success ? result.Verdicts : null);
         }
         finally
         {

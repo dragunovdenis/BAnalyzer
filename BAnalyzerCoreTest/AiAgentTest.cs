@@ -347,6 +347,52 @@ public class AiAgentTest
     }
 
     [TestMethod]
+    public async Task SendAsync_ReadsTheVerdictsOfTheAnswer()
+    {
+        // Arrange: an answer with an outlook that can be used and one that contradicts itself.
+        const string answer = "BTC is weak.\nVERDICT: BTCUSDT; direction=down; confidence=-0.35; horizon=7 days\n" +
+                              "VERDICT: ETHUSDT; direction=up; confidence=-0.8; horizon=7 days";
+        var client = new StubClient { Answer = answer };
+        client.Caps["some-model"] = ToolCaps;
+        var agent = new AiAgent(client, new StubExecutor(), SystemPrompt, new RecordingAgentObserver());
+
+        // Act
+        var result = await agent.SendAsync("some-model", "Outlook?", new ChatRequestOptions(ThinkingLevel.Medium),
+            new RecordingTurnObserver());
+
+        // Assert: the answer is kept as the model gave it, also in the history; the verdicts come with it.
+        result.Answer.Should().Be(answer);
+        agent.History[^1].Content.Should().Be(answer);
+        result.Verdicts.Answer.Should().Be("BTC is weak.");
+        result.Verdicts.Verdicts.Should().ContainSingle().Which.Describe().Should()
+            .Be("BTCUSDT over 7 days: down, confidence -0.35");
+        result.Verdicts.Lines.Should().HaveCount(2);
+        result.Verdicts.Lines[1].Problem.Should().StartWith("It contradicts itself");
+    }
+
+    [TestMethod]
+    public async Task SendAsync_AnswerWithoutAnOutlookHasNoVerdicts_AndATurnWithoutAnAnswerHasNoReading()
+    {
+        // Arrange
+        var answering = new StubClient { Answer = "The spread is 0.01 USDT." };
+        answering.Caps["some-model"] = ToolCaps;
+        var withoutTools = new StubClient { Answer = "Never asked" };
+        withoutTools.Caps["some-model"] = ToolCaps with { Tools = false };
+
+        // Act
+        var answered = await new AiAgent(answering, new StubExecutor(), SystemPrompt, new RecordingAgentObserver())
+            .SendAsync("some-model", "Spread?", null, new RecordingTurnObserver());
+        var refused = await new AiAgent(withoutTools, new StubExecutor(), SystemPrompt, new RecordingAgentObserver())
+            .SendAsync("some-model", "Spread?", null, new RecordingTurnObserver());
+
+        // Assert
+        answered.Verdicts.Lines.Should().BeEmpty();
+        answered.Verdicts.Answer.Should().Be("The spread is 0.01 USDT.");
+        refused.Success.Should().BeFalse();
+        refused.Verdicts.Should().BeNull();
+    }
+
+    [TestMethod]
     public async Task SendAsync_ModelWithoutToolsCapability_ReportsItAndLeavesTheHistoryAlone()
     {
         // Arrange
@@ -397,6 +443,7 @@ public class AiAgentTest
         // Assert
         result.Success.Should().BeFalse();
         result.Cancelled.Should().BeFalse();
+        result.Verdicts.Should().BeNull("a turn without an answer has nothing to read");
 
         // The user message is kept (ChatTurnRunner only rolls back what a
         // failed turn itself produced), so the user can still see what was
@@ -425,6 +472,7 @@ public class AiAgentTest
 
         result.Success.Should().BeFalse();
         result.Cancelled.Should().BeTrue();
+        result.Verdicts.Should().BeNull("a terminated turn has no answer to read");
     }
 
     [TestMethod]
