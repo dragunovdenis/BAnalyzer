@@ -111,6 +111,13 @@ public static partial class VerdictFormat
     public const string Marker = "VERDICT";
 
     /// <summary>
+    /// The shortest horizon a verdict can have. A verdict is scored with the prices of whole minutes (see
+    /// <see cref="VerdictScorer"/>), so its end price can be up to a minute early, which is too much of a
+    /// shorter time.
+    /// </summary>
+    public static readonly TimeSpan MinHorizon = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// The longest horizon a verdict can have.
     /// </summary>
     public static readonly TimeSpan MaxHorizon = TimeSpan.FromDays(366);
@@ -150,13 +157,13 @@ public static partial class VerdictFormat
         "answer with one line per coin (and per horizon, if the user asks about several) of exactly this form " +
         "and write nothing after it:\n" +
         "VERDICT: <symbol>; direction=<up|down|sideways>; confidence=<number>; horizon=<number> " +
-        "<hours|days|weeks|months>\n" +
+        "<minutes|hours|days|weeks|months>\n" +
         "<symbol> is the trading pair as you pass it to the tools, for example BTCUSDT. The horizon is the " +
-        "time from now the outlook is for, 12 months at most. The confidence is a signed number from -1 to +1: " +
-        "+1 means that you are certain the price will be higher at the end of the horizon than it is now, -1 " +
-        "that you are certain it will be lower, and 0 that you see no lean either way. Its sign is the " +
-        "direction: above 0 for up, below 0 for down (write -0.4, not 0.4), and 0 or close to it (from -0.2 to " +
-        "+0.2) for sideways. Three examples of the form, whose values mean nothing:\n" +
+        "time from now the outlook is for, from 5 minutes to 12 months. The confidence is a signed number " +
+        "from -1 to +1: +1 means that you are certain the price will be higher at the end of the horizon than " +
+        "it is now, -1 that you are certain it will be lower, and 0 that you see no lean either way. Its sign " +
+        "is the direction: above 0 for up, below 0 for down (write -0.4, not 0.4), and 0 or close to it (from " +
+        "-0.2 to +0.2) for sideways. Three examples of the form, whose values mean nothing:\n" +
         "VERDICT: AAAUSDT; direction=up; confidence=0.6; horizon=12 hours\n" +
         "VERDICT: BBBUSDT; direction=down; confidence=-0.4; horizon=2 months\n" +
         "VERDICT: CCCUSDT; direction=sideways; confidence=0; horizon=5 days\n" +
@@ -330,9 +337,9 @@ public static partial class VerdictFormat
                         "decimals at most.", out problem);
 
         if (!TryParseHorizon(fields["horizon"], out var horizon, out var horizonText))
-            return Fail($"The horizon \"{fields["horizon"]}\" is not a time of up to a year in hours, days, " +
-                        "weeks or months (with two decimals at most), such as 12 hours, 7 days, 2 weeks or " +
-                        "3 months.", out problem);
+            return Fail($"The horizon \"{fields["horizon"]}\" is not a time from {MinHorizon.TotalMinutes:0} " +
+                        "minutes to a year in minutes, hours, days, weeks or months (with two decimals at " +
+                        "most), such as 30 minutes, 12 hours, 7 days or 3 months.", out problem);
 
         // The direction and the number say the same thing twice, so that a contradiction shows. A weak lean
         // can be called sideways.
@@ -391,8 +398,9 @@ public static partial class VerdictFormat
     }
 
     /// <summary>
-    /// Reads a horizon such as "7 days" or "12h". Returns "false" if the text is none, or if the time is not
-    /// more than nothing and a year at most.
+    /// Reads a horizon such as "7 days" or "12h". Returns "false" if the text is none, or if the time is
+    /// shorter than <see cref="MinHorizon"/> or longer than <see cref="MaxHorizon"/>. A bare "m" is not
+    /// taken for a unit: it can mean minutes as well as months.
     /// </summary>
     private static bool TryParseHorizon(string text, out TimeSpan horizon, out string horizonText)
     {
@@ -403,21 +411,27 @@ public static partial class VerdictFormat
                 CultureInfo.InvariantCulture, out var count))
             return false;
 
-        var (hours, unit) = match.Groups["unit"].Value.ToLowerInvariant() switch
+        // In seconds, which are whole numbers for every unit.
+        var (seconds, unit) = match.Groups["unit"].Value.ToLowerInvariant() switch
         {
-            "h" or "hr" or "hrs" or "hour" or "hours" => (1.0, "hour"),
-            "d" or "day" or "days" => (24.0, "day"),
-            "w" or "wk" or "wks" or "week" or "weeks" => (7 * 24.0, "week"),
-            "mo" or "month" or "months" => (DaysPerMonth * 24.0, "month"),
-            "y" or "yr" or "yrs" or "year" or "years" => (DaysPerYear * 24.0, "year"),
-            _ => (0.0, null),
+            "min" or "mins" or "minute" or "minutes" => (60, "minute"),
+            "h" or "hr" or "hrs" or "hour" or "hours" => (3600, "hour"),
+            "d" or "day" or "days" => (86400, "day"),
+            "w" or "wk" or "wks" or "week" or "weeks" => (7 * 86400, "week"),
+            "mo" or "month" or "months" => (DaysPerMonth * 86400, "month"),
+            "y" or "yr" or "yrs" or "year" or "years" => (DaysPerYear * 86400, "year"),
+            _ => (0, null),
         };
 
-        if (unit == null || !(count > 0) || !(count * hours <= MaxHorizon.TotalHours))
+        if (unit == null || !(count * seconds <= MaxHorizon.TotalSeconds))
             return false;
 
         // To the second, so that "0.7 days" and "16.8 hours" are one horizon.
-        horizon = TimeSpan.FromSeconds(Math.Round(count * hours * 3600));
+        horizon = TimeSpan.FromSeconds(Math.Round(count * seconds));
+
+        if (horizon < MinHorizon)
+            return false;
+
         horizonText = string.Create(CultureInfo.InvariantCulture, $"{count:0.##} {unit}") +
                       (count == 1 ? string.Empty : "s");
         return true;

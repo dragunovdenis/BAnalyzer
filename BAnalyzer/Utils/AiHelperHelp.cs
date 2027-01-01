@@ -41,7 +41,7 @@ public static class AiHelperHelp
             "price of the last minute before the end of its time. If the coin was not traded then, its last " +
             "price since the outlook was stated counts; if it was not traded at all in that time, the outlook " +
             "can't be scored.\n" +
-            $"An outlook for less than {VerdictScorer.MinHorizon.TotalMinutes:0} minutes is not scored: the " +
+            $"An outlook for less than {VerdictFormat.MinHorizon.TotalMinutes:0} minutes is refused: the " +
             "prices of whole minutes are too coarse for it.\n" +
             "The outlooks whose time has passed are scored when this view is opened."),
         new HelpSection("The columns of the models",
@@ -59,9 +59,9 @@ public static class AiHelperHelp
             " and above. If its confidence means anything, the high ones are right more often.\n" +
             "Mean gain: the average change of the price in the direction the model named. It is what following " +
             "each up and down with the same amount would have made per outlook, before fees.\n" +
-            "Not usable: verdict lines that could not be read or contradicted themselves, and outlooks that " +
-            "can't be scored, such as one for a coin that is not traded on Binance. Point at such an outlook " +
-            "in the list to see why."),
+            "Not usable: verdict lines that were refused, because they could not be read, contradicted " +
+            "themselves or were for too short or too long a time, and outlooks that can't be scored, such as " +
+            "one for a coin that is not traded on Binance. Point at such an outlook in the list to see why."),
         new HelpSection("How to read it",
             $"A share of fewer than {TrackRecordModel.FewOutlooks} outlooks says little, so it is marked " +
             $"\"(few)\" and not given in percent. Even of {TrackRecordModel.FewOutlooks} outlooks, a model that " +

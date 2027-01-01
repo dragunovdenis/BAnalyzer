@@ -66,7 +66,7 @@ ends with a **verdict**, which is shown in a frame below the answer:
 * **The confidence** runs from -1 to +1. +1 means that the model is certain the price will be higher at the end of the horizon than
   it is now, -1 that it is certain it will be lower, and 0 that it sees no lean either way. It is how sure the model says it is, not
   a measured probability.
-* **The horizon** is the time the outlook is for, counted from the answer.
+* **The horizon** is the time the outlook is for, counted from the answer: from 5 minutes to a year.
 
 The model writes the verdict as a line of a fixed form, which BAnalyzer reads and checks. A verdict that is incomplete, out of its
 ranges or contradicts itself, such as "up" with a negative confidence, is marked with ⚠ and shown with the reason. It is not to be
@@ -118,8 +118,8 @@ How to read it:
 
 The outlooks are scored when the view is opened, with prices from Binance. One whose prices can't be fetched shows "waiting for
 prices" and is tried again the next time. If the coin was not traded at the end of the horizon, its last price since the answer
-counts. An outlook can't be scored if the coin was not traded at all in that time, if Binance does not trade the coin, or if its
-horizon is shorter than 5 minutes; point at it to see the reason.
+counts. An outlook can't be scored if the coin was not traded at all in that time or if Binance does not trade the coin; point at it
+to see the reason.
 
 The record is kept in the file `verdicts.xml` next to the settings of BAnalyzer. All
 conversations write to it, and **Clear context** does not touch it.

@@ -79,12 +79,6 @@ public static class VerdictScorer
     internal const int HourlyCandlesPerPart = 900;
 
     /// <summary>
-    /// The shortest horizon that is scored. The price at the end is that of a whole minute, so over a
-    /// shorter time it could be a price from before the outlook.
-    /// </summary>
-    public static readonly TimeSpan MinHorizon = TimeSpan.FromMinutes(5);
-
-    /// <summary>
     /// The number of outlooks in a row whose prices could not be fetched after which the scoring stops:
     /// the exchange can't be reached, and the other outlooks would only wait for it as well.
     /// </summary>
@@ -258,11 +252,12 @@ public static class VerdictScorer
     /// </summary>
     private static async Task<VerdictRecord> ScoreAsync(VerdictRecord record, IClientCached client)
     {
-        if (record.Horizon < MinHorizon)
+        // The reader refuses such a horizon, but earlier versions of it did not, and the journal keeps them.
+        if (record.Horizon < VerdictFormat.MinHorizon)
             return record with
             {
-                Problem = $"A time of less than {MinHorizon.TotalMinutes:0} minutes is too short to be scored " +
-                          "with the prices of whole minutes.",
+                Problem = $"A time of less than {VerdictFormat.MinHorizon.TotalMinutes:0} minutes is too short " +
+                          "to be scored with the prices of whole minutes.",
             };
 
         var price = record.Price;

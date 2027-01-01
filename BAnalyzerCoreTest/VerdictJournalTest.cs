@@ -767,18 +767,22 @@ public class VerdictJournalTest
     [TestMethod]
     public async Task OutlookForLessThanFiveMinutesIsNotScored()
     {
-        // Arrange: the shortest time a verdict can name, and the shortest that is scored.
+        // Arrange: times the reader refuses, as a journal of an earlier version can hold them, and the
+        // shortest time it accepts.
         var client = CreateClient(Start.AddDays(-400), "BTCUSDT");
         var journal = VerdictJournal.Load(FilePath, out _);
-        journal.Add("model-a", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "0.01 hours")), null);
-        journal.Add("model-b", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "0.08 hours")), null);
-        journal.Add("model-c", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "0.09 hours")), null);
-        VerdictScorer.MinHorizon.Should().Be(TimeSpan.FromMinutes(5));
+        VerdictFormat.MinHorizon.Should().Be(TimeSpan.FromMinutes(5));
+
+        foreach (var (model, seconds) in new[] { ("model-a", 36), ("model-b", 299), ("model-c", 300) })
+        {
+            var verdict = new Verdict("BTCUSDT", VerdictDirection.Up, 0.4, TimeSpan.FromSeconds(seconds), "a while");
+            journal.Add(model, Start, "?", new VerdictReading("", [new VerdictLine("?", verdict, null)]), null);
+        }
 
         // Act
         var outcome = await VerdictScorer.ScoreAsync(journal, client, Start.AddDays(1), null, CancellationToken.None);
 
-        // Assert: the end price of such an outlook could be one from before it was stated.
+        // Assert: the prices of whole minutes are too coarse for the first two.
         outcome.Should().Be(new VerdictScoringOutcome(1, 2, 0, null));
         journal.Records.Select(x => x.Problem).Should().Equal(
             "A time of less than 5 minutes is too short to be scored with the prices of whole minutes.",

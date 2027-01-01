@@ -70,6 +70,17 @@ public class VerdictFormatTest
         real.Skip(1).Select(x => x.Verdict.Describe()).Should().Equal(
             "BTCUSDT over 12 hours: up, confidence +0.60", "ETHUSDT over 2 months: down, confidence -0.40",
             "SOLUSDT over 5 days: sideways, confidence 0.00");
+
+        // Every unit the model is told is one the reader knows, and so are the limits of a horizon.
+        foreach (var unit in new[] { "minutes", "hours", "days", "weeks", "months" })
+        {
+            VerdictFormat.Instruction.Split('\n')[1].Should().Contain(unit);
+            VerdictFormat.Read($"VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=6 {unit}").Verdicts
+                .Should().ContainSingle();
+        }
+
+        VerdictFormat.Instruction.Should().Contain("from 5 minutes to 12 months");
+        VerdictFormat.MinHorizon.Should().Be(TimeSpan.FromMinutes(5));
     }
 
     [TestMethod]
@@ -99,6 +110,18 @@ public class VerdictFormatTest
         "BTCUSDT", "Up", 0.35, 24.0, "1 day")]
     [DataRow("VERDICT: **`BTC_USDT`**; direction=*\"down\"*.; confidence=**`\u20110.35`.**; horizon=_<`3 d`>_.",
         "BTCUSDT", "Down", -0.35, 72.0, "3 days")]
+    [DataRow("VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=30 minutes",
+        "BTCUSDT", "Up", 0.1, 0.5, "30 minutes")]
+    [DataRow("VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=90min",
+        "BTCUSDT", "Up", 0.1, 1.5, "90 minutes")]
+    [DataRow("VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=45 minute",
+        "BTCUSDT", "Up", 0.1, 0.75, "45 minutes")]
+    [DataRow("VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=7.5 Mins",
+        "BTCUSDT", "Up", 0.1, 0.125, "7.5 minutes")]
+    [DataRow("VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=5 minutes",
+        "BTCUSDT", "Up", 0.1, 5 / 60.0, "5 minutes", DisplayName = "The shortest horizon")]
+    [DataRow("VERDICT: BTCUSDT; direction=up; confidence=0.1; horizon=527040 minutes",
+        "BTCUSDT", "Up", 0.1, 8784.0, "527040 minutes", DisplayName = "The longest horizon, in minutes")]
     public void ReaderIsLenientWithHowALineIsWritten(string line, string symbol, string direction, double confidence,
         double hours, string horizonText)
     {
@@ -185,35 +208,56 @@ public class VerdictFormatTest
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=7 days; target=52000",
         "It has \"target\", which is not part of a verdict.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=soon",
-        "The horizon \"soon\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"soon\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=0 days",
-        "The horizon \"0 days\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"0 days\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=2 years",
-        "The horizon \"2 years\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"2 years\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=367 days",
-        "The horizon \"367 days\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"367 days\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=13 months",
-        "The horizon \"13 months\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
-    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=90 minutes",
-        "The horizon \"90 minutes\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"13 months\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=30m",
+        "The horizon \"30m\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=6m",
+        "The horizon \"6m\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=6 m",
+        "The horizon \"6 m\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=4 minutes",
+        "The horizon \"4 minutes\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=4.99 minutes",
+        "The horizon \"4.99 minutes\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=0.08 hours",
+        "The horizon \"0.08 hours\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=0 minutes",
+        "The horizon \"0 minutes\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
+    [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=527041 minutes",
+        "The horizon \"527041 minutes\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=.5 days",
-        "The horizon \".5 days\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \".5 days\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=0.999 days",
-        "The horizon \"0.999 days\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"0.999 days\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=7",
-        "The horizon \"7\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"7\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     [DataRow("BTCUSDT; direction=up; confidence=0.6; horizon=a week",
-        "The horizon \"a week\" is not a time of up to a year in hours, days, weeks or months (with two decimals " +
-        "at most), such as 12 hours, 7 days, 2 weeks or 3 months.")]
+        "The horizon \"a week\" is not a time from 5 minutes to a year in minutes, hours, days, " +
+        "weeks or months (with two decimals at most), such as 30 minutes, 12 hours, 7 days or 3 months.")]
     public void ReaderIsStrictWithWhatALineSays(string body, string problem)
     {
         var reading = VerdictFormat.Read("Some analysis.\nVERDICT: " + body);
@@ -311,10 +355,14 @@ public class VerdictFormatTest
                            "VERDICT: BTCUSDT; direction=up; confidence=0.3; horizon=16.8 hours").Verdicts.Should()
             .ContainSingle().Which.Horizon.Should().Be(TimeSpan.FromHours(16.8));
 
-        // And no coarser than that: 36 and 72 seconds are two horizons.
-        VerdictFormat.Read("VERDICT: BTCUSDT; direction=up; confidence=0.3; horizon=0.01 hours\n" +
-                           "VERDICT: BTCUSDT; direction=down; confidence=-0.3; horizon=0.02 hours").Verdicts
-            .Select(x => x.Horizon).Should().Equal(TimeSpan.FromSeconds(36), TimeSpan.FromSeconds(72));
+        VerdictFormat.Read("VERDICT: BTCUSDT; direction=up; confidence=0.3; horizon=30 minutes\n" +
+                           "VERDICT: BTCUSDT; direction=up; confidence=0.3; horizon=0.5 hours").Verdicts.Should()
+            .ContainSingle().Which.Describe().Should().Be("BTCUSDT over 30 minutes: up, confidence +0.30");
+
+        // And no coarser than that: 324 and 325 seconds are two horizons.
+        VerdictFormat.Read("VERDICT: BTCUSDT; direction=up; confidence=0.3; horizon=0.09 hours\n" +
+                           "VERDICT: BTCUSDT; direction=down; confidence=-0.3; horizon=5.42 minutes").Verdicts
+            .Select(x => x.Horizon).Should().Equal(TimeSpan.FromSeconds(324), TimeSpan.FromSeconds(325));
     }
 
     [TestMethod]
