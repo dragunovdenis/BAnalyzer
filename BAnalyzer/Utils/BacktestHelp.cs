@@ -149,9 +149,10 @@ public static class BacktestHelp
             "has any skill: with enough tries one is lucky. The check part is history the tuning has not used, " +
             "so a bot can't have been fitted to it."),
         new HelpSection("How to use it",
-            "Change the parameters by the columns of the tuning part only. When you are done, look at the check " +
-            "part once. A setting that is good in the tuning part and bad in the check part was fitted to the " +
-            "past and is not worth more than its check result.\n" +
+            "Change the parameters by the columns of the tuning part only, by hand or with \"Optimize\", which " +
+            "searches for them on that part. When you are done, look at the check part once. A setting that is " +
+            "good in the tuning part and bad in the check part was fitted to the past and is not worth more " +
+            "than its check result.\n" +
             "Nothing stops you from tuning by the check columns as well. If you do, they stop being a check, " +
             "and only a new stretch of history can tell you what the bot is worth."),
         new HelpSection("Good to know",
@@ -161,6 +162,78 @@ public static class BacktestHelp
             "it may happen to be a rising or a falling stretch."),
         new HelpSection("Values",
             "Default: 30.\nAllowed: 0 to 90, whole numbers. 0 does not split the period.\nTypical: 20 to 40."));
+
+    /// <summary>The search for the parameters of the bots.</summary>
+    public static HelpTopic Optimize { get; } = new("Optimize",
+        "Searches, for every bot of the list, for the parameters that give the highest return in the tuning part " +
+        "of the period, after fees. Nothing is changed by the search: it ends with a view of what was found, " +
+        "and you decide what to take over.",
+        new HelpSection("What is searched",
+            "Only numbers: periods, widths, levels. What a bot is stays as it is: its kind, its choices, its " +
+            "network and the number of its steps.\n" +
+            "A period is tried up to a fifth of the number of candles of the tuning part. Beyond that a bot " +
+            "makes a handful of trades, and its return is luck.\n" +
+            "The parameters a bot has are one of the tries, so what is found is never worse in the tuning part.\n" +
+            "\"Buy and hold\" has nothing to search, and a bot that can't be tested is left out; the result " +
+            "says why."),
+        new HelpSection("How it searches",
+            "Up to 4,000 different sets of values are tried per bot, each with a replay of the bot like that of " +
+            "\"Run\". A bot with fewer possible sets is tried completely, which gives the best one without " +
+            "doubt. For the others the search looks over the whole range, refines around the best places and " +
+            "ends with single steps: it finds good values, not provably the best ones.\n" +
+            "The same search gives the same result every time."),
+        new HelpSection("How long it takes",
+            "A second or two with daily candles, a few seconds with hourly candles over two years, and longer " +
+            "the smaller the candles and the longer the period are. The bots are searched at the same time. " +
+            "The status line says how far the search is.\n" +
+            "\"Cancel\" stops it. A cancelled search changes nothing and shows no result.\n" +
+            "The list of bots can't be changed while the search runs."),
+        new HelpSection("The check part",
+            "The search never looks at the part that \"Check the last … %\" sets aside, so that part shows what " +
+            "the found parameters are worth.\n" +
+            "With 0 % nothing is set aside. The search is then fitted to the whole period, nothing shows what " +
+            "the result is worth, and the program asks before it starts."),
+        new HelpSection(Read,
+            "The best of thousands of tries looks good on the history it was picked on, to a large part by " +
+            "luck. The \"?\" of the result view says how to read what was found."));
+
+    /// <summary>The view of what an optimization has found.</summary>
+    public static HelpTopic OptimizationResult { get; } = new("Optimization result",
+        "Each bot has a line that shows what it makes with the parameters it has. Below it, marked with →, is " +
+        "what it makes with the parameters the search has found. A bot without such a line was not optimized, " +
+        "or nothing better was found for it; its line says which. Nothing is changed until you press " +
+        "\"Apply\", \"Copy\" or \"Apply all\".",
+        new HelpSection("The columns",
+            "Tuning part: the return of the part of the period the search has maximized, after fees.\n" +
+            "Check part: the return of the part the search has not seen.\n" +
+            "Trades: the number of purchases and sales of the tuning part.\n" +
+            "The note of a found bot says how much the search knows. \"All … sets of values tried\": the result " +
+            "is the best there is for the tuning part. \"No single step improves it\": a good result, not " +
+            "provably the best. \"The tries ran out\": the search stopped before it knew that much."),
+        new HelpSection(Read,
+            "The tuning return of a found bot is not a forecast. It is the best of thousands of tries, and the " +
+            "best of thousands of tries is good by luck to a large part.\n" +
+            "The check part is the fair figure. A bot that gains much in the tuning part and loses in the check " +
+            "part was fitted to the past.\n" +
+            "The check part wears out. If you optimize, look at the check part, change the period or the list " +
+            "and optimize again, the check part becomes a second tuning part. Look at it once.\n" +
+            "Compare with \"Buy and hold\" in the check part, not with zero.\n" +
+            "The view does not rank the bots and does not recommend one."),
+        new HelpSection("The marks",
+            "⚠ next to a check return: the found parameters do worse in the check part than those the bot has. " +
+            "The gain of the tuning part did not carry over.\n" +
+            $"(few) next to a number of trades: fewer than {OptimizationResultModel.FewTrades} purchases and " +
+            "sales in the tuning part. A return made by so few of them says little, however large it is.\n" +
+            "⚠ before a name: the bot could not be tested; point at the name to see why."),
+        new HelpSection("Taking it over",
+            "Apply: the found parameters replace those of the bot. It keeps its place in the list and its " +
+            "color.\n" +
+            "Copy: a bot with the found parameters is added below the present one, and both stay. It can't be " +
+            $"done when the list is full ({BotCatalog.MaxBots} bots).\n" +
+            "Apply all: applies what was found for every bot, except where it is applied or added already and " +
+            "where the check part got worse (⚠). It asks first and names the number of bots.\n" +
+            "Close: if something was applied or added, the backtest of the new list starts at once, so that " +
+            "the table and the chart show the bots of the list."));
 
     /// <summary>The list of bots.</summary>
     public static HelpTopic Bots { get; } = new("Bots",

@@ -119,10 +119,57 @@ even if none of them has any skill. So the period is split:
   split). The days before it are the tuning part.
 * The columns **Tuning part** and **Check part** show the return and the Sharpe ratio of every bot for the two parts. The chart
   marks where the check part begins with a dashed line.
-* Change the parameters by the tuning part only, and look at the check part once, when you are done. A setting that is good in
-  the tuning part and bad in the check part was fitted to the past.
+* Change the parameters by the tuning part only, by hand or with **Optimize** (see below), and look at the check part once, when
+  you are done. A setting that is good in the tuning part and bad in the check part was fitted to the past.
 
 The bots run through the whole period without interruption; only the figures are split.
+
+## Optimizing the parameters
+
+**Optimize**, next to **Run**, searches for the parameters of every bot in the list that give the highest return in the tuning
+part, after fees. It never looks at the check part. While it runs, the button reads **Cancel**, the status line says how far the
+search is, and the list of bots can't be changed. A cancelled search changes nothing and shows no result.
+
+![What the search has found for five bots](../../Image/BAnalyzer_optimizer.png)
+
+The result shows each bot as it is and, below it and marked with **→**, the bot with the parameters that were found:
+
+* **Tuning part** is the return the search has maximized, **Check part** the return of the part it has not seen, and **Trades**
+  the number of purchases and sales of the tuning part.
+* The note of a found bot says how much the search knows. *All … sets of values tried* means that the result is the best there is
+  for the tuning part. *No single step improves it* means a good result that is not provably the best: up to 4,000 sets of values are
+  tried per bot, and most bots have more.
+* **⚠** next to a check return: the found parameters do worse in the check part than those the bot has. The gain of the tuning
+  part did not carry over.
+* **(few)** next to a number of trades: fewer than 10 purchases and sales. A return made by so few of them says little, however
+  large it is.
+* A bot without a second line was not optimized ("Buy and hold" has nothing to search), or nothing better was found for it.
+
+Nothing is changed until you take something over:
+
+* **Apply** replaces the parameters of the bot, which keeps its place and its color.
+* **Copy** adds the found bot below the present one, so that both are tested. It can't be done when the list is full.
+* **Apply all** applies what was found for every bot except those with a **⚠**, after a question.
+* When the result is closed after something was applied or added, the backtest of the new list starts at once.
+
+What is searched: the numbers of a bot, which are its periods, widths and levels. What a bot is stays as it is: its kind, its
+choices, its network and the number of its steps. A period is tried up to a fifth of the number of candles of the tuning part;
+beyond that a bot makes a handful of trades. The parameters a bot has are one of the tries, so what is found is never worse in
+the tuning part.
+
+How to read it:
+
+* **The tuning return of a found bot is not a forecast.** It is the best of thousands of tries, and the best of thousands of
+  tries is good by luck to a large part. In the picture, every found bot gains in the tuning part, and only two of the five gain
+  in the check part.
+* **The check part is the fair figure**, and "Buy and hold" in the check part is what to compare it with.
+* **The check part wears out.** If you optimize, look at the check part, change the period or the list and optimize again, the
+  check part becomes a second tuning part. Look at it once.
+* With **Check the last** at 0 nothing is set aside. The search is then fitted to the whole period and nothing shows what the
+  result is worth; the program asks before it starts.
+
+A search takes a second or two with daily candles and a few seconds with hourly candles over two years; it takes longer the
+smaller the candles and the longer the period are.
 
 ## How it is calculated
 

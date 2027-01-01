@@ -16,6 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using BAnalyzerCore.Backtest;
+using BAnalyzerCore.Bots;
 using BAnalyzerCore.DataStructures;
 using FluentAssertions;
 
@@ -348,6 +349,57 @@ public class BacktesterTest
         result.Tuning.DailyDeviation.Should().BeApproximately(0, 1e-9);
         result.Check.TotalReturn.Should().BeApproximately(Math.Pow(0.9, 4) - 1, Precision);
         result.Check.MeanDailyReturn.Should().BeApproximately(-0.1, Precision);
+    }
+
+    [TestMethod]
+    public void TradesOfTheTuningPartAreCountedApart()
+    {
+        // Arrange: a candle of history and ten days, of which the last four are set aside. The bot buys after
+        // the candles 0 and 4, sells after the candles 2 and 6 (the last one of the tuning part), and buys
+        // again after the candle 7, the first one of the check part, to sell after the candle 8.
+        var candles = Candles(Start, Day, Enumerable.Range(0, 11).Select(x => (double?)(100 + x)).ToArray());
+        IReferenceStrategy[] strategies =
+        [
+            new ScriptedStrategy(true, true, false, false, true, true, false, true, false, false, false),
+            new BuyAndHoldStrategy(),
+        ];
+
+        // Act
+        var split = Run(candles, 1, strategies, new BacktestOptions(FeeRate: 0, CheckShare: 0.4));
+        var whole = Run(candles, 1, strategies, NoFee);
+
+        // Assert: what is traded at the last close of the tuning part belongs to it, what is traded at the
+        // first close of the check part does not.
+        split.CheckBegin.Should().Be(Start.AddDays(7));
+        split.Bots[0].Trades.Should().Be(6);
+        split.Bots[0].TuningTrades.Should().Be(4);
+        split.Bots[1].Trades.Should().Be(1);
+        split.Bots[1].TuningTrades.Should().Be(1);
+        whole.Bots[0].Trades.Should().Be(6);
+        whole.Bots[0].TuningTrades.Should().BeNull();
+    }
+
+    [TestMethod]
+    public void TradesOfAGridWithinTheCandlesOfTheTuningPartBelongToIt()
+    {
+        // Arrange: a grid trades within a candle, at its levels. A day of history and ten days of hourly
+        // candles, the last three of which are set aside.
+        var closes = RandomCloses(24 + 10 * 24, 3).Select(x => (double?)x).ToArray();
+        var candles = Candles(Start, Hour, closes);
+        using var context = new BotContext("Binance", "BTCUSDT", new TimeGranularity("1h", Hour), null);
+        var definition = BotCatalog.Find("grid").CreateDefinition();
+        using var bot = BotCatalog.Find(definition).Prepare(definition, context);
+        var tuningEnd = 24 + 7 * 24;
+
+        // Act: the whole period, and the tuning part alone.
+        var split = Backtester.Run(candles, 24, [bot.CreateSetup(candles, null)],
+            new BacktestOptions(FeeRate: 0, CheckShare: 0.3)).Bots[0];
+        var tuning = Backtester.Run(candles.Take(tuningEnd).ToList(), 24,
+            [bot.CreateSetup(candles.Take(tuningEnd).ToList(), null)], NoFee).Bots[0];
+
+        // Assert: the trades of the tuning part are those the bot makes if the history ends with that part.
+        split.TuningTrades.Should().Be(tuning.Trades).And.BeGreaterThan(4);
+        split.Trades.Should().BeGreaterThan(tuning.Trades + 4, "the grid goes on trading in the check part");
     }
 
     [TestMethod]

@@ -105,6 +105,13 @@ public sealed record BotResult
     public int Trades { get; init; }
 
     /// <summary>
+    /// The number of purchases and sales of the tuning part of the period ("null" if the period is not
+    /// split); the others are those of the check part. What a bot does at the close of the last candle of
+    /// the tuning part belongs to the tuning part: it is decided by that part and traded at its last price.
+    /// </summary>
+    public int? TuningTrades { get; init; }
+
+    /// <summary>
     /// The share of the time the money was in the coin (a fraction): the average, over the candles of the
     /// period, of the share of the slots that were in the coin.
     /// </summary>
@@ -557,8 +564,14 @@ public static class Backtester
             Trade();
         }
 
+        // The number of trades made before the first candle of the check part.
+        int? tuningTrades = null;
+
         for (var i = first; i <= last; i++)
         {
+            if (tuningTrades == null && timeline.IsSplit && timeline.DayOf[i] >= timeline.CheckFrom)
+                tuningTrades = account.TradeCount;
+
             slotCandles += account.SlotsInCoin;
 
             // Nothing is decided at a candle without trading. A position taken at the last close would earn
@@ -615,6 +628,7 @@ public static class Backtester
             Total = PerformanceCalculator.Summarize(growth, all, timeline.IsFullDay),
             Regimes = regimes,
             Trades = account.TradeCount,
+            TuningTrades = timeline.IsSplit ? tuningTrades ?? account.TradeCount : null,
             TimeInMarket = (double)slotCandles / ((long)bot.StepCount * (last - first + 1)),
             Equity = equity,
             MissingHistory = Math.Max(0, warmUp + 1 - first),

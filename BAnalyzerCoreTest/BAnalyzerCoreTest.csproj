@@ -29,6 +29,8 @@
     <Compile Include="..\BAnalyzer\Controllers\LatestUpdater.cs" Link="BAnalyzer\LatestUpdater.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetPricing.cs" Link="BAnalyzer\AssetPricing.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetRecord.cs" Link="BAnalyzer\AssetRecord.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\OptimizationResultModel.cs" Link="BAnalyzer\OptimizationResultModel.cs" />
+    <Compile Include="..\BAnalyzer\Utils\BacktestFormat.cs" Link="BAnalyzer\BacktestFormat.cs" />
     <Compile Include="..\BAnalyzer\Utils\SymbolInput.cs" Link="BAnalyzer\SymbolInput.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\ObservableObject.cs" Link="BAnalyzerUi\ObservableObject.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\TimeFrameLimits.cs" Link="BAnalyzerUi\TimeFrameLimits.cs" />

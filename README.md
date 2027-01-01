@@ -83,6 +83,8 @@ each of them would have made after fees, next to simply buying and holding the c
 * Change the parameters of a bot, or add a copy to compare two settings. A **?** next to every parameter explains it.
 * See the return, the Sharpe ratio and the number of trades, and how each bot did in rising, flat and falling months.
 * Keep the last part of the period aside to check your choice: a setting that was only lucky on the past often fails there.
+* Let **Optimize** search for the parameters of your bots on the first part of the period, and see on the part it has not seen
+  what they are worth.
 * A network is tested only on candles it was not trained on.
 
 ![Six bots over two years of Bitcoin prices](Image/BAnalyzer_backtester.png)

@@ -91,19 +91,29 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <TextBlock Text="%" Margin="0,3,3,3" Style="{StaticResource LabelStyle}"/>
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Check}"/>
             <Button Content="{Binding ElementName=Ui, Path=RunButtonText}" Width="80" Margin="15,3,3,3"
-                    Style="{StaticResource ActionButtonStyle}" Click="Run_OnClick"/>
+                    Style="{StaticResource ActionButtonStyle}" Click="Run_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=CanRun}"
+                    ToolTip="Replay the history through the bots of the list"/>
+            <Button Content="{Binding ElementName=Ui, Path=OptimizeButtonText}" Width="80"
+                    Style="{StaticResource ActionButtonStyle}" Click="Optimize_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=CanOptimize}"
+                    ToolTip="Search for the parameters of the bots that do best in the tuning part of the period"/>
+            <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Optimize}"/>
         </WrapPanel>
 
+        <!-- What changes the list is disabled while its bots are being optimized: what is found is for these bots -->
         <WrapPanel Grid.Row="1" Orientation="Horizontal">
             <TextBlock Text="Bots" FontWeight="Bold" FontSize="13" Style="{StaticResource LabelStyle}"/>
             <ui:HelpButton Topic="{x:Static utils:BacktestHelp.Bots}"/>
             <ComboBox Name="PresetBox" ItemsSource="{Binding ElementName=Ui, Path=Presets}"
                       Margin="15,3,3,3" Width="130" Style="{StaticResource ComboBoxStyle}"
+                      IsEnabled="{Binding ElementName=Ui, Path=IsListEditable}"
                       ToolTip="The kind of bot to add"/>
             <Button Content="Add" Style="{StaticResource ActionButtonStyle}" Click="AddBot_OnClick"
                     IsEnabled="{Binding ElementName=Ui, Path=CanAddBot}"
                     ToolTip="{Binding ElementName=Ui, Path=AddBotToolTip}"/>
             <Button Content="Defaults" Style="{StaticResource ActionButtonStyle}" Click="DefaultBots_OnClick"
+                    IsEnabled="{Binding ElementName=Ui, Path=IsListEditable}"
                     ToolTip="Replace the list by the five bots it starts with (asks first)"/>
             <Button Content="{Binding ElementName=Ui, Path=UnseenButtonText}" Margin="15,3,3,3"
                     Style="{StaticResource ActionButtonStyle}" Click="StartAtUnseen_OnClick"
@@ -132,16 +142,22 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                        Style="{StaticResource LabelStyle}"/>
                             <ui:HelpButton Topic="{Binding Help, Mode=OneTime}"/>
                             <Button Content="Edit" Style="{StaticResource BotButtonStyle}" Click="EditBot_OnClick"
+                                    IsEnabled="{Binding IsListEditable,
+                                         RelativeSource={RelativeSource AncestorType=local:BacktestControl}}"
                                     ToolTip="Change the parameters of the bot"
                                     Visibility="{Binding HasParameters, Mode=OneTime,
                                          Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <Button Content="Copy" Style="{StaticResource BotButtonStyle}" Click="CopyBot_OnClick"
+                                    IsEnabled="{Binding IsListEditable,
+                                         RelativeSource={RelativeSource AncestorType=local:BacktestControl}}"
                                     ToolTip="Add a bot with the same parameters, to change one of them"
                                     Visibility="{Binding HasParameters, Mode=OneTime,
                                          Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <Button Content="▶" Style="{StaticResource BotButtonStyle}" Click="StartBot_OnClick"
                                     ToolTip="Start this bot in the Trade Simulator, with pretend money"/>
                             <Button Content="X" Style="{StaticResource BotButtonStyle}" Click="RemoveBot_OnClick"
+                                    IsEnabled="{Binding IsListEditable,
+                                         RelativeSource={RelativeSource AncestorType=local:BacktestControl}}"
                                     ToolTip="Remove the bot from the list"
                                     Visibility="{Binding CanRemove, Mode=OneTime,
                                          Converter={StaticResource BooleanToVisibilityConverter}}"/>

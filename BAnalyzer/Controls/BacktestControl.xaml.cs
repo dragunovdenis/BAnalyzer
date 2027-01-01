@@ -25,10 +25,12 @@ using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using BAnalyzerCore.Backtest;
 using BAnalyzerCore.Bots;
+using BAnalyzerCore.Clients;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Prediction;
 using BAnalyzerCore.TradeSim;
 using ScottPlot;
+using static BAnalyzer.Utils.BacktestFormat;
 using Color = ScottPlot.Color;
 using Colors = ScottPlot.Colors;
 
@@ -74,16 +76,6 @@ public partial class BacktestControl
     /// Stands for the place in the palette of a bot that has no color of the palette (yet).
     /// </summary>
     private const int NoColor = -1;
-
-    /// <summary>
-    /// The format of the dates of the period.
-    /// </summary>
-    private const string DateFormat = "yyyy-MM-dd";
-
-    /// <summary>
-    /// Shown instead of a figure that can't be calculated.
-    /// </summary>
-    private const string NoFigure = "–";
 
     /// <summary>
     /// The length of the period tested by default.
@@ -142,7 +134,7 @@ public partial class BacktestControl
     private BacktestSettings _settings;
 
     /// <summary>
-    /// Cancels the backtest that is running ("null" if none is).
+    /// Cancels the backtest or the optimization that is running ("null" if none is).
     /// </summary>
     private CancellationTokenSource _cancellation;
 
@@ -275,14 +267,14 @@ public partial class BacktestControl
     /// <summary>
     /// "True" if another bot can be added to the list.
     /// </summary>
-    public bool CanAddBot => Bots.Count < BotCatalog.MaxBots;
+    public bool CanAddBot => IsListEditable && Bots.Count < BotCatalog.MaxBots;
 
     /// <summary>
     /// Tool-tip of the "Add" button.
     /// </summary>
-    public string AddBotToolTip => CanAddBot
-        ? "Add a bot of the selected kind to the list"
-        : $"No more than {BotCatalog.MaxBots} bots can be tested at once";
+    public string AddBotToolTip => CanAddBot ? "Add a bot of the selected kind to the list"
+        : IsListEditable ? $"No more than {BotCatalog.MaxBots} bots can be tested at once"
+        : "The list can't be changed while its bots are being optimized";
 
     /// <summary>
     /// "True" if the list has a network of the selected market, so that there is a first day to test it from.
@@ -305,16 +297,70 @@ public partial class BacktestControl
         private set => SetField(ref _listHint, value);
     }
 
-    private string _runButtonText = "Run";
+    private bool _isRunning;
+
+    /// <summary>
+    /// "True" while a backtest is being made.
+    /// </summary>
+    private bool IsRunning
+    {
+        get => _isRunning;
+        set
+        {
+            if (!SetField(ref _isRunning, value))
+                return;
+
+            OnPropertyChanged(nameof(RunButtonText));
+            OnPropertyChanged(nameof(CanOptimize));
+        }
+    }
 
     /// <summary>
     /// The text of the button that starts and cancels a backtest.
     /// </summary>
-    public string RunButtonText
+    public string RunButtonText => IsRunning ? "Cancel" : "Run";
+
+    private bool _isOptimizing;
+
+    /// <summary>
+    /// "True" while the parameters of the bots are being searched for.
+    /// </summary>
+    private bool IsOptimizing
     {
-        get => _runButtonText;
-        private set => SetField(ref _runButtonText, value);
+        get => _isOptimizing;
+        set
+        {
+            if (!SetField(ref _isOptimizing, value))
+                return;
+
+            OnPropertyChanged(nameof(OptimizeButtonText));
+            OnPropertyChanged(nameof(CanRun));
+            OnPropertyChanged(nameof(IsListEditable));
+            OnPropertyChanged(nameof(CanAddBot));
+            OnPropertyChanged(nameof(AddBotToolTip));
+        }
     }
+
+    /// <summary>
+    /// The text of the button that starts and cancels an optimization.
+    /// </summary>
+    public string OptimizeButtonText => IsOptimizing ? "Cancel" : "Optimize";
+
+    /// <summary>
+    /// "True" if a backtest can be started or cancelled: not while an optimization is running.
+    /// </summary>
+    public bool CanRun => !IsOptimizing;
+
+    /// <summary>
+    /// "True" if an optimization can be started or cancelled: not while a backtest is running.
+    /// </summary>
+    public bool CanOptimize => !IsRunning;
+
+    /// <summary>
+    /// "True" if the list of bots can be changed: not while its bots are being optimized. What is found is
+    /// for the bots of the list as it was when the search began.
+    /// </summary>
+    public bool IsListEditable => !IsOptimizing;
 
     private string _summaryText;
 
@@ -369,7 +415,7 @@ public partial class BacktestControl
     }
 
     /// <summary>
-    /// Cancels the backtest that is running (if any).
+    /// Cancels the backtest or the optimization that is running (if any).
     /// </summary>
     public void Cancel() => _cancellation?.Cancel();
 
@@ -540,7 +586,7 @@ public partial class BacktestControl
     /// </summary>
     private void EditBot_OnClick(object sender, RoutedEventArgs e)
     {
-        if (GetRow(sender) is not { } row || Edit(row.Definition) is not { } edited)
+        if (!IsListEditable || GetRow(sender) is not { } row || Edit(row.Definition) is not { } edited)
             return;
 
         var entries = GetEntries();
@@ -599,7 +645,7 @@ public partial class BacktestControl
     /// </summary>
     private void RemoveBot_OnClick(object sender, RoutedEventArgs e)
     {
-        if (GetRow(sender) is not { CanRemove: true } row)
+        if (!IsListEditable || GetRow(sender) is not { CanRemove: true } row)
             return;
 
         var entries = GetEntries();
@@ -614,20 +660,25 @@ public partial class BacktestControl
     {
         var defaults = BotCatalog.CreateDefaultDefinitions();
 
-        if (AreSame(GetDefinitions(), defaults))
+        if (!IsListEditable || AreSame(GetDefinitions(), defaults))
             return;
 
-        const string question = "Replace the list of bots by the five it starts with? " +
-                                "The bots you have set up will be gone.";
+        if (Ask("Replace the list of bots by the five it starts with? The bots you have set up will be gone."))
+            SetBots(defaults.Select(x => new BotEntry(x, NoColor)));
+    }
+
+    /// <summary>
+    /// Asks the user the given question; returns "true" if the answer is "OK".
+    /// </summary>
+    private bool Ask(string question)
+    {
         var owner = Window.GetWindow(this);
-        var answer = owner != null
+
+        return (owner != null
             ? MessageBox.Show(owner, question, "Backtester", MessageBoxButton.OKCancel, MessageBoxImage.Question,
                 MessageBoxResult.Cancel)
             : MessageBox.Show(question, "Backtester", MessageBoxButton.OKCancel, MessageBoxImage.Question,
-                MessageBoxResult.Cancel);
-
-        if (answer == MessageBoxResult.OK)
-            SetBots(defaults.Select(x => new BotEntry(x, NoColor)));
+                MessageBoxResult.Cancel)) == MessageBoxResult.OK;
     }
 
     /// <summary>
@@ -730,29 +781,50 @@ public partial class BacktestControl
     {
         if (_cancellation != null)
         {
-            _cancellation.Cancel();
+            if (!IsOptimizing)
+                _cancellation.Cancel();
+
             return;
         }
 
-        if (!TryCreateRequest(out var request, out var error))
+        await RunBacktestAsync();
+    }
+
+    /// <summary>
+    /// Builds the request from what is entered and finds the exchange to ask; says what is wrong and returns
+    /// "false" if there is something.
+    /// </summary>
+    private bool TryPrepare(out BacktestRequest request, out IClientCached client)
+    {
+        client = null;
+
+        if (!TryCreateRequest(out request, out var error))
         {
             StatusLine.Show("✖ " + error, Brushes.Red);
-            return;
+            return false;
         }
 
-        var client = _client[SelectedExchange];
+        client = _client[SelectedExchange];
 
         if (client == null)
-        {
             StatusLine.Show($"✖ {SelectedExchange} is not available.", Brushes.Red);
+
+        return client != null;
+    }
+
+    /// <summary>
+    /// Makes the backtest of the bots of the list and shows it. Nothing else must be running.
+    /// </summary>
+    private async Task RunBacktestAsync()
+    {
+        if (!TryPrepare(out var request, out var client))
             return;
-        }
 
         // The colors of the curves are those the bots have in the list now, whatever is changed meanwhile.
         var colors = Bots.Select(x => x.ColorIndex).ToArray();
 
         var cancellation = _cancellation = new CancellationTokenSource();
-        RunButtonText = "Cancel";
+        IsRunning = true;
         StatusLine.Show("Starting…");
 
         try
@@ -782,8 +854,105 @@ public partial class BacktestControl
         {
             _cancellation = null;
             cancellation.Dispose();
-            RunButtonText = "Run";
+            IsRunning = false;
         }
+    }
+
+    /// <summary>
+    /// Click handler of the button that starts an optimization, or cancels the one that is running.
+    /// </summary>
+    private async void Optimize_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_cancellation != null)
+        {
+            if (IsOptimizing)
+                _cancellation.Cancel();
+
+            return;
+        }
+
+        if (!TryPrepare(out var request, out var client))
+            return;
+
+        if (request.Options.CheckShare <= 0 &&
+            !Ask("No part of the period is set aside for checking. The result will be fitted to the whole " +
+                 "period, and nothing will show what it is worth. Optimize anyway?"))
+            return;
+
+        // What is found is for the bots of the list as it is now; it can't be changed until the search is over.
+        var entries = GetEntries();
+        OptimizationOutcome outcome = null;
+
+        var cancellation = _cancellation = new CancellationTokenSource();
+        IsOptimizing = true;
+        StatusLine.Show("Starting…");
+
+        try
+        {
+            var store = Store.Value;
+            var token = cancellation.Token;
+
+            // The messages of a search that is over must not replace what comes after it.
+            var progress = new Progress<OptimizationProgress>(x =>
+            {
+                if (_cancellation == cancellation)
+                    StatusLine.Show(x.Message);
+            });
+
+            outcome = await Task.Run(() => BotOptimizer.RunAsync(store, client, request, DateTime.UtcNow, null,
+                progress, token), token);
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancelled search changes nothing and shows no result.
+            StatusLine.Show("Cancelled.");
+        }
+        finally
+        {
+            _cancellation = null;
+            cancellation.Dispose();
+            IsOptimizing = false;
+        }
+
+        if (outcome == null)
+            return;
+
+        if (outcome.Bots == null)
+        {
+            StatusLine.Show("✖ " + outcome.Problem, Brushes.Red);
+            return;
+        }
+
+        if (ShowOptimization(outcome, request, entries))
+            await RunBacktestAsync();
+    }
+
+    /// <summary>
+    /// Shows what the given optimization of the given request has found and lets the user take it over.
+    /// Returns "true" if the list of bots was changed.
+    /// </summary>
+    /// <param name="outcome">The outcome of the optimization.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="entries">The bots of the request with their colors.</param>
+    private bool ShowOptimization(OptimizationOutcome outcome, BacktestRequest request, List<BotEntry> entries)
+    {
+        var model = new OptimizationResultModel(outcome, BotCatalog.MaxBots);
+        StatusLine.Show(model.FoundCount > 0
+            ? $"✔ Optimized: other parameters were found for {model.FoundCount} of {outcome.Bots.Count} bots."
+            : "✔ Optimized: no bot does better in the tuning part with other parameters.", Brushes.Green);
+
+        // The Backtester may have been hidden meanwhile; the result is shown all the same.
+        var owner = Window.GetWindow(this) is { IsVisible: true } window ? window : Application.Current?.MainWindow;
+        new OptimizationResultWindow(model, $"{request.Symbol} on {request.Exchange}, " +
+                                            $"{request.Granularity.Name} candles") { Owner = owner }.ShowDialog();
+
+        if (!model.HasChanges)
+            return false;
+
+        // A bot that got other parameters keeps its place and its color; an added one gets a color of its own.
+        SetBots(model.GetBots().Select(x => new BotEntry(x.Definition,
+            x.IsAdded ? NoColor : entries[x.Source].ColorIndex)));
+        return true;
     }
 
     /// <summary>
@@ -917,44 +1086,6 @@ public partial class BacktestControl
 
         EquityPlot.Refresh();
     }
-
-    #endregion
-
-    #region Formatting
-
-    /// <summary>
-    /// Parses a day entered as year-month-day (UTC).
-    /// </summary>
-    private static bool TryParseDate(string text, out DateTime date) => DateTime.TryParseExact(text?.Trim(), DateFormat,
-        CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out date);
-
-    /// <summary>
-    /// Formats a day as year-month-day.
-    /// </summary>
-    private static string FormatDate(DateTime date) => date.ToString(DateFormat, CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// Formats a moment with minutes.
-    /// </summary>
-    private static string FormatMoment(DateTime time) =>
-        time.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// Formats a count with separators of thousands.
-    /// </summary>
-    private static string FormatCount(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// Formats the given fraction as percent with its sign; a value that is not finite gives a dash.
-    /// </summary>
-    private static string FormatPercent(double fraction) => double.IsFinite(fraction)
-        ? (fraction * 100).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " %" : NoFigure;
-
-    /// <summary>
-    /// Formats the given ratio with two decimals; a value that is missing or not finite gives a dash.
-    /// </summary>
-    private static string FormatRatio(double? ratio) => ratio == null || !double.IsFinite(ratio.Value)
-        ? NoFigure : ratio.Value.ToString("0.00", CultureInfo.InvariantCulture);
 
     #endregion
 }
