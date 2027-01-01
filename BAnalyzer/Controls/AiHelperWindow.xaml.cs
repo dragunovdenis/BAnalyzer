@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzer.Controllers;
 using BAnalyzer.DataStructures;
 using BAnalyzer.Utils;
 using Microsoft.Win32;
@@ -27,6 +28,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using BAnalyzerCore.Clients;
 using BAnalyzerCore.Ollama;
 
 namespace BAnalyzer.Controls;
@@ -433,9 +435,20 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     private readonly AiHelperSettings _settings;
 
     /// <summary>
+    /// The exchange the market data is taken from.
+    /// </summary>
+    private readonly IClientCached _marketClient;
+
+    /// <summary>
+    /// Where the outlooks the models state are recorded.
+    /// </summary>
+    private readonly VerdictJournal _journal;
+
+    /// <summary>
     /// Constructor.
     /// </summary>
-    public AiHelperWindow(IOllamaClient ollamaClient, IMultiExchange exchange, AiHelperSettings settings)
+    public AiHelperWindow(IOllamaClient ollamaClient, IMultiExchange exchange, AiHelperSettings settings,
+        VerdictJournal journal)
     {
         if (ollamaClient == null)
             throw new ArgumentNullException(nameof(ollamaClient));
@@ -444,13 +457,14 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             throw new ArgumentNullException(nameof(exchange));
 
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _ollamaClient = ollamaClient;
 
         var savedContext = _settings.ContextWindow ?? ContextOptionVm.DefaultTokens;
         _selectedContext = ContextOptions.FirstOrDefault(x => x.Tokens == savedContext) ??
                            ContextOptions.First(x => x.Tokens == ContextOptionVm.DefaultTokens);
 
-        var client = exchange[ExchangeId.Binance];
+        var client = _marketClient = exchange[ExchangeId.Binance];
         var toolExecutor = new ToolRegistry(new CandleTool(client),
             new OrderBookTool(client), new MarketStatsTool(client), new IndicatorTool(client));
 
@@ -743,6 +757,12 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         if (_initialized) return;
 
         _initialized = true;
+
+        // A journal that could not be read has been set aside; said once, after the window is up.
+        if (VerdictJournalController.TakeLoadWarning() is { } warning)
+            _ = Dispatcher.BeginInvoke(() => MessageBox.Show(this, warning, "AI Helper", MessageBoxButton.OK,
+                MessageBoxImage.Warning));
+
         await ConnectAsync().ConfigureAwait(true);
     }
 
@@ -943,11 +963,46 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             Status = AiHelperStatus.Ready;
         }
 
-        // Done once the window is usable again: the check asks the service
-        // a question of its own, and the user must not be kept waiting for it.
-        if (result is { Success: true })
-            await WarnAboutTheAnswerAsync(model, options.ContextWindow, result.Usage).ConfigureAwait(true);
+        if (result is not { Success: true })
+            return;
+
+        // Both are done once the window is usable again: the outlooks are recorded
+        // with prices that are asked of the exchange, the check asks the service
+        // a question of its own, and the user must not be kept waiting for either.
+        await RecordOutlooksAsync(model, text, result.Verdicts).ConfigureAwait(true);
+        await WarnAboutTheAnswerAsync(model, options.ContextWindow, result.Usage).ConfigureAwait(true);
     }
+
+    /// <summary>
+    /// Records what the given answer says of an outlook in the journal of outlooks.
+    /// </summary>
+    /// <param name="model">The model that gave the answer.</param>
+    /// <param name="question">The question it was given to.</param>
+    /// <param name="verdicts">The verdict lines of the answer, or "null".</param>
+    private async Task RecordOutlooksAsync(string model, string question, VerdictReading verdicts)
+    {
+        if (verdicts == null || verdicts.Lines.Count == 0)
+            return;
+
+        var madeUtc = DateTime.UtcNow;
+
+        try
+        {
+            await Task.Run(() => VerdictScorer.RecordAsync(_journal, _marketClient, model, madeUtc, question,
+                verdicts)).ConfigureAwait(true);
+        }
+        catch (Exception e)
+        {
+            AddToTranscript("Error", "The outlook could not be saved to the journal of outlooks (see " +
+                                     $"\"Track record\"): {e.Message}", isRequest: false);
+        }
+    }
+
+    /// <summary>
+    /// Shows what the outlooks of the models have been worth so far.
+    /// </summary>
+    private void TrackRecord_OnClick(object sender, RoutedEventArgs e) =>
+        new TrackRecordWindow(_journal, _marketClient) { Owner = this }.ShowDialog();
 
     /// <summary>
     /// Displays how much of the context window the conversation occupies

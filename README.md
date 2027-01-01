@@ -62,6 +62,8 @@ needs from Binance, has technical indicators calculated from them, and explains 
 * Read its reasoning and see which market data it used.
 * Ask for an outlook and get a verdict you can compare: a direction, a confidence and the time it is for, checked for
   contradictions.
+* See what the outlooks were worth: each one is recorded, scored against the price when its time has passed, and counted in a
+  track record for each model, next to what saying "up" every time would have scored.
 * Ask by voice if you have a speech model.
 * Copy an answer or save it as text.
 

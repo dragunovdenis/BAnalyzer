@@ -224,7 +224,8 @@ public partial class MainWindow
     /// On click event handler of the corresponding menu item.
     /// </summary>
     private void ShowAiHelperMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
-        new AiHelperWindow(OllamaClientController.Client, BinanceClientController.Client, Settings.AiHelper));
+        new AiHelperWindow(OllamaClientController.Client, BinanceClientController.Client, Settings.AiHelper,
+            VerdictJournalController.Journal));
 
     /// <summary>
     /// On click event handler of the corresponding menu item.

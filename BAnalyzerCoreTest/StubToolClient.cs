@@ -51,8 +51,24 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
         LastSymbol = symbol;
         LastGranularity = granularity;
 
-        return Task.FromResult((data, success));
+        return KLinesHandler != null
+            ? KLinesHandler(symbol, granularity, timeBegin, timeEnd)
+            : Task.FromResult((data, success));
     }
+
+    /// <summary>
+    /// Handler of <see cref="GetKLinesAsync"/> calls; the pre-defined data is returned if it is not set.
+    /// </summary>
+    public Func<string, TimeGranularity, DateTime, DateTime, Task<(IList<KLine> Data, bool Success)>> KLinesHandler
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// The trading pairs the exchange has (asking for them fails if they are not set).
+    /// </summary>
+    public IList<string> Symbols { get; init; }
 
     public Task<IOrderBook> GetOrderBookAsync(string symbol, int maxOrderItems)
     {
@@ -74,7 +90,8 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
     public static ToolCall Call(string arguments, string name) =>
         new("call_1", name, JsonDocument.Parse(arguments).RootElement);
 
-    public Task<IList<string>> GetSymbolsAsync() => throw new NotSupportedException();
+    public Task<IList<string>> GetSymbolsAsync() =>
+        Symbols != null ? Task.FromResult(Symbols) : throw new NotSupportedException();
     public IList<string> GetSymbols() => throw new NotSupportedException();
     public Task<IPriceData> GetPriceAsync(string symbol, int acceptableStalenessMs) =>
         PriceHandler?.Invoke(symbol) ?? throw new NotSupportedException();

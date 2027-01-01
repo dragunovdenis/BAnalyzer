@@ -76,7 +76,53 @@ it, with that line.
 An answer to a question about the past or the present (a price, an indicator, the order book) has no verdict.
 
 The verdict makes answers comparable: the same question on two days, or to two models, gives two lines that can be put side by side.
-Nothing is traded or recorded by it.
+Nothing is traded by it. Every verdict is recorded, so that you can see later what it was worth.
+
+## See what the outlooks were worth
+
+Press **Track record** at the top of the window. Every verdict the helper has stated is recorded there with the model, the time and
+the price of the coin at that moment, and is scored when its horizon has passed:
+
+* **Up** is right if the price at the end of the horizon is higher than it was at the answer, **down** if it is lower.
+* **Sideways** is right if the price has moved by less than half of what the coin usually moves in such a time. The usual move is
+  taken from the coin's own history before the answer, so "sideways" means something else for Bitcoin over an hour than for a small
+  coin over a month. Point at a "sideways" in the list to see the figure.
+
+![Track record of the AI Helper](../../Image/BAnalyzer_track_record.png)
+
+(The outlooks of the picture are made up to show the view; the prices are real.)
+
+The upper table has a line for each model:
+
+| Column | What it says |
+|---|---|
+| **Outlooks**, **Pending** | All recorded outlooks, and those that are not scored yet |
+| **Took a side** | How many of the scored outlooks said up or down. A model that calls everything sideways risks little and tells little |
+| **Right** | How many of the up and down were right |
+| **"Up" every time** | How many of the same outlooks would have been right had the model said "up" each time. This is the yardstick: in a rising market most "up" are right without any skill |
+| **Sideways right** | How many of the sideways were right |
+| **Low confidence**, **High confidence** | The up and down again, split at a confidence of 0.3. If the confidence of a model means anything, the high ones are right more often |
+| **Mean gain** | The average change of the price in the direction the model named, before fees |
+| **Not usable** | Verdicts marked with ⚠ in the transcript, and outlooks that can't be scored, such as one for a coin Binance does not trade |
+
+The lower table lists the outlooks, the newest first. Select the line of a model to see its outlooks only, and point at an outlook to
+see the question it answered.
+
+How to read it:
+
+* A share of fewer than 20 outlooks is marked "(few)" and not given in percent. Even of 20 outlooks, a model that tosses a coin gets
+  between 6 and 14 right about 19 times in 20. It takes weeks of questions before the table says something.
+* Compare **Right** with **"Up" every time**, not with one half.
+* Outlooks are not independent: five outlooks for five coins on one day are mostly one bet on the market.
+* The record says how a model did with the questions it was asked. It is no forecast and no advice to trade.
+
+The outlooks are scored when the view is opened, with prices from Binance. One whose prices can't be fetched shows "waiting for
+prices" and is tried again the next time. If the coin was not traded at the end of the horizon, its last price since the answer
+counts. An outlook can't be scored if the coin was not traded at all in that time, if Binance does not trade the coin, or if its
+horizon is shorter than 5 minutes; point at it to see the reason.
+
+The record is kept in the file `verdicts.xml` next to the settings of BAnalyzer. All
+conversations write to it, and **Clear context** does not touch it.
 
 ## Ask by voice
 
