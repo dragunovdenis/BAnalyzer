@@ -29,7 +29,10 @@ namespace BAnalyzerCore.Ollama;
 /// <param name="Content">Text to be put into the conversation as a "tool" message.</param>
 /// <param name="Summary">Human-readable description of the call.</param>
 /// <param name="Success">Whether the requested data could be retrieved.</param>
-public sealed record ToolCallResult(string Content, string Summary, bool Success)
+/// <param name="IsLimitedByContext">
+/// "True" if the model has got less than there is (or nothing), because the rest does not fit into its context.
+/// </param>
+public sealed record ToolCallResult(string Content, string Summary, bool Success, bool IsLimitedByContext = false)
 {
     /// <summary>
     /// Builds a result reporting a failure to the model.
@@ -39,7 +42,8 @@ public sealed record ToolCallResult(string Content, string Summary, bool Success
     /// very place it expects the data, so that it can correct itself instead
     /// of being left waiting.
     /// </remarks>
-    public static ToolCallResult Failure(string content, string summary) => new(content, summary, false);
+    public static ToolCallResult Failure(string content, string summary, bool isLimitedByContext = false) =>
+        new(content, summary, false, isLimitedByContext);
 }
 
 /// <summary>
@@ -199,7 +203,7 @@ public sealed class ToolRegistry : IToolExecutor
             $"The requested data (about {ToolBudget.EstimateTokens(result.Content)} tokens) does not fit into " +
             $"what is left of the context of the conversation (about {budget.MaxTokens} tokens), so it was " +
             "not returned. Ask for less data or answer with the data you already have.",
-            $"{result.Summary}: does not fit into the context");
+            $"{result.Summary}: does not fit into the context", isLimitedByContext: true);
 
     /// <summary>
     /// Returns the tool with the given <paramref name="name"/> or "null" if

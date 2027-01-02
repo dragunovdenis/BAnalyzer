@@ -384,6 +384,7 @@ public class IndicatorToolTest
         // the tool to fit them in.
         result.Success.Should().BeTrue();
         result.Summary.Should().Contain("shortened");
+        result.IsLimitedByContext.Should().BeTrue();
         budget.Fits(result.Content).Should().BeTrue();
 
         foreach (var name in new[] { "SMA(20)", "SMA(20) vs SMA(50)", "MACD(12,26,9)", "Bollinger Bands(20,2)", "RSI(14)" })
@@ -400,6 +401,7 @@ public class IndicatorToolTest
 
         result.Success.Should().BeFalse();
         result.Content.Should().Contain("almost full").And.NotContain("Ask for less");
+        result.IsLimitedByContext.Should().BeTrue();
     }
 
     [TestMethod]

@@ -174,6 +174,7 @@ public class AiAgentTest
         public void OnThinkingBreak() { }
         public void OnToolCallStarted() { }
         public void OnToolCallCompleted(string tool, string summary, bool success) { }
+        public void OnUsageChanged(ChatTurnUsage usage) { }
     }
 
     /// <summary>

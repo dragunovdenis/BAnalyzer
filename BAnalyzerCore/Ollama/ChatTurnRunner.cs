@@ -58,6 +58,35 @@ public interface IChatTurnObserver
     /// <param name="summary">What was requested, in short.</param>
     /// <param name="success">"True" if it could be served.</param>
     void OnToolCallCompleted(string tool, string summary, bool success);
+
+    /// <summary>
+    /// Called when more is known of what the turn costs: after each response of the model and each request for
+    /// the data that has been served. Not called if the service does not report the figures.
+    /// </summary>
+    /// <param name="usage">What the turn has cost so far.</param>
+    void OnUsageChanged(ChatTurnUsage usage);
+}
+
+/// <summary>
+/// Why a model has got less data than it has asked for.
+/// </summary>
+public enum DataLimit
+{
+    /// <summary>
+    /// It has got everything.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// The data is larger than the part of the context window a single request can occupy (see
+    /// <see cref="ChatTurnRunner.MaxToolShare"/>).
+    /// </summary>
+    Request,
+
+    /// <summary>
+    /// The conversation has left less room than that.
+    /// </summary>
+    Conversation,
 }
 
 /// <summary>
@@ -77,8 +106,11 @@ public interface IChatTurnObserver
 /// Indicates that the answer was cut short by a limit (most probably, of the
 /// context window) rather than finished by the model.
 /// </param>
+/// <param name="DataLimit">
+/// Tells whether some of the data the model has asked for did not fit into the context window, and why.
+/// </param>
 public sealed record ChatTurnUsage(int ContextTokens, int? ContextWindow, int GeneratedTokens,
-    TimeSpan GenerationDuration, bool CutOff)
+    TimeSpan GenerationDuration, bool CutOff, DataLimit DataLimit = DataLimit.None)
 {
     /// <summary>
     /// Number of tokens generated per second or zero if it can't be determined.
@@ -152,11 +184,9 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
 
     /// <summary>
     /// The error reported when the model has used up the room it had before
-    /// producing a single word of the answer.
+    /// producing a single word of the answer. What helps depends on the model, so that is left to whoever displays it.
     /// </summary>
-    internal const string CutOffError =
-        "The model has reached the limit of its context before it could answer. " +
-        "Clear the context or choose a larger one.";
+    public const string CutOffError = "The model has reached the limit of its context before it could answer.";
 
     /// <summary>
     /// Returns the part of the given context window (in tokens) that is kept
@@ -205,6 +235,20 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
         /// context window already (whatever the outcome).
         /// </summary>
         public bool ContextWindowLookedUp { get; set; }
+
+        /// <summary>
+        /// Tells whether some of the requested data did not fit into the context window, and why.
+        /// </summary>
+        public DataLimit DataLimit { get; private set; }
+
+        /// <summary>
+        /// Takes into account that some of the requested data did not fit, for the given reason. That the
+        /// conversation has used up the room outweighs the other reason.
+        /// </summary>
+        public void Register(DataLimit limit)
+        {
+            if (limit > DataLimit) DataLimit = limit;
+        }
 
         /// <summary>
         /// Supplies the size of the context window found out in the course of
@@ -271,11 +315,20 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
                 if (_contextWindow is not { } window)
                     return ToolBudget.Unlimited;
 
-                var room = window - AnswerReserve(window) - _contextTokens - _pendingTokens;
-
-                return new ToolBudget(Math.Max(0, Math.Min(room, (int)(window * MaxToolShare))));
+                return new ToolBudget(Math.Max(0, Math.Min(GetRoom(window), (int)(window * MaxToolShare))));
             }
         }
+
+        /// <summary>
+        /// What limits the result of the next tool call, should it not fit.
+        /// </summary>
+        public DataLimit NextLimit => _contextWindow is { } window && GetRoom(window) < (int)(window * MaxToolShare)
+            ? DataLimit.Conversation : DataLimit.Request;
+
+        /// <summary>
+        /// Returns the room the conversation has left for the data in the context window of the given size.
+        /// </summary>
+        private int GetRoom(int window) => window - AnswerReserve(window) - _contextTokens - _pendingTokens;
 
         /// <summary>
         /// Indicates that there is no room left that is worth serving a
@@ -288,8 +341,17 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
         /// </summary>
         public ChatTurnUsage Usage => _reported
             ? new ChatTurnUsage(_contextTokens + _pendingTokens, _contextWindow, _generatedTokens,
-                _generationDuration, CutOff)
+                _generationDuration, CutOff, DataLimit)
             : null;
+    }
+
+    /// <summary>
+    /// Tells the observer what the turn has cost so far, if that is known.
+    /// </summary>
+    private static void ReportUsage(Ledger ledger, IChatTurnObserver observer)
+    {
+        if (ledger.Usage is { } usage)
+            observer.OnUsageChanged(usage);
     }
 
     /// <summary>
@@ -364,14 +426,15 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
             // that answers, so the decision is made on what has been collected.
             if (calls.Count == 0) return;
 
+            // Only now: an answer that is complete is not given up anymore.
+            ct.ThrowIfCancellationRequested();
+
             // The request must precede its results, otherwise the model can't
             // tell which answer belongs to which question. Only the calls are
             // attributed to it: the text produced so far is accounted for by
             // the answer as a whole and repeating it here would feed the model
             // its own words twice.
             history.Add(new ChatMessage(ChatRoles.Assistant, null, calls));
-
-            await ResolveContextWindowAsync(model, ledger, ct).ConfigureAwait(false);
 
             var outOfIterations = iteration >= MaxToolIterations - 1;
 
@@ -384,6 +447,12 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
 
                 foreach (var call in calls)
                     history.Add(new ChatMessage(ChatRoles.Tool, note, ToolName: call.Name));
+
+                if (!outOfIterations)
+                {
+                    ledger.Register(DataLimit.Conversation);
+                    ReportUsage(ledger, observer);
+                }
 
                 observer.OnThinkingBreak();
 
@@ -411,10 +480,11 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
     /// </summary>
     /// <remarks>
     /// When the size is left up to the service, it is still the service that
-    /// knows it, and by the time a model asks for the data it is loaded for
-    /// sure. Without that the data could not be limited at all, which on a
-    /// service set up with a small window means losing it without a trace.
-    /// If the service does not tell, the data stays unlimited.
+    /// knows it, and once a model has responded it is loaded for sure. Without
+    /// that the data could not be limited at all, which on a service set up
+    /// with a small window means losing it without a trace, and nobody could
+    /// tell how full the window is. If the service does not tell, the data
+    /// stays unlimited.
     /// </remarks>
     private async Task ResolveContextWindowAsync(string model, Ledger ledger, CancellationToken ct)
     {
@@ -425,8 +495,6 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
         ledger.ContextWindowLookedUp = true;
 
         var running = await client.GetRunningModelsAsync(ct).ConfigureAwait(false);
-
-        ct.ThrowIfCancellationRequested();
 
         var loaded = running?.Models?.FirstOrDefault(x =>
             string.Equals(x.Name, model, StringComparison.OrdinalIgnoreCase));
@@ -482,6 +550,8 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
         var totalLength = keptLength + thinkingLength;
 
         ledger.Register(usage, totalLength > 0 ? (double)keptLength / totalLength : 1);
+        await ResolveContextWindowAsync(model, ledger, ct).ConfigureAwait(false);
+        ReportUsage(ledger, observer);
 
         return calls;
     }
@@ -497,11 +567,13 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
         {
             observer.OnToolCallStarted();
 
+            var limit = ledger.NextLimit;
+
             // The room shrinks with every result, so a request that comes late
             // in a batch can find none left. It is still answered, because a
             // model must get a reply to everything it has asked for.
             var result = ledger.IsExhausted
-                ? ToolCallResult.Failure(ContextExhaustedNote, "No room left in the context")
+                ? ToolCallResult.Failure(ContextExhaustedNote, "No room left in the context", isLimitedByContext: true)
                 : await toolExecutor.ExecuteAsync(call, ledger.Budget, ct).ConfigureAwait(false);
 
             var message = new ChatMessage(ChatRoles.Tool, result.Content, ToolName: call.Name);
@@ -509,9 +581,13 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
             history.Add(message);
             ledger.Register(message);
 
+            if (result.IsLimitedByContext)
+                ledger.Register(limit);
+
             // The data the model has chosen for itself is only trustworthy if
             // the choice is visible, hence it is always reported.
             observer.OnToolCallCompleted(call.Name, result.Summary, result.Success);
+            ReportUsage(ledger, observer);
         }
     }
 

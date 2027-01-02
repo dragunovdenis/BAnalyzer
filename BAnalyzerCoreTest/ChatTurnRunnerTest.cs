@@ -84,9 +84,15 @@ public class ChatTurnRunnerTest
         /// </summary>
         public int RunningRequests { get; private set; }
 
+        /// <summary>
+        /// Called when the client is asked about the loaded models.
+        /// </summary>
+        public Action OnRunningRequested { get; init; }
+
         public Task<RunningModelsResult> GetRunningModelsAsync(CancellationToken ct)
         {
             RunningRequests++;
+            OnRunningRequested?.Invoke();
 
             return Task.FromResult(Running);
         }
@@ -150,6 +156,11 @@ public class ChatTurnRunnerTest
         public IReadOnlyList<ToolDefinition> GetToolDefinitions() => [SomeTool()];
 
         /// <summary>
+        /// Whether the data is reported as limited by the context.
+        /// </summary>
+        public bool IsLimited { get; init; }
+
+        /// <summary>
         /// The budgets the calls were executed with, in order.
         /// </summary>
         public List<ToolBudget> Budgets { get; } = [];
@@ -165,7 +176,7 @@ public class ChatTurnRunnerTest
             Budgets.Add(budget);
 
             return Task.FromResult(new ToolCallResult(Data ?? $"Data for {call.Name}",
-                $"Summary of {call.Name}", success));
+                $"Summary of {call.Name}", success, IsLimited));
         }
     }
 
@@ -179,6 +190,7 @@ public class ChatTurnRunnerTest
         public int ThinkingBreaks { get; private set; }
         public int ToolCallsStarted { get; private set; }
         public List<(string Tool, string Summary, bool Success)> ToolCallsCompleted { get; } = [];
+        public List<ChatTurnUsage> Usages { get; } = [];
 
         public void OnThinking(string text) => Thinking += text;
         public void OnContent(string text) => Content += text;
@@ -187,6 +199,8 @@ public class ChatTurnRunnerTest
 
         public void OnToolCallCompleted(string tool, string summary, bool success) =>
             ToolCallsCompleted.Add((tool, summary, success));
+
+        public void OnUsageChanged(ChatTurnUsage usage) => Usages.Add(usage);
     }
 
     private static ToolDefinition SomeTool() =>
@@ -538,6 +552,83 @@ public class ChatTurnRunnerTest
     }
 
     [TestMethod]
+    public async Task RunAsync_ReportsHowMuchOfTheContextIsUsedWhileItGoesOn()
+    {
+        // Arrange
+        var client = new StubClient(
+            new Response("", [SomeCall(), SomeCall()], Usage(promptTokens: 1990, generatedTokens: 10)),
+            new Response("Done", Usage: Usage(promptTokens: 3900, generatedTokens: 5)));
+        var executor = new StubExecutor { Data = new string('1', 1000) };
+
+        // Act
+        var (result, _, observer) = await RunAsync(client, executor,
+            options: new ChatRequestOptions(ContextWindow: 16384));
+
+        // Assert: after the request of the model, after each of the results (estimated) and after the answer.
+        observer.Usages.Select(x => x.ContextTokens).Should().Equal(2000, 3000, 4000, 3905);
+        observer.Usages.Should().OnlyContain(x => x.ContextWindow == 16384 && x.DataLimit == DataLimit.None);
+        observer.Usages[^1].Should().Be(result.Usage);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_ServiceWithoutFigures_ReportsNoUsage()
+    {
+        var (result, _, observer) = await RunAsync(new StubClient(new Response("", [SomeCall()]),
+            new Response("Done")));
+
+        result.Success.Should().BeTrue();
+        observer.Usages.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public async Task RunAsync_DataThatDoesNotFitOnce_IsReportedUntilTheEndOfTheTurnOnly()
+    {
+        // Arrange
+        var client = new StubClient(new Response("", [SomeCall()], Usage(1000)),
+            new Response("Done", Usage: Usage(1500)), new Response("Hello", Usage: Usage(1600)));
+        var history = Conversation();
+        var observer = new RecordingObserver();
+        var runner = new ChatTurnRunner(client, new StubExecutor { IsLimited = true });
+        var options = new ChatRequestOptions(ContextWindow: 16384);
+
+        // Act
+        var first = await runner.RunAsync("some-model", history, [SomeTool()], options, observer,
+            CancellationToken.None);
+        var second = await runner.RunAsync("some-model", history, [SomeTool()], options, observer,
+            CancellationToken.None);
+
+        // Assert
+        observer.Usages.Select(x => x.DataLimit).Should().Equal(DataLimit.None, DataLimit.Request, DataLimit.Request,
+            DataLimit.None);
+        first.Usage.DataLimit.Should().Be(DataLimit.Request);
+        second.Usage.DataLimit.Should().Be(DataLimit.None);
+    }
+
+    [TestMethod]
+    [DataRow(4000, 0, DataLimit.Request)]
+    [DataRow(4001, 0, DataLimit.Conversation)]
+    [DataRow(3000, 1000, DataLimit.Request)]
+    [DataRow(3000, 1001, DataLimit.Conversation)]
+    public async Task RunAsync_DataThatDoesNotFit_IsReportedWithTheReason(int conversation, int firstResult,
+        DataLimit expected)
+    {
+        // Arrange: of 10,000 tokens 2,500 are kept for the answer, and a request can have 4,000. So the conversation
+        // (and what the first of two requests has brought) is the reason once it takes more than 3,500.
+        conversation -= 500;
+        var client = new StubClient(new Response("", firstResult > 0 ? [SomeCall(), SomeCall()] : [SomeCall()],
+            Usage(conversation, generatedTokens: 0)), new Response("Done", Usage: Usage(5000)));
+
+        // Act
+        var (result, _, _) = await RunAsync(client, new StubExecutor
+        {
+            IsLimited = true, Data = new string('1', firstResult)
+        }, options: new ChatRequestOptions(ContextWindow: 10000));
+
+        // Assert
+        result.Usage.DataLimit.Should().Be(expected);
+    }
+
+    [TestMethod]
     public async Task RunAsync_NeverGivesASingleRequestMoreThanItsShareOfTheContext()
     {
         // Arrange
@@ -578,6 +669,7 @@ public class ChatTurnRunnerTest
 
         history[2].Role.Should().Be(ChatRoles.Tool);
         history[2].Content.Should().Be(ChatTurnRunner.ContextExhaustedNote);
+        result.Usage.DataLimit.Should().Be(DataLimit.Conversation);
 
         client.OfferedTools.Last().Should().BeNull("the model must not be able to ask again");
     }
@@ -607,6 +699,7 @@ public class ChatTurnRunnerTest
             .Should().Equal(executor.Data, ChatTurnRunner.ContextExhaustedNote);
 
         observer.ToolCallsCompleted.Select(x => x.Success).Should().Equal(true, false);
+        result.Usage.DataLimit.Should().Be(DataLimit.Conversation);
     }
 
     [TestMethod]
@@ -667,6 +760,55 @@ public class ChatTurnRunnerTest
 
         result.Usage.ContextWindow.Should().Be(window);
         client.RunningRequests.Should().Be(1, "asking once per turn is enough");
+    }
+
+    [TestMethod]
+    public async Task RunAsync_WindowLeftToTheService_IsReportedAlsoIfNoDataIsRequested()
+    {
+        var client = new StubClient(new Response("Done", Usage: Usage(3000))) { Running = Loaded("some-model", 4096) };
+
+        var (result, _, observer) = await RunAsync(client);
+
+        // Otherwise nobody could tell how full the window is.
+        result.Usage.ContextWindow.Should().Be(4096);
+        observer.Usages.Should().ContainSingle().Which.ContextWindow.Should().Be(4096);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_NoRoomForTheData_IsReportedBeforeTheAnswer()
+    {
+        var client = new StubClient(new Response("", [SomeCall()], Usage(9000)), new Response("Done"));
+
+        // Reported after the request, once it is turned down, and after the answer.
+        var (_, _, observer) = await RunAsync(client, options: new ChatRequestOptions(ContextWindow: 10000));
+
+        observer.Usages.Select(x => x.DataLimit).Should().Equal(DataLimit.None, DataLimit.Conversation,
+            DataLimit.Conversation);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RunAsync_CancelledWhileTheWindowIsLookedUp_KeepsOnlyACompleteAnswer(bool requestsData)
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+
+        var client = new StubClient(new Response("Said", requestsData ? [SomeCall()] : null, Usage(500)))
+        {
+            OnRunningRequested = cts.Cancel
+        };
+
+        var executor = new StubExecutor();
+
+        // Act
+        var result = await new ChatTurnRunner(client, executor).RunAsync("some-model", Conversation(), [SomeTool()],
+            null, new RecordingObserver(), cts.Token);
+
+        // Assert
+        result.Success.Should().Be(!requestsData);
+        result.Answer.Should().Be("Said");
+        executor.Budgets.Should().BeEmpty();
     }
 
     [TestMethod]

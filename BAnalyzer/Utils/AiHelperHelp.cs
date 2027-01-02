@@ -106,8 +106,8 @@ public static class AiHelperHelp
         "compared by the same questions. Nothing is traded.",
         new HelpSection("What is asked",
             "One question per model and coin, which names all the horizons. Each is a conversation of its own, " +
-            "with the instruction, the market data and the context size of the AI Helper and medium thinking. The " +
-            "answers are not shown; what they state is in the track record.\n" +
+            "with the instruction and the market data of the AI Helper, the context size you have chosen there for " +
+            "the model, and medium thinking. The answers are not shown; what they state is in the track record.\n" +
             "An outlook for a coin or a horizon that was not asked for is not recorded."),
         new HelpSection("Once a day",
             "A model is asked about a coin and a horizon once a day, however often the run is started. So a run " +
@@ -131,6 +131,36 @@ public static class AiHelperHelp
             "Closing BAnalyzer stops the run; what was answered by then is recorded.\n" +
             "You can use the AI Helper meanwhile. Your question comes first: the one the run is asking is given up " +
             "and asked again after your answer."));
+
+    /// <summary>The size of the context and how much of it is used.</summary>
+    public static HelpTopic Context { get; } = new("Context",
+        "The context is how much the model can keep in view at once: its instruction, the conversation and the " +
+        "market data it has fetched. It is measured in tokens; a candle takes about 40 of them.",
+        new HelpSection("Choosing the size",
+            "The list goes up to what the selected model can handle. The choice is remembered for each model; a " +
+            $"model without one starts with {ContextOption.Format(ContextOption.DefaultTokens)}. The regular " +
+            "outlooks use the same sizes.\n" +
+            "What a model can handle is not what the graphics card can hold: a larger context needs more memory, " +
+            "and a model that no longer fits into it becomes several times slower. The AI Helper warns you when " +
+            "that happens. Changing the size makes the server load the model anew.\n" +
+            "\"Server default\" uses what the Ollama server is set up with. How much that is shows with the " +
+            "next answer; until then the bar is empty."),
+        new HelpSection("The bar",
+            "It shows how much of the context the conversation occupies, and also moves while the model fetches " +
+            "data. The reasoning of the model is only kept until its answer is complete, and is not included.\n" +
+            $"From {ContextFill.HighPercent} % on it is yellow: the room for market data is short or used up, " +
+            $"because a part of the context is kept free for the answer. From {ContextFill.FullPercent} % on it " +
+            "is red. Then a line below says what you can do."),
+        new HelpSection("If data did not fit",
+            "A single request of the model can fill at most " +
+            $"{ChatTurnRunner.MaxToolShare * 100:0} % of the context. If there is more data, the model gets the " +
+            "most recent part and is told so, and so are you. This can happen while the bar is still green: then " +
+            "a larger context helps, but \"Clear context\" does not.\n" +
+            "If the conversation has left less room than that, the bar turns yellow, whatever it shows. Then both " +
+            "help."),
+        new HelpSection("Larger context or another model?",
+            "If a larger size is left in the list, try it first. If the model becomes slow with it, or has no " +
+            "larger one, choose a model that can have a larger context, or start over with \"Clear context\"."));
 
     /// <summary>The simulated trading of the models.</summary>
     public static HelpTopic Trading { get; } = new("Trading",

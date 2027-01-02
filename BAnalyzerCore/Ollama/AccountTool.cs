@@ -50,10 +50,12 @@ public sealed class AccountTool(ITradingDesk desk) : ITool
         // The trades are what can be left out if there is no room for everything.
         var content = Render(account, desk.Rules, account.Trades.Count);
 
-        for (var trades = account.Trades.Count; trades > 0 && !budget.Fits(content);)
+        var trades = account.Trades.Count;
+
+        while (trades > 0 && !budget.Fits(content))
             content = Render(account, desk.Rules, --trades);
 
-        return new ToolCallResult(content, "Simulated account of the model", true);
+        return new ToolCallResult(content, "Simulated account of the model", true, trades < account.Trades.Count);
     }
 
     /// <summary>

@@ -154,11 +154,12 @@ public sealed class OutlookRunner(IOllamaClient ollama, Func<AiAgent> createAgen
     /// <param name="day">The day (local time) the run belongs to, also if it goes on past midnight.</param>
     /// <param name="isByUser">"True" if the user has started the run: it asks again what was asked on the day
     /// and not answered in a usable form. The daily run does not, or its retries would ask it all day.</param>
-    /// <param name="options">The settings the models are run with.</param>
+    /// <param name="getOptions">Returns the settings the given model is run with; or "null".</param>
     /// <param name="progress">Is told which question is being asked; or "null".</param>
     /// <param name="cancellationToken">Stops the run.</param>
     public async Task<OutlookRunResult> RunAsync(OutlookPlan plan, DateTime day, bool isByUser,
-        ChatRequestOptions options, IProgress<OutlookRunProgress> progress, CancellationToken cancellationToken)
+        Func<string, ChatRequestOptions> getOptions, IProgress<OutlookRunProgress> progress,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
@@ -238,7 +239,7 @@ public sealed class OutlookRunner(IOllamaClient ollama, Func<AiAgent> createAgen
                     continue;
                 }
 
-                var (reading, problem) = await AskAsync(question, options,
+                var (reading, problem) = await AskAsync(question, getOptions?.Invoke(question.Model),
                     () => progress?.Report(new OutlookRunProgress(i + 1, questions.Length, question)),
                     cancellationToken).ConfigureAwait(false);
 
@@ -387,5 +388,8 @@ public sealed class OutlookRunner(IOllamaClient ollama, Func<AiAgent> createAgen
 
         /// <inheritdoc/>
         public void OnToolCallCompleted(string tool, string summary, bool success) { }
+
+        /// <inheritdoc/>
+        public void OnUsageChanged(ChatTurnUsage usage) { }
     }
 }

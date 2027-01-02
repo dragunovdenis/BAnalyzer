@@ -168,8 +168,14 @@ public class TradingDeskTest
     /// Returns what the model is shown of its account.
     /// </summary>
     private static async Task<string> ShowAsync(TradingDesk desk, ToolBudget budget = default) =>
-        (await new AccountTool(desk).ExecuteAsync(StubToolClient.Call("{}", AccountTool.ToolName), budget,
-            CancellationToken.None)).Content;
+        (await GetAccountAsync(desk, budget)).Content;
+
+    /// <summary>
+    /// Returns the result of the request of the model for its account.
+    /// </summary>
+    private static Task<ToolCallResult> GetAccountAsync(TradingDesk desk, ToolBudget budget = default) =>
+        new AccountTool(desk).ExecuteAsync(StubToolClient.Call("{}", AccountTool.ToolName), budget,
+            CancellationToken.None);
 
     [TestMethod]
     public async Task NothingIsOfferedWhileTradingIsSwitchedOff()
@@ -671,6 +677,8 @@ public class TradingDeskTest
         shorter.Should().Contain("Trades so far: 12. The latest 9,");
         shorter.Length.Should().BeLessThan(full.Length);
         (await ShowAsync(desk, new ToolBudget(10))).Should().Contain("The latest 0,");
+        (await GetAccountAsync(desk)).IsLimitedByContext.Should().BeFalse();
+        (await GetAccountAsync(desk, new ToolBudget(full.Length - 1))).IsLimitedByContext.Should().BeTrue();
     }
 
     [TestMethod]

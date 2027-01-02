@@ -153,6 +153,7 @@ public class ToolRegistryTest
         // out of the sight of the model, so the model is told to ask for less.
         result.Success.Should().BeFalse();
         result.Content.Should().Contain("does not fit").And.Contain("5 tokens");
+        result.IsLimitedByContext.Should().BeTrue();
     }
 
     [TestMethod]

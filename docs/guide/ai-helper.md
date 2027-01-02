@@ -49,13 +49,17 @@ saved as text.
 **Context** is how much the model can keep in view at once: the conversation together with the market data it has requested. It is
 measured in tokens; a candle takes about 40 of them.
 
-* A larger context holds more data, but needs more memory. A model that no longer fits into the graphics card becomes several times
-  slower; the AI Helper warns you when that happens.
-* 32K is a good start for a graphics card with 24 GB of memory. Choose less if the model is slow, and "Server default" to use what the
-  Ollama server is configured with.
-* The model gets only as much market data as fits. If it asks for more candles than there is room for, it receives the most recent
-  ones and is told so. With "Server default" the limit is the context the server has loaded the model with.
-* The line under the selectors shows how much of the context is used. Press **Clear context** when it is nearly full.
+* The list goes up to what the selected model can handle, and the choice is remembered for each model. 32K is the start, and a good
+  one for a graphics card with 24 GB of memory. "Server default" uses what the Ollama server is configured with.
+* A larger context holds more data, but needs more memory. What a model can handle is often more than fits into the graphics card,
+  and then it becomes several times slower; the AI Helper warns you when that happens.
+* The bar shows how much of the context is used. It also moves while the model fetches data, turns yellow from 75 % on and red from
+  90 % on, and then a line below says what you can do: choose a larger context, press **Clear context**, or choose a model that can
+  have a larger one.
+* The model gets only as much market data as fits, and at most 40 % of the context for one request. If it asks for more candles, it
+  receives the most recent ones and is told so, and the line below the bar tells you. This can happen while the bar is still green:
+  then a larger context helps, but **Clear context** does not. If it is the conversation that has used up the room, the bar turns
+  yellow, and both help.
 
 ## Ask for an outlook
 
@@ -142,6 +146,7 @@ at the top of the window to have that done for you:
 * **Run now** asks every model about every coin and records the outlooks in the track record. The answers themselves are not shown.
   You can close the window meanwhile; the line under the selectors shows how far the run is and, afterwards, how it has ended. **Stop**
   ends it and keeps what was answered.
+* Each model is asked with the context size you have chosen for it in the window of the AI Helper (32K if you have not).
 * **Save** keeps the choices without starting a run.
 * **Run by itself once a day** starts the run each day, at the first minute from the chosen hour on at which BAnalyzer is open. It is
   off until you switch it on, because it makes the Ollama server load the chosen models one after the other.

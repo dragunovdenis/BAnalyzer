@@ -48,12 +48,43 @@ public class AiHelperSettings
     public string VoiceModel { get; set; }
 
     /// <summary>
-    /// Size of the context window the models are run with, in tokens. Zero if
-    /// the size is left up to the Ollama service
-    /// (or "null" if no choice has been made yet).
+    /// Size of the context window an earlier version ran all the models with. Kept only until it is known which
+    /// model was used with it (see <see cref="TakeOverContextWindow"/>).
+    /// </summary>
+    [DataMember(EmitDefaultValue = false)]
+    private int? ContextWindow { get; set; }
+
+    /// <summary>
+    /// The sizes of the context window chosen for the models, in tokens, by the name of the model. Zero if the
+    /// size is left up to the Ollama service.
     /// </summary>
     [DataMember]
-    public int? ContextWindow { get; set; }
+    private Dictionary<string, int> ContextWindows { get; set; } = new();
+
+    /// <summary>
+    /// Returns the size of the context window the given model is run with, in tokens; zero if it is left up to
+    /// the Ollama service.
+    /// </summary>
+    public int GetContextWindow(string model) =>
+        model != null && ContextWindows.TryGetValue(model, out var tokens) ? tokens : ContextOption.DefaultTokens;
+
+    /// <summary>
+    /// Takes the size of the context window chosen in an earlier version over for the given model, the one that was
+    /// used with it. An earlier version has not stored the model if the user has never chosen one; then it is the
+    /// first one that is selected. Does nothing if there is no such size (any more) or the model is "null".
+    /// </summary>
+    public void TakeOverContextWindow(string model)
+    {
+        if (model == null || ContextWindow is not { } window) return;
+
+        ContextWindows.TryAdd(model, window);
+        ContextWindow = null;
+    }
+
+    /// <summary>
+    /// Remembers the given size of the context window for the given model.
+    /// </summary>
+    public void SetContextWindow(string model, int tokens) => ContextWindows[model] = tokens;
 
     /// <summary>
     /// The choices for the regular run of outlooks.
@@ -75,5 +106,7 @@ public class AiHelperSettings
     {
         Outlooks ??= new OutlookRunSettings();
         Trading ??= new TradingSettings();
+        ContextWindows ??= new Dictionary<string, int>();
+        TakeOverContextWindow(ChatModel);
     }
 }

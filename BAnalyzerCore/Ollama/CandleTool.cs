@@ -155,11 +155,14 @@ public sealed class CandleTool : ITool
         if (rendered == 0)
             return ToolCallResult.Failure(
                 "Not a single candle fits into what is left of the context of the conversation. " +
-                "Answer with the data you already have.", $"{symbol}: no room left in the context");
+                "Answer with the data you already have.", $"{symbol}: no room left in the context",
+                isLimitedByContext: true);
+
+        var isLimited = rendered < valid.Length;
 
         return new ToolCallResult(content,
-            $"{symbol}: {rendered} × {granularity.Name}" +
-            (rendered < valid.Length ? " (limited by the context)" : string.Empty), true);
+            $"{symbol}: {rendered} × {granularity.Name}" + (isLimited ? " (limited by the context)" : string.Empty),
+            true, isLimited);
     }
 
     /// <summary>

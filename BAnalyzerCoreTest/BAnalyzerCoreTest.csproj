@@ -28,8 +28,11 @@
     <Compile Include="..\RnnSearch\Arguments.cs" Link="RnnSearch\Arguments.cs" />
     <Compile Include="..\BAnalyzer\Controllers\AiHelperAgent.cs" Link="BAnalyzer\AiHelperAgent.cs" />
     <Compile Include="..\BAnalyzer\Controllers\LatestUpdater.cs" Link="BAnalyzer\LatestUpdater.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\AiHelperSettings.cs" Link="BAnalyzer\AiHelperSettings.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetPricing.cs" Link="BAnalyzer\AssetPricing.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetRecord.cs" Link="BAnalyzer\AssetRecord.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\ContextFill.cs" Link="BAnalyzer\ContextFill.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\ContextOption.cs" Link="BAnalyzer\ContextOption.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\ModelAccountText.cs" Link="BAnalyzer\ModelAccountText.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\OptimizationResultModel.cs" Link="BAnalyzer\OptimizationResultModel.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\OutlookMarks.cs" Link="BAnalyzer\OutlookMarks.cs" />

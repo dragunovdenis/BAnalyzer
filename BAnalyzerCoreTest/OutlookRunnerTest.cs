@@ -104,6 +104,11 @@ public class OutlookRunnerTest
         /// </summary>
         public List<(string Model, string Question, int Messages)> Asked { get; } = [];
 
+        /// <summary>
+        /// The sizes of the context window the questions were asked with.
+        /// </summary>
+        public List<int?> ContextWindows { get; } = [];
+
         public Task<ModelsResult> TryGetModelsAsync(CancellationToken ct) => Task.FromResult(IsAvailable
             ? new ModelsResult(true, Models.Select(x => new ModelInfo(x, null, null, null, 32768,
                 Undescribed.Contains(x) ? null : Caps(x))).ToList(), null)
@@ -123,6 +128,7 @@ public class OutlookRunnerTest
             [EnumeratorCancellation] CancellationToken ct)
         {
             Asked.Add((model, history[^1].Content, history.Count));
+            ContextWindows.Add(options.ContextWindow);
             var answer = Answer(model, history[^1].Content);
 
             if (answer == null)
@@ -400,13 +406,15 @@ public class OutlookRunnerTest
         var progress = new List<OutlookRunProgress>();
 
         // Act
-        var result = await Runner(ollama, journal).RunAsync(Plan(), Today, true, new ChatRequestOptions(),
+        var result = await Runner(ollama, journal).RunAsync(Plan(), Today, true,
+            x => new ChatRequestOptions(ContextWindow: x == "model-a" ? 8192 : 16384),
             new SynchronousProgress(progress.Add), CancellationToken.None);
 
         // Assert: the models one after the other, every question in a conversation of its own.
         const string btc = "What is your outlook for BTCUSDT over the next 24 hours and over the next 7 days?";
         const string eth = "What is your outlook for ETHUSDT over the next 24 hours and over the next 7 days?";
         ollama.Asked.Should().Equal(("model-a", btc, 2), ("model-a", eth, 2), ("model-b", btc, 2), ("model-b", eth, 2));
+        ollama.ContextWindows.Should().Equal([8192, 8192, 16384, 16384], "each model has a size of its own");
         result.Should().BeEquivalentTo(new OutlookRunResult(OutlookRunEnd.Finished, 4, 4, 8, 0, []));
         result.Describe().Should().Be("Finished. Questions asked: 4 of 4. Outlooks recorded: 8.");
         progress.Select(x => (x.Number, x.Total, x.Question.Model, x.Question.Symbol)).Should().Equal(

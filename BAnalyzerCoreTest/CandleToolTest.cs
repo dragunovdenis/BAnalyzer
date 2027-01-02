@@ -301,6 +301,7 @@ public class CandleToolTest
         result.Content.Should().Contain($"only the {rows.Length} most recent candles");
         result.Content.Should().StartWith($"BTCUSDT: {rows.Length} 1h candles");
         result.Summary.Should().Contain("limited by the context");
+        result.IsLimitedByContext.Should().BeTrue();
     }
 
     [TestMethod]
@@ -316,6 +317,7 @@ public class CandleToolTest
         Rows(result).Should().HaveCount(20);
         result.Content.Should().NotContain("Note:");
         result.Summary.Should().NotContain("limited");
+        result.IsLimitedByContext.Should().BeFalse();
     }
 
     [TestMethod]
@@ -330,6 +332,7 @@ public class CandleToolTest
         // Assert
         result.Success.Should().BeFalse();
         result.Content.Should().Contain("context");
+        result.IsLimitedByContext.Should().BeTrue();
     }
 
     [TestMethod]

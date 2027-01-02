@@ -228,11 +228,13 @@ public sealed class OutlookController : ObservableObject
 
         try
         {
-            var window = _settings.ContextWindow ?? ContextOptionVm.DefaultTokens;
-            var options = new ChatRequestOptions(ThinkingLevel.Medium, window > 0 ? window : null);
+            // Taken now, because the user can change the choices while the run goes on in the background.
+            var options = plan.Models.ToDictionary(x => x, x => new ChatRequestOptions(
+                ThinkingLevel.Medium, _settings.GetContextWindow(x) is > 0 and var window ? window : null));
             _runner ??= _getRunner();
 
-            var result = await Task.Run(() => _runner.RunAsync(plan, _day, isByUser, options, progress, token))
+            var result = await Task.Run(() => _runner.RunAsync(plan, _day, isByUser, x => options[x],
+                    progress, token))
                 .ConfigureAwait(true);
 
             isFinished = result.End == OutlookRunEnd.Finished;

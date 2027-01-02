@@ -195,11 +195,13 @@ public sealed class IndicatorTool : ITool
         content = Render(symbol, granularity, closed, forming, compact: true);
 
         if (budget.Fits(content))
-            return new ToolCallResult(content, $"{summary} (shortened to fit the context)", true);
+            return new ToolCallResult(content, $"{summary} (shortened to fit the context)", true,
+                IsLimitedByContext: true);
 
         return ToolCallResult.Failure(
             "The context of the conversation is almost full, so the indicators were not returned. " +
-            "Answer with the data you already have.", $"{symbol}: no room left in the context");
+            "Answer with the data you already have.", $"{symbol}: no room left in the context",
+            isLimitedByContext: true);
     }
 
     /// <summary>

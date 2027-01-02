@@ -71,49 +71,11 @@ public class ModelOptionVm(ModelInfo model)
     /// the model name. Empty if none of the details are available.
     /// </summary>
     public string Description => IsNone ? null : model.Description;
-}
-
-/// <summary>
-/// A size of the context window the user can choose from.
-/// </summary>
-/// <param name="Tokens">
-/// The size, in tokens, or zero if it is left up to the Ollama service.
-/// </param>
-/// <param name="Name">The way the option is displayed.</param>
-public sealed record ContextOptionVm(int Tokens, string Name)
-{
-    /// <summary>
-    /// The size to use until the user chooses one. It is large enough for a
-    /// few hundred candles and small enough for a mid-size model to stay in
-    /// the memory of a 24 GB graphics card as a whole.
-    /// </summary>
-    public const int DefaultTokens = 32768;
 
     /// <summary>
-    /// The options to choose from.
+    /// The largest context window the model can handle, in tokens; zero or less if it is not known.
     /// </summary>
-    /// <remarks>
-    /// There is nothing below 8K on purpose: the instructions and the
-    /// declarations of the tools alone take about 1.3K tokens, so a smaller
-    /// window leaves no room for the market data past the first question.
-    /// </remarks>
-    public static IReadOnlyList<ContextOptionVm> All { get; } =
-    [
-        new(8192, "8K"), new(16384, "16K"), new(DefaultTokens, "32K"),
-        new(65536, "64K"), new(131072, "128K"), new(0, "Server default")
-    ];
-
-    /// <summary>
-    /// Returns the name of the option, which is how the drop-down list displays it.
-    /// </summary>
-    public override string ToString() => Name;
-
-    /// <summary>
-    /// Formats the given number of tokens for display, for example "12.4K".
-    /// </summary>
-    public static string Format(int tokens) => tokens < 1000
-        ? tokens.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        : (tokens / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
+    public long ContextWindow { get; } = model.ContextWindow;
 }
 
 /// <summary>
@@ -537,10 +499,6 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         _trading.OrderRecorded += Trading_OrderRecorded;
         _ollamaClient = ollamaClient;
 
-        var savedContext = _settings.ContextWindow ?? ContextOptionVm.DefaultTokens;
-        _selectedContext = ContextOptions.FirstOrDefault(x => x.Tokens == savedContext) ??
-                           ContextOptions.First(x => x.Tokens == ContextOptionVm.DefaultTokens);
-
         _marketClient = exchange[ExchangeId.Binance];
         _agent = AiHelperAgent.Create(ollamaClient, _marketClient, new StatusObserver(this), _trading.Desk);
 
@@ -604,16 +562,16 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     } = ThinkingLevel.Medium;
 
     /// <summary>
-    /// The sizes of the context window the user can choose from.
+    /// The sizes of the context window the user can choose from: those the selected model can handle.
     /// </summary>
-    public IReadOnlyList<ContextOptionVm> ContextOptions { get; } = ContextOptionVm.All;
+    public IReadOnlyList<ContextOption> ContextOptions { get; private set; } = ContextOption.GetFor(0);
 
-    private ContextOptionVm _selectedContext;
+    private ContextOption _selectedContext = ContextOption.Find(ContextOption.GetFor(0), ContextOption.DefaultTokens);
 
     /// <summary>
-    /// The size of the context window the questions are asked with.
+    /// The size of the context window the questions are asked with. It is remembered for each model.
     /// </summary>
-    public ContextOptionVm SelectedContext
+    public ContextOption SelectedContext
     {
         get => _selectedContext;
         set
@@ -623,8 +581,23 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             _selectedContext = value;
             OnPropertyChanged();
 
-            _settings.ContextWindow = value.Tokens;
+            if (SelectedModel != null)
+                _settings.SetContextWindow(SelectedModel, value.Tokens);
+
+            OnContextChanged();
         }
+    }
+
+    /// <summary>
+    /// Offers the sizes of the context window the selected model can handle and selects the one it was last used with.
+    /// </summary>
+    private void UpdateContextOptions()
+    {
+        ContextOptions = ContextOption.GetFor(Models.FirstOrDefault(x => x.Name == SelectedModel)?.ContextWindow ?? 0);
+        _selectedContext = ContextOption.Find(ContextOptions, _settings.GetContextWindow(SelectedModel));
+        OnPropertyChanged(nameof(ContextOptions));
+        OnPropertyChanged(nameof(SelectedContext));
+        OnContextChanged();
     }
 
     /// <summary>
@@ -668,9 +641,29 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     public ObservableCollection<PendingOrder> PendingOrders { get; } = [];
 
     /// <summary>
-    /// How much of the context window the conversation occupies (empty until known).
+    /// The size of the conversation as of the last answer, in tokens; zero if there is none (or it is not known).
     /// </summary>
-    public string ContextUsageText
+    private int _contextTokens;
+
+    /// <summary>
+    /// How much of the context window the conversation occupies.
+    /// </summary>
+    public ContextFill ContextFill
+    {
+        get;
+        private set
+        {
+            if (field == value) return;
+
+            field = value;
+            OnPropertyChanged();
+        }
+    } = new(0, null, false);
+
+    /// <summary>
+    /// How fast the last answer was generated ("null" until known).
+    /// </summary>
+    public string SpeedText
     {
         get;
         private set
@@ -750,6 +743,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
             if (!_loadingModels && value != null)
                 _settings.ChatModel = value;
+
+            _settings.TakeOverContextWindow(value);
+            UpdateContextOptions();
         }
     }
 
@@ -1007,6 +1003,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             SelectedContext.Tokens > 0 ? SelectedContext.Tokens : null);
 
         AiTurnResult result = null;
+        var previousFill = ContextFill;
 
         try
         {
@@ -1024,11 +1021,6 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             _currentResponse = response;
             result = await _agent.SendAsync(model, text, options, observer).ConfigureAwait(true);
             observer.Flush();
-
-            // A turn that did not work out is rolled back, so its figures
-            // describe a conversation that does not exist.
-            if (result.Success)
-                ShowUsage(result.Usage);
 
             if (result.ToolsUnavailable)
             {
@@ -1070,7 +1062,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                     // refused the request, the context is full), so the
                     // message is shown as it is rather than blamed on the connection.
                     AddToTranscript("Error", "The question could not be answered. " +
-                                             $"{result.Error ?? "The model returned an empty answer."}",
+                                             $"{result.Error ?? "The model returned an empty answer."}" +
+                                             (result.Error == ChatTurnRunner.CutOffError
+                                                 ? $" {ContextFill.Remedy}" : string.Empty),
                         isRequest: false);
                 }
             }
@@ -1088,6 +1082,14 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                 AddToTranscript("Error", $"{problem} It is tried again after the next answer and when BAnalyzer is " +
                                          "closed.", isRequest: false);
 
+            // A turn that did not work out is rolled back, so its figures
+            // describe a conversation that does not exist. One that has
+            // reported nothing leaves the previous figures in place as well.
+            if (result is { Success: true, Usage: { } usage })
+                ShowUsage(usage);
+            else
+                ContextFill = previousFill;
+
             _currentResponse = null;
             StatusText = null;
             Status = AiHelperStatus.Ready;
@@ -1096,11 +1098,14 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         if (result is not { Success: true })
             return;
 
+        // Taken now, because the user can choose another model while the outlooks are being recorded.
+        var remedy = ContextFill.Remedy;
+
         // Both are done once the window is usable again: the outlooks are recorded
         // with prices that are asked of the exchange, the check asks the service
         // a question of its own, and the user must not be kept waiting for either.
         await RecordOutlooksAsync(model, text, result.Verdicts).ConfigureAwait(true);
-        await WarnAboutTheAnswerAsync(model, options.ContextWindow, result.Usage).ConfigureAwait(true);
+        await WarnAboutTheAnswerAsync(model, options.ContextWindow, result.Usage, remedy).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -1205,26 +1210,28 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         new TrackRecordWindow(_journal, _marketClient) { Owner = this }.ShowDialog();
 
     /// <summary>
-    /// Displays how much of the context window the conversation occupies
-    /// (and how fast the last answer was generated).
+    /// Displays how much of the context window the conversation with the given cost occupies, and how fast its
+    /// last answer was generated.
     /// </summary>
     private void ShowUsage(ChatTurnUsage usage)
     {
-        // A turn that has reported nothing leaves the previous figures in place.
-        if (usage == null) return;
-
-        var text = $"Context used: {ContextOptionVm.Format(usage.ContextTokens)}";
-
-        if (usage.ContextWindow is { } window)
-            text += $" of {ContextOptionVm.Format(window)}";
-
-        text += " tokens";
-
-        if (usage.TokensPerSecond > 0)
-            text += $" · last answer: {usage.TokensPerSecond:0} tokens/s";
-
-        ContextUsageText = text;
+        _contextTokens = usage.ContextTokens;
+        ShowContextFill(usage.ContextTokens, usage.ContextWindow, usage.DataLimit);
+        SpeedText = usage.TokensPerSecond > 0 ? $" · last answer: {usage.TokensPerSecond:0} tokens/s" : null;
     }
+
+    /// <summary>
+    /// Displays how much of a context window of the given size the given number of tokens occupies.
+    /// </summary>
+    private void ShowContextFill(int usedTokens, int? window, DataLimit dataLimit) => ContextFill =
+        ContextFill.Create(usedTokens, window, ContextOptions, dataLimit);
+
+    /// <summary>
+    /// Displays how much the conversation occupies of the context window that has just been chosen. Whether all
+    /// the data fits into it shows with the next answer.
+    /// </summary>
+    private void OnContextChanged() => ShowContextFill(_contextTokens,
+        SelectedContext.Tokens > 0 ? SelectedContext.Tokens : null, DataLimit.None);
 
     /// <summary>
     /// The share of a model that has to reside in the video memory for the
@@ -1236,12 +1243,15 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     /// Tells the user what is wrong with the way the answer has been
     /// produced (if anything), and what can be done about it.
     /// </summary>
-    private async Task WarnAboutTheAnswerAsync(string model, int? contextWindow, ChatTurnUsage usage)
+    /// <param name="model">The model that gave the answer.</param>
+    /// <param name="contextWindow">The size of the context window that was asked for, or "null".</param>
+    /// <param name="usage">What the answer has cost, or "null".</param>
+    /// <param name="remedy">What makes room in the context.</param>
+    private async Task WarnAboutTheAnswerAsync(string model, int? contextWindow, ChatTurnUsage usage, string remedy)
     {
         if (usage is { CutOff: true })
         {
-            BannerText = "The answer was cut off, because the model has reached the limit of its context. " +
-                         "Clear the context or choose a larger one.";
+            BannerText = "The answer was cut off, because the model has reached the limit of its context. " + remedy;
             return;
         }
 
@@ -1472,6 +1482,10 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
             window.StatusText = $"Waiting for \"{model}\"...";
         });
+
+        /// <inheritdoc/>
+        public void OnUsageChanged(ChatTurnUsage usage) => Dispatch(() =>
+            window.ShowContextFill(usage.ContextTokens, usage.ContextWindow, usage.DataLimit));
     }
 
     /// <summary>
@@ -1506,7 +1520,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         Transcript.Clear();
 
         _agent.ClearHistory();
-        ContextUsageText = null;
+        _contextTokens = 0;
+        SpeedText = null;
+        OnContextChanged();
 
         OnPropertyChanged(nameof(HasTranscript));
     }
