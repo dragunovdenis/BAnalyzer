@@ -81,8 +81,13 @@ internal sealed class StubToolClient(IList<KLine> data, bool success = true,
     {
         LastMarketStatsSymbol = symbol;
 
-        return Task.FromResult(marketStats);
+        return Task.FromResult(MarketStatsHandler != null ? MarketStatsHandler(symbol) : marketStats);
     }
+
+    /// <summary>
+    /// Handler of <see cref="GetMarketStatsAsync"/> calls; the pre-defined statistics is returned if it is not set.
+    /// </summary>
+    public Func<string, IMarketStats> MarketStatsHandler { get; init; }
 
     /// <summary>
     /// Builds a tool call with the given arguments.
