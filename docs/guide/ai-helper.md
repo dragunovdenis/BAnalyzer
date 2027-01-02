@@ -137,6 +137,7 @@ at the top of the window to have that done for you:
 * **Run now** asks every model about every coin and records the outlooks in the track record. The answers themselves are not shown.
   You can close the window meanwhile; the line under the selectors shows how far the run is and, afterwards, how it has ended. **Stop**
   ends it and keeps what was answered.
+* **Save** keeps the choices without starting a run.
 * **Run by itself once a day** starts the run each day, at the first minute from the chosen hour on at which BAnalyzer is open. It is
   off until you switch it on, because it makes the Ollama server load the chosen models one after the other.
 

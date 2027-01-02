@@ -141,7 +141,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         IsCancel="True" ToolTip="Close without saving changes; a run that is in progress goes on"/>
                 <Button DockPanel.Dock="Right" Content="Save" Style="{StaticResource DialogButtonStyle}"
                         Click="Save_OnClick" IsEnabled="{Binding ElementName=Ui, Path=IsIdle}"
-                        ToolTip="Save the choices without starting the run"/>
+                        ToolTip="Save the choices without starting the run; the window stays open"/>
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource LabelStyle}"
+                           Text="{Binding ElementName=Ui, Path=Confirmation}"/>
                 <Button DockPanel.Dock="Left" Content="Run now" Style="{StaticResource DialogButtonStyle}"
                         Click="Run_OnClick" IsEnabled="{Binding ElementName=Ui, Path=IsIdle}"
                         ToolTip="Save the choices and ask what has not been answered today"/>

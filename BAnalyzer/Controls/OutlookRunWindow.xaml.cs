@@ -74,8 +74,10 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
     private string _coins;
     private string _horizons;
     private bool _isDaily;
+    private int _dailyHour;
     private bool _isBusy;
     private string _problem;
+    private string _confirmation;
     private string _modelsHint = "Looking for the models…";
 
     /// <summary>
@@ -94,7 +96,7 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
         _coins = string.Join(", ", outlooks.Coins ?? []);
         _horizons = string.Join(", ", outlooks.Horizons ?? []);
         _isDaily = outlooks.IsDaily;
-        DailyHour = Math.Clamp(outlooks.DailyHour, 0, 23);
+        _dailyHour = Math.Clamp(outlooks.DailyHour, 0, 23);
         InitializeComponent();
 
         Controller.PropertyChanged += Controller_OnPropertyChanged;
@@ -140,7 +142,7 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
         set
         {
             SetField(ref _coins, value);
-            OnPropertyChanged(nameof(Estimate));
+            OnChoicesChanged();
         }
     }
 
@@ -153,7 +155,7 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
         set
         {
             SetField(ref _horizons, value);
-            OnPropertyChanged(nameof(Estimate));
+            OnChoicesChanged();
         }
     }
 
@@ -163,13 +165,25 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
     public bool IsDaily
     {
         get => _isDaily;
-        set => SetField(ref _isDaily, value);
+        set
+        {
+            SetField(ref _isDaily, value);
+            OnChoicesChanged();
+        }
     }
 
     /// <summary>
     /// The hour from which on the daily run starts.
     /// </summary>
-    public int DailyHour { get; set; }
+    public int DailyHour
+    {
+        get => _dailyHour;
+        set
+        {
+            SetField(ref _dailyHour, value);
+            OnChoicesChanged();
+        }
+    }
 
     /// <summary>
     /// The hours to choose from.
@@ -201,6 +215,15 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Says that the choices are saved; "null" if they are not, or have been changed since.
+    /// </summary>
+    public string Confirmation
+    {
+        get => _confirmation;
+        private set => SetField(ref _confirmation, value);
+    }
+
+    /// <summary>
     /// Returns the names of the chosen models.
     /// </summary>
     private string[] GetChosenModels() => Models.Where(x => x.IsChosen).Select(x => x.Name).ToArray();
@@ -226,14 +249,14 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
             Models.Add(new OutlookModelChoice(model.Name, model.Name + (model.Capabilities == null
                 ? " (not described by the server yet)"
                 : string.IsNullOrEmpty(model.Description) ? string.Empty : $" ({model.Description})"),
-                chosen.Contains(model.Name), OnModelsChanged));
+                chosen.Contains(model.Name), OnChoicesChanged));
 
         var isAnyListed = Models.Count > 0;
 
         foreach (var name in chosen.Where(x => Models.All(y => y.Name != x)).ToArray())
             Models.Insert(0, new OutlookModelChoice(name, name + (!found.Available ? string.Empty
                 : models.Any(x => x.Name == name) ? " (can't use the market data or think)" : " (not on the server)"),
-                true, OnModelsChanged));
+                true, OnChoicesChanged));
 
         ModelsHint = !found.Available ? "The Ollama service can't be reached, so only the chosen models are shown."
             : !isAnyListed ? "The Ollama service has no model that can be used." : null;
@@ -241,16 +264,24 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Handles a change of the chosen models.
+    /// Handles a change of the choices: what was said about the former ones does not hold for these.
     /// </summary>
-    private void OnModelsChanged() => OnPropertyChanged(nameof(Estimate));
+    private void OnChoicesChanged()
+    {
+        Confirmation = null;
+        Problem = null;
+        OnPropertyChanged(nameof(Estimate));
+    }
 
     /// <summary>
-    /// Checks the choices and puts them into the settings. Returns "false" if something is wrong with them.
+    /// Checks the choices, puts them into the settings and writes those to the disk: the daily run is to work
+    /// with them also if the program does not end the normal way. Returns "false" if something is wrong with the
+    /// choices; they apply also if they can't be written.
     /// </summary>
     private async Task<bool> SaveAsync()
     {
         Problem = null;
+        Confirmation = null;
         _isBusy = true;
         OnPropertyChanged(nameof(IsIdle));
 
@@ -293,6 +324,18 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
             // As they are understood, so that the user sees what will be asked.
             Coins = string.Join(", ", outlooks.Coins);
             Horizons = string.Join(", ", outlooks.Horizons);
+
+            try
+            {
+                ApplicationController.Instance.SaveSettings();
+                Confirmation = "Saved";
+            }
+            catch (Exception e)
+            {
+                Problem = "The choices apply, but they could not be written to the disk now. It is tried again " +
+                          $"when BAnalyzer is closed. {e.Message}";
+            }
+
             return true;
         }
         finally
@@ -303,13 +346,9 @@ public partial class OutlookRunWindow : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Saves the choices and closes the window.
+    /// Saves the choices.
     /// </summary>
-    private async void Save_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (await SaveAsync().ConfigureAwait(true) && IsVisible)
-            Close();
-    }
+    private async void Save_OnClick(object sender, RoutedEventArgs e) => await SaveAsync().ConfigureAwait(true);
 
     /// <summary>
     /// Saves the choices and starts the run.
