@@ -338,6 +338,107 @@ public class VerdictJournalTest
     }
 
     [TestMethod]
+    public async Task InstancesThatShareTheFileDoNotLoseWhatTheOtherOneHasRecorded()
+    {
+        // Arrange: both have loaded the same outlook; then the first one records another one and a refused line.
+        var client = CreateClient(Start.AddDays(-400), "BTCUSDT");
+        var first = VerdictJournal.Load(FilePath, out _);
+        first.Add("model-a", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "1 day")), null);
+        first.Save();
+        var second = VerdictJournal.Load(FilePath, out _);
+        first.Add("model-b", Start.AddDays(1), "?", Read(Line("BTCUSDT", "up", 0.4, "7 days")), null);
+        first.Add("model-b", Start.AddDays(1), "?", Read(Line("BTCUSDT", "higher?", 0.4, "1 day")), null);
+        first.Save();
+
+        // Act: the second one scores the outlook it knows, which saves its journal.
+        await VerdictScorer.ScoreAsync(second, client, Start.AddDays(2), null, CancellationToken.None);
+
+        // Assert
+        second.Records.Select(x => (x.Model, x.PriceAtEnd != null)).Should()
+            .Equal(("model-a", true), ("model-b", false));
+        second.Refused.Should().ContainSingle();
+        second.HasUnsavedChanges.Should().BeFalse();
+
+        // The first one, where the outlook is not scored yet, does not undo it, and nothing is there twice.
+        first.Add("model-c", Start.AddDays(3), "?", Read(Line("BTCUSDT", "up", 0.4, "7 days")), null);
+        first.Save();
+        first.Save();
+        var loaded = VerdictJournal.Load(FilePath, out _);
+        loaded.Records.Should().Equal(first.Records).And.HaveCount(3);
+        loaded.Records[0].Should().Be(second.Records[0]);
+        loaded.Refused.Should().Equal(second.Refused);
+    }
+
+    [TestMethod]
+    public void RefreshingTakesOverWhatAnotherInstanceHasRecordedWithoutSaving()
+    {
+        // Arrange
+        var first = VerdictJournal.Load(FilePath, out _);
+        var second = VerdictJournal.Load(FilePath, out _);
+        var record = first.Add("model-a", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "1 day")), null).Single();
+        first.Save();
+
+        // Act, Assert: what has been taken over is in the file already.
+        second.Refresh();
+        second.Records.Should().Equal(record);
+        second.HasUnsavedChanges.Should().BeFalse();
+
+        // A change of its own remains one that is to be saved.
+        second.Add("model-b", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "1 day")), null);
+        first.Update(record with { Price = 1, PriceAtEnd = 2 }).Should().BeTrue();
+        first.Save();
+        second.Refresh();
+        second.Records.Should().HaveCount(2).And.Contain(x => x.PriceAtEnd == 2);
+        second.HasUnsavedChanges.Should().BeTrue();
+        VerdictJournal.Load(FilePath, out _).Records.Should().ContainSingle();
+
+        // A round that began before the outlook was scored elsewhere does not undo it.
+        second.Update(record with { Price = 1 }).Should().BeFalse();
+        second.Records.Should().Contain(x => x.PriceAtEnd == 2);
+    }
+
+    [TestMethod]
+    public void FileThatWasSpoiledMeanwhileIsSetAsideAndOneThatWasDeletedIsWrittenAgain()
+    {
+        var journal = VerdictJournal.Load(FilePath, out _);
+        journal.Add("model-a", Start, "?", Read(Line("BTCUSDT", "up", 0.4, "1 day")), null);
+        journal.Save();
+        File.WriteAllText(FilePath, "not a journal");
+
+        journal.Save();
+        VerdictJournal.Load(FilePath, out var warning).Records.Should().Equal(journal.Records);
+        warning.Should().BeNull();
+        Directory.GetFiles(_folder, "*.corrupt-*").Should().ContainSingle().Which.Should()
+            .Match(x => File.ReadAllText(x) == "not a journal");
+
+        File.Delete(FilePath);
+        journal.Save();
+        VerdictJournal.Load(FilePath, out _).Records.Should().Equal(journal.Records);
+    }
+
+    [TestMethod]
+    public void InstancesThatWriteAtTheSameTimeLoseNothing()
+    {
+        var journals = Enumerable.Range(0, 4).Select(_ => VerdictJournal.Load(FilePath, out var _)).ToArray();
+
+        Parallel.For(0, journals.Length, i =>
+        {
+            for (var j = 0; j < 10; j++)
+            {
+                var reading = Read(Line("BTCUSDT", "up", 0.4, "1 day"));
+                journals[i].Add($"model-{i}", Start.AddMinutes(j), "?", reading, null);
+                journals[i].Save();
+
+                // One that is started meanwhile does not take the file for a spoiled one.
+                VerdictJournal.Load(FilePath, out var warning);
+                warning.Should().BeNull();
+            }
+        });
+
+        VerdictJournal.Load(FilePath, out _).Records.Should().HaveCount(40);
+    }
+
+    [TestMethod]
     public async Task OutlooksWhoseHorizonHasPassedAreScoredAgainstThePrices()
     {
         // Arrange: outlooks stated at different moments, one of them not due yet and one without its price.

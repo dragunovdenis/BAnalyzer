@@ -166,7 +166,7 @@ public class ChartData
     /// in OLE Automation date equivalent format or "-1" if the given time
     /// point falls outside the time-frame of the chart.
     /// </summary>
-    private int GetStickId(double timeOa)
+    internal int GetStickId(double timeOa)
     {
         if (MinStickTime > timeOa || MaxStickTime < timeOa)
             return -1;

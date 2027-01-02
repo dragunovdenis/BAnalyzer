@@ -27,13 +27,13 @@ namespace BAnalyzer.Controllers;
 
 /// <summary>
 /// Runs the regular run of outlooks (see <see cref="OutlookRunner"/>): on demand, and once a day while the
-/// application is open if the user has switched that on. All members are used on the thread of the user
-/// interface.
+/// application is open if the user has switched that on. Also has all the recorded outlooks scored when their
+/// time has passed. All members are used on the thread of the user interface.
 /// </summary>
 /// <remarks>
 /// The journal belongs to the folder of the application. If the application is started twice from the same
 /// folder, only one of the two may do the run, or every question would be asked twice: a file that is kept
-/// open tells which.
+/// open tells which. Scoring needs no such order: both find the same, and the journal puts it together.
 /// </remarks>
 public sealed class OutlookController : ObservableObject
 {
@@ -43,7 +43,7 @@ public sealed class OutlookController : ObservableObject
     private const string LockPath = "outlooks.lock";
 
     /// <summary>
-    /// How often it is checked whether the daily run is due.
+    /// How often it is checked whether the daily run is due and whether there are outlooks to be scored.
     /// </summary>
     private static readonly TimeSpan Period = TimeSpan.FromMinutes(1);
 
@@ -54,6 +54,8 @@ public sealed class OutlookController : ObservableObject
 
     private readonly DispatcherTimer _timer = new() { Interval = Period };
     private readonly OutlookRunGate _gate = new();
+    private readonly CancellationTokenSource _judging = new();
+    private VerdictJudge _judge;
     private AiHelperSettings _settings;
     private OutlookSchedule _schedule;
     private Func<OutlookRunner> _getRunner;
@@ -73,7 +75,11 @@ public sealed class OutlookController : ObservableObject
     /// <summary>
     /// Private constructor to implement singleton pattern.
     /// </summary>
-    private OutlookController() => _timer.Tick += (_, _) => StartIfDue();
+    private OutlookController() => _timer.Tick += (_, _) =>
+    {
+        StartIfDue();
+        JudgeIfDue();
+    };
 
     /// <summary>
     /// "True" while the user waits for an answer of the AI Helper. The run makes way then (see
@@ -123,7 +129,7 @@ public sealed class OutlookController : ObservableObject
     }
 
     /// <summary>
-    /// Starts looking after the daily run.
+    /// Starts looking after the daily run and the scoring.
     /// </summary>
     /// <param name="ollama">The Ollama service.</param>
     /// <param name="client">The exchange the market data is taken from.</param>
@@ -138,16 +144,18 @@ public sealed class OutlookController : ObservableObject
         // Created when it is needed, because the journal is loaded with it.
         _getRunner = () => new OutlookRunner(ollama, () => AiHelperAgent.Create(ollama, client),
             VerdictJournalController.Journal, client, _gate, TimeProvider.System);
+        _judge = new VerdictJudge(() => VerdictJournalController.Journal, client, TimeProvider.System);
         _timer.Start();
     }
 
     /// <summary>
-    /// Stops the run and the looking after the daily run.
+    /// Stops the run, the scoring, and the looking after them.
     /// </summary>
     public void Shutdown()
     {
         _timer.Stop();
         _cancellation?.Cancel();
+        _judging.Cancel();
         _lock?.Dispose();
         _lock = null;
     }
@@ -172,6 +180,15 @@ public sealed class OutlookController : ObservableObject
     {
         if (!IsRunning && !IsHelperBusy && _schedule.IsDue)
             _ = RunAsync(isByUser: false);
+    }
+
+    /// <summary>
+    /// Has the outlooks scored whose time has passed, if any were ever recorded.
+    /// </summary>
+    private void JudgeIfDue()
+    {
+        if (VerdictJournalController.HasJournal)
+            _ = _judge.JudgeAsync(_judging.Token);
     }
 
     /// <summary>

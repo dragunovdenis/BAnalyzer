@@ -16,6 +16,8 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Runtime.Serialization;
+using System.Security.Cryptography;
+using System.Text;
 using BAnalyzerCore.Utils;
 
 namespace BAnalyzerCore.Ollama;
@@ -161,6 +163,11 @@ public sealed record VerdictRecord
     public DateTime DueUtc => MadeUtc + Horizon;
 
     /// <summary>
+    /// "True" if the horizon has passed at the given moment (UTC) and the outlook is not scored yet.
+    /// </summary>
+    public bool IsDue(DateTime utcNow) => DueUtc <= utcNow && Result == VerdictResult.Pending;
+
+    /// <summary>
     /// The change of the price over the horizon (a fraction), or "null" until both prices are known.
     /// </summary>
     public double? Return => Price is > 0 && PriceAtEnd is { } end ? end / Price.Value - 1 : null;
@@ -232,7 +239,9 @@ public sealed record RefusedVerdict(
 /// outlooks of a model are worth.
 /// </summary>
 /// <remarks>
-/// The journal is kept in one file. All its members can be called from any thread.
+/// The journal is kept in one file. All its members can be called from any thread. The application can have been
+/// started twice from the same folder; what the other instance has written is taken over before the file is
+/// replaced, so neither of them loses what the other one has recorded.
 /// </remarks>
 public sealed class VerdictJournal
 {
@@ -270,6 +279,16 @@ public sealed class VerdictJournal
     private readonly object _saveLock = new();
 
     /// <summary>
+    /// How long it is waited for another instance of the application that writes the file.
+    /// </summary>
+    private static readonly TimeSpan WriterTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// What the file looked like when it was last read or written here; "null" if there was none.
+    /// </summary>
+    private (DateTime WrittenUtc, long Length)? _stamp;
+
+    /// <summary>
     /// Counts the changes of the journal, and the changes it had when it was last saved.
     /// </summary>
     private int _version, _savedVersion;
@@ -281,6 +300,11 @@ public sealed class VerdictJournal
     /// Path to the file of the journal.
     /// </summary>
     public string FilePath { get; }
+
+    /// <summary>
+    /// Lets one round of scoring at a time work on the journal (see <see cref="VerdictScorer"/>).
+    /// </summary>
+    internal SemaphoreSlim ScoringGate { get; } = new(1, 1);
 
     /// <summary>
     /// Constructor.
@@ -310,14 +334,13 @@ public sealed class VerdictJournal
 
         try
         {
-            var data = DataContractSerializationUtils.LoadFromFile<Data>(filePath);
-
-            if (data is { Version: >= 1 })
-                return new VerdictJournal(filePath,
-                    (data.Records ?? []).Where(x => x is { Symbol.Length: > 0, Model: not null }),
-                    (data.Refused ?? []).Where(x => x != null));
-
-            problem = "it is not a journal of verdicts";
+            return InTurn(filePath, _ =>
+            {
+                // Taken first: if the file is replaced while it is read, it is read again before it is written.
+                var stamp = GetStamp(filePath);
+                var data = Read(filePath);
+                return new VerdictJournal(filePath, data.Records, data.Refused) { _stamp = stamp };
+            });
         }
         catch (Exception e)
         {
@@ -329,6 +352,30 @@ public sealed class VerdictJournal
                   FileSystemUtils.SetUnreadableFileAside(filePath);
 
         return new VerdictJournal(filePath, [], []);
+    }
+
+    /// <summary>
+    /// Reads the given file; throws if it can't be read or is not a journal. What can't be used is left out.
+    /// </summary>
+    private static Data Read(string filePath)
+    {
+        var data = DataContractSerializationUtils.LoadFromFile<Data>(filePath);
+
+        if (data is not { Version: >= 1 })
+            throw new InvalidDataException("it is not a journal of verdicts");
+
+        data.Records = (data.Records ?? []).Where(x => x is { Symbol.Length: > 0, Model: not null }).ToList();
+        data.Refused = (data.Refused ?? []).Where(x => x != null).ToList();
+        return data;
+    }
+
+    /// <summary>
+    /// Returns what tells whether the given file has been written since, or "null" if it does not exist.
+    /// </summary>
+    private static (DateTime WrittenUtc, long Length)? GetStamp(string filePath)
+    {
+        var file = new FileInfo(filePath);
+        return file.Exists ? (file.LastWriteTimeUtc, file.Length) : null;
     }
 
     /// <summary>
@@ -410,7 +457,7 @@ public sealed class VerdictJournal
 
     /// <summary>
     /// Replaces the record that has the identifier of the given one by the given one. Returns "false" if
-    /// there is no such record. The journal is not saved.
+    /// there is no such record, or if it has a result and the given one has none. The journal is not saved.
     /// </summary>
     public bool Update(VerdictRecord record)
     {
@@ -420,7 +467,7 @@ public sealed class VerdictJournal
         {
             var index = _records.FindIndex(x => x.Id == record.Id);
 
-            if (index < 0)
+            if (index < 0 || IsBetter(_records[index], record))
                 return false;
 
             _records[index] = record;
@@ -430,28 +477,144 @@ public sealed class VerdictJournal
     }
 
     /// <summary>
-    /// Saves the journal to its file, which is replaced in one step; throws if that fails.
+    /// "True" if the first one of two versions of a record has a result and the second one does not.
     /// </summary>
-    public void Save()
+    private static bool IsBetter(VerdictRecord first, VerdictRecord second) =>
+        first.Result != VerdictResult.Pending && second.Result == VerdictResult.Pending;
+
+    /// <summary>
+    /// Saves the journal to its file, which is replaced in one step; throws if that fails. What another instance
+    /// of the application has written to the file in the meantime is taken over first.
+    /// </summary>
+    public void Save() => Access(() =>
+    {
+        TakeOver();
+        Write();
+    });
+
+    /// <summary>
+    /// Takes over what another instance of the application has written to the file since it was last read or
+    /// written here; throws if the file can't be accessed. The journal is not saved.
+    /// </summary>
+    public void Refresh() => Access(TakeOver);
+
+    /// <summary>
+    /// Does the given while nobody else reads or writes the file; throws if its turn does not come.
+    /// </summary>
+    private void Access(Action action)
     {
         lock (_saveLock)
-        {
-            Data data;
-            int version;
-
-            // The records are never changed, only replaced, so copies of the lists are all that is taken
-            // under the lock of the lists. It is taken inside the other one, so that what is written last
-            // is the latest state.
-            lock (_lock)
+            InTurn(FilePath, isOurTurn =>
             {
-                data = new Data { Version = FormatVersion, Records = [.. _records], Refused = [.. _refused] };
-                version = _version;
-            }
+                if (!isOurTurn)
+                    throw new IOException($"\"{FilePath}\" is being used by another instance of the application.");
 
-            DataContractSerializationUtils.SaveToFile(FilePath, data);
+                action();
+                return true;
+            });
+    }
 
-            lock (_lock)
-                _savedVersion = version;
+    /// <summary>
+    /// Waits until no other instance of the application uses the given file, does the given, and lets the others go
+    /// on. The given action gets "false" if another one was still at it after <see cref="WriterTimeout"/>.
+    /// </summary>
+    private static T InTurn<T>(string filePath, Func<bool, T> action)
+    {
+        // The name is the same in all instances that use the file.
+        using var turn = new Mutex(false, "BAnalyzer.Verdicts." + Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(Path.GetFullPath(filePath).ToUpperInvariant()))));
+        bool isOurTurn;
+
+        try
+        {
+            isOurTurn = turn.WaitOne(WriterTimeout);
         }
+        catch (AbandonedMutexException)
+        {
+            // The other instance has ended while it was writing; the file is replaced in one step, so it is whole.
+            isOurTurn = true;
+        }
+
+        try
+        {
+            return action(isOurTurn);
+        }
+        finally
+        {
+            if (isOurTurn)
+                turn.ReleaseMutex();
+        }
+    }
+
+    /// <summary>
+    /// Adds what the file holds and the journal does not, if the file has been written by someone else. An
+    /// outlook that is scored in one of them only is scored afterwards. Throws if the file can't be accessed; one
+    /// that makes no sense is set aside.
+    /// </summary>
+    private void TakeOver()
+    {
+        var stamp = GetStamp(FilePath);
+
+        if (stamp == null || stamp == _stamp)
+            return;
+
+        Data data;
+
+        try
+        {
+            data = Read(FilePath);
+        }
+        catch (Exception e) when (e is not (IOException or UnauthorizedAccessException))
+        {
+            FileSystemUtils.SetUnreadableFileAside(FilePath);
+            return;
+        }
+
+        _stamp = stamp;
+
+        lock (_lock)
+        {
+            var indices = new Dictionary<Guid, int>();
+
+            for (var i = 0; i < _records.Count; i++)
+                indices.TryAdd(_records[i].Id, i);
+
+            foreach (var record in data.Records)
+                if (!indices.TryGetValue(record.Id, out var index))
+                    _records.Add(record);
+                else if (IsBetter(record, _records[index]))
+                    _records[index] = record;
+
+            var refused = _refused.ToHashSet();
+            _refused.AddRange(data.Refused.Where(x => !refused.Contains(x)));
+
+            // What has been taken over is in the file already, so it is no change that has to be saved.
+            if (_version++ == _savedVersion)
+                _savedVersion = _version;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the file by what the journal holds.
+    /// </summary>
+    private void Write()
+    {
+        Data data;
+        int version;
+
+        // The records are never changed, only replaced, so copies of the lists are all that is taken
+        // under the lock of the lists. It is taken inside the other one, so that what is written last
+        // is the latest state.
+        lock (_lock)
+        {
+            data = new Data { Version = FormatVersion, Records = [.. _records], Refused = [.. _refused] };
+            version = _version;
+        }
+
+        DataContractSerializationUtils.SaveToFile(FilePath, data);
+        _stamp = GetStamp(FilePath);
+
+        lock (_lock)
+            _savedVersion = version;
     }
 }

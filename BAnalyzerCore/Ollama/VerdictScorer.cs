@@ -143,7 +143,8 @@ public static class VerdictScorer
 
     /// <summary>
     /// Scores the outlooks of the given journal whose horizon has passed and saves the journal if anything
-    /// has changed. Never throws, except for a cancellation.
+    /// has changed. Never throws, except for a cancellation. If the journal is being scored already, this
+    /// waits until that is done and scores what is left.
     /// </summary>
     /// <param name="journal">The journal.</param>
     /// <param name="client">The exchange the prices are fetched from.</param>
@@ -156,7 +157,28 @@ public static class VerdictScorer
         ArgumentNullException.ThrowIfNull(journal);
         ArgumentNullException.ThrowIfNull(client);
 
-        var due = journal.Records.Where(x => x.Result == VerdictResult.Pending && x.DueUtc <= utcNow).ToArray();
+        // Two rounds at once would ask for the same prices twice, and one that could not fetch a price would
+        // undo what the other one has scored.
+        await journal.ScoringGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            return await ScoreDueAsync(journal, client, utcNow, progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            journal.ScoringGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Does what <see cref="ScoreAsync(VerdictJournal, IClientCached, DateTime, IProgress{string},
+    /// CancellationToken)"/> says, with the journal to itself.
+    /// </summary>
+    private static async Task<VerdictScoringOutcome> ScoreDueAsync(VerdictJournal journal, IClientCached client,
+        DateTime utcNow, IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        var due = journal.Records.Where(x => x.IsDue(utcNow)).ToArray();
         var (scored, unscorable, waiting, problem) = (0, 0, 0, (string)null);
         var (isChanged, failuresInARow) = (false, 0);
         HashSet<string> listed = null;

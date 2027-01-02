@@ -452,6 +452,24 @@ public class OutlookRunnerTest
     }
 
     [TestMethod]
+    public async Task WhatAnotherInstanceHasAskedTodayIsNotAskedAgain()
+    {
+        // Arrange: both instances have read the journal before the first one does the run.
+        var ollama = new StubOllama();
+        var first = Runner(ollama, VerdictJournal.Load(FilePath, out _));
+        var second = Runner(ollama, VerdictJournal.Load(FilePath, out _));
+
+        // Act
+        await first.RunAsync(Plan(["model-a"]), Today, false, null, null, CancellationToken.None);
+        var result = await second.RunAsync(Plan(), Today, false, null, null, CancellationToken.None);
+
+        // Assert: the second one only asks the model the first one has not asked.
+        ollama.Asked.Select(x => x.Model).Should().Equal("model-a", "model-a", "model-b", "model-b");
+        result.Questions.Should().Be(2);
+        VerdictJournal.Load(FilePath, out _).Records.Should().HaveCount(8);
+    }
+
+    [TestMethod]
     public async Task YearAndTwelveMonthsAreOneHorizon()
     {
         // Arrange: a year is asked for, and the model says it in both ways.

@@ -43,7 +43,8 @@ public static class AiHelperHelp
             "can't be scored.\n" +
             $"An outlook for less than {VerdictFormat.MinHorizon.TotalMinutes:0} minutes is refused: the " +
             "prices of whole minutes are too coarse for it.\n" +
-            "The outlooks whose time has passed are scored when this view is opened."),
+            "The program scores an outlook within a minute or two after its time has passed. What has come due " +
+            "while the program was closed is scored when it is open again, and when this view is opened."),
         new HelpSection("The columns of the models",
             "Outlooks: all that were recorded. Pending: those whose time has not passed, or whose prices could " +
             "not be fetched yet.\n" +
@@ -76,10 +77,12 @@ public static class AiHelperHelp
             "\"Regular run only\" leaves out the answers to your own questions, in both tables. What is left are " +
             "the outlooks of the regular run, which asks every model the same: the fairest way to compare " +
             "them.\n" +
-            "\"waiting for prices\": the time has passed, but the prices could not be fetched. Opening the " +
-            "view again tries once more.\n" +
+            "\"waiting for prices\": the time has passed, but the prices could not be fetched. It is " +
+            "tried again every quarter of an hour; opening the view again tries at once.\n" +
             "\"not judged\": a sideways for a coin with too little history to say what it usually moves.\n" +
-            "If the exchange can't be reached, the scoring stops after a few tries and says so."),
+            "If the exchange can't be reached, the scoring stops after a few tries and says so.\n" +
+            "The outlooks can also be marked on the charts of the main window: choose a time in the box " +
+            "\"Outlooks\" in the settings of a chart."),
         new HelpSection("Where it is kept",
             "In the file \"verdicts.xml\" next to the settings of the program. All conversations write to the " +
             "same record, and \"Clear context\" does not touch it."));

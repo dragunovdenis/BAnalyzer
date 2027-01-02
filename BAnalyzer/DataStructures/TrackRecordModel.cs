@@ -193,6 +193,24 @@ public sealed class TrackRecordModel
     }
 
     /// <summary>
+    /// Returns the direction and the confidence of the given outlook, e.g. "up (+0.35)".
+    /// </summary>
+    internal static string FormatOutlook(VerdictRecord x) => string.Create(CultureInfo.InvariantCulture,
+        $"{x.Direction.ToString().ToLowerInvariant()} ({x.Confidence:+0.###;-0.###;0})");
+
+    /// <summary>
+    /// Returns how the given outlook has turned out, in words.
+    /// </summary>
+    internal static string FormatResult(VerdictRecord x, DateTime utcNow, bool isScoring) => x.Result switch
+    {
+        VerdictResult.Right => "✔ right",
+        VerdictResult.Wrong => "✘ wrong",
+        VerdictResult.Unjudged => "not judged",
+        VerdictResult.Unscorable => "can't be scored",
+        _ => x.DueUtc > utcNow ? "pending" : isScoring ? "being scored" : "waiting for prices",
+    };
+
+    /// <summary>
     /// Returns the line of the given outlook.
     /// </summary>
     private OutlookLine CreateLine(VerdictRecord x)
@@ -202,15 +220,6 @@ public sealed class TrackRecordModel
 
         var kind = x.Result;
 
-        var result = kind switch
-        {
-            VerdictResult.Right => "✔ right",
-            VerdictResult.Wrong => "✘ wrong",
-            VerdictResult.Unjudged => "not judged",
-            VerdictResult.Unscorable => "can't be scored",
-            _ => x.DueUtc > _utcNow ? "pending" : _isScoring ? "being scored" : "waiting for prices",
-        };
-
         var reason = kind switch
         {
             VerdictResult.Unscorable => x.Problem,
@@ -219,8 +228,8 @@ public sealed class TrackRecordModel
             VerdictResult.Pending when x.DueUtc <= _utcNow && _isScoring =>
                 "Its time has passed; the prices are being fetched.",
             VerdictResult.Pending when x.DueUtc <= _utcNow =>
-                "Its time has passed, but the prices could not be fetched yet. It is tried again when the " +
-                "view is opened.",
+                "Its time has passed, but the prices could not be fetched yet. It is tried again every " +
+                "quarter of an hour, and when the view is opened.",
             VerdictResult.Pending => "Its time has not passed yet.",
             _ when x is { Direction: VerdictDirection.Sideways, UsualMove: { } usual } =>
                 $"{x.Symbol} usually moved by {Percent(usual)} in {x.HorizonText}. \"Sideways\" is right below " +
@@ -231,10 +240,10 @@ public sealed class TrackRecordModel
         var question = string.IsNullOrEmpty(x.Question) ? null : "Question: " + x.Question;
 
         return new OutlookLine(x.Id, BacktestFormat.FormatMoment(x.MadeUtc.ToLocalTime()), x.Model, x.Symbol,
-            string.Create(CultureInfo.InvariantCulture,
-                $"{x.Direction.ToString().ToLowerInvariant()} ({x.Confidence:+0.###;-0.###;0})"),
-            x.HorizonText, BacktestFormat.FormatMoment(x.DueUtc.ToLocalTime()), Price(x.Price), Price(x.PriceAtEnd),
-            x.Return is { } change ? BacktestFormat.FormatPercent(change) : BacktestFormat.NoFigure, result, kind,
+            FormatOutlook(x), x.HorizonText, BacktestFormat.FormatMoment(x.DueUtc.ToLocalTime()), Price(x.Price),
+            Price(x.PriceAtEnd),
+            x.Return is { } change ? BacktestFormat.FormatPercent(change) : BacktestFormat.NoFigure,
+            FormatResult(x, _utcNow, _isScoring), kind,
             string.Join("\n", new[] { question, reason }.Where(y => y != null)));
     }
 

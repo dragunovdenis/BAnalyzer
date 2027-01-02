@@ -95,6 +95,11 @@ public sealed record OutlookHorizon(TimeSpan Length, string Text)
     /// Returns "true" if the given length of time is that of the horizon.
     /// </summary>
     public bool Matches(TimeSpan length) => (length - Length).Duration() <= Length * Tolerance;
+
+    /// <summary>
+    /// Returns the horizon in words, which is how a list shows it.
+    /// </summary>
+    public override string ToString() => Text;
 }
 
 /// <summary>

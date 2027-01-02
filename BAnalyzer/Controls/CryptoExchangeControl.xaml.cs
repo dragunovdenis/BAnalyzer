@@ -27,6 +27,7 @@ using System.ComponentModel;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using BAnalyzerCore.Clients;
+using BAnalyzerCore.Ollama;
 
 namespace BAnalyzer.Controls;
 
@@ -143,12 +144,24 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     /// <summary>
     /// What the chart is to show.
     /// </summary>
-    private sealed record ChartInput(TimeFrame TimeFrame, MarketInput Market, AnalysisSettings Analysis);
+    private sealed record ChartInput(TimeFrame TimeFrame, MarketInput Market, AnalysisSettings Analysis,
+        OutlookInput Outlooks);
+
+    /// <summary>
+    /// The outlooks that are to be marked on the chart; "null" stands for none.
+    /// </summary>
+    private sealed record OutlookInput(VerdictJournal Journal, TimeSpan Horizon);
+
+    /// <summary>
+    /// What is shown on the chart.
+    /// </summary>
+    private sealed record ChartContent(ChartData Data, IReadOnlyList<ChartAnnotation> Annotations);
 
     /// <summary>
     /// Retrieves the sticks-and-price data for the given time interval.
     /// </summary>
-    private static async Task<ChartData> RetrieveSticks(ChartInput input, bool isFundamental, CancellationToken token)
+    private static async Task<ChartContent> RetrieveSticks(ChartInput input, bool isFundamental,
+        CancellationToken token)
     {
         var timeFrame = input.TimeFrame;
         var (symbol, client) = input.Market;
@@ -166,13 +179,18 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
             return null;
 
         if (sticks.IsNullOrEmpty())
-            return ChartData.CreateInvalid;
+            return new ChartContent(ChartData.CreateInvalid, []);
 
         var (priceIndicators, volumeIndicators) =
             await CalculateIndicatorPoints(sticks, ChartData.ToTradeVolumes(sticks), input.Analysis);
 
-        return new ChartData(sticks, priceIndicators,
-            volumeIndicators, timeFrame.Duration.TotalDays);
+        IReadOnlyList<ChartAnnotation> marks = input.Outlooks is { } outlooks
+            ? OutlookMarks.Create(outlooks.Journal.Records, symbol, outlooks.Horizon, sticks,
+                timeFrame.Discretization, DateTime.UtcNow)
+            : [];
+
+        return new ChartContent(new ChartData(sticks, priceIndicators,
+            volumeIndicators, timeFrame.Duration.TotalDays), marks);
     }
 
     /// <summary>
@@ -190,9 +208,10 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     /// <summary>
     /// Visualizes the given sticks-and-price data. Must be called in UI thread.
     /// </summary>
-    private void VisualizeSticks(ChartData chartData)
+    private void VisualizeSticks(ChartContent content)
     {
-        Chart.UpdatePlots(chartData.IsValid ? chartData : null);
+        var chartData = content.Data;
+        Chart.UpdatePlots(chartData.IsValid ? chartData : null, content.Annotations);
 
         if (!chartData.IsValid) // reset time frame
             Chart.TimeFrameEndLocalTime = double.PositiveInfinity;
@@ -209,7 +228,7 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     /// </summary>
     private void VisualizeOrders(IOrderBook orderBook) => Orders.Update(orderBook);
 
-    private readonly LatestUpdater<ChartInput, ChartData> _chartUpdater;
+    private readonly LatestUpdater<ChartInput, ChartContent> _chartUpdater;
     private readonly LatestUpdater<MarketInput, IPriceData> _priceUpdater;
     private readonly LatestUpdater<MarketInput, IOrderBook> _orderUpdater;
 
@@ -224,7 +243,10 @@ public partial class CryptoExchangeControl : IDisposable, ISynchronizableExchang
     private Task UpdateChartAsync(bool force) => _chartUpdater.UpdateAsync(new ChartInput(
         new TimeFrame(TimeDiscretization, Settings.StickRange,
             DateTimeUtils.LocalToUtcOad(Chart.TimeFrameEndLocalTime)),
-        Market, new AnalysisSettings(Settings.CurrentAnalysisIndicator, Settings.MainAnalysisWindow)), force);
+        Market, new AnalysisSettings(Settings.CurrentAnalysisIndicator, Settings.MainAnalysisWindow),
+        Settings.OutlookHorizon > TimeSpan.Zero
+            ? new OutlookInput(VerdictJournalController.Journal, Settings.OutlookHorizon)
+            : null), force);
 
     /// <summary>
     /// Updates orders.

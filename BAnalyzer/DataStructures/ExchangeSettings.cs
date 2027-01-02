@@ -101,6 +101,16 @@ public class ExchangeSettings : ObservableObject, IExchangeSettings
         set => SetField(ref _showFocusTimeMarker, value);
     }
 
+    [DataMember]
+    private TimeSpan _outlookHorizon;
+
+    /// <inheritdoc/>
+    public TimeSpan OutlookHorizon
+    {
+        get => _outlookHorizon;
+        set => SetField(ref _outlookHorizon, value);
+    }
+
     /// <inheritdoc/>
     public void Assign(IExchangeSettings source, bool excludeExchangeDescriptor = false)
     {
@@ -115,6 +125,7 @@ public class ExchangeSettings : ObservableObject, IExchangeSettings
         MainAnalysisWindow = source.MainAnalysisWindow;
         StickRange = source.StickRange;
         ShowFocusTimeMarker = source.ShowFocusTimeMarker;
+        OutlookHorizon = source.OutlookHorizon;
     }
 
     /// <inheritdoc/>

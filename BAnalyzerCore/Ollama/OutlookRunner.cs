@@ -169,6 +169,22 @@ public sealed class OutlookRunner(IOllamaClient ollama, Func<AiAgent> createAgen
             _asked.Clear();
         }
 
+        // Another instance of the application can have asked some of today's questions since the journal was read.
+        // And what an earlier run could not save would be lost with the program, and counts as answered here.
+        string failure = null;
+
+        try
+        {
+            journal.Refresh();
+
+            if (journal.HasUnsavedChanges)
+                journal.Save();
+        }
+        catch (Exception e)
+        {
+            failure = e.Message;
+        }
+
         // The questions the service was lost at come last, so that they do not keep the others from being asked.
         var questions = plan.GetOpenQuestions(journal.Records, day).Select(x => isByUser ? x : x with
         {
@@ -179,17 +195,11 @@ public sealed class OutlookRunner(IOllamaClient ollama, Func<AiAgent> createAgen
 
         OutlookRunResult End(OutlookRunEnd end) => new(end, questions.Length, asked, recorded, missing, notes);
 
-        // What an earlier run could not save would be lost with the program, and counts as answered here.
-        if (journal.HasUnsavedChanges)
-            try
-            {
-                journal.Save();
-            }
-            catch (Exception e)
-            {
-                notes.Add(e.Message);
-                return End(OutlookRunEnd.JournalFailed);
-            }
+        if (failure != null)
+        {
+            notes.Add(failure);
+            return End(OutlookRunEnd.JournalFailed);
+        }
 
         if (questions.Length == 0)
             return End(OutlookRunEnd.Finished);

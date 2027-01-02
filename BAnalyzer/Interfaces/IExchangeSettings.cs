@@ -62,6 +62,11 @@ public interface IExchangeSettings : INotifyPropertyChanged
     bool ShowFocusTimeMarker { get; }
 
     /// <summary>
+    /// Horizon of the outlooks of the AI Helper that are marked on the chart; zero if none are.
+    /// </summary>
+    TimeSpan OutlookHorizon { get; }
+
+    /// <summary>
     /// Assigns current instance with the given one.
     /// </summary>
     void Assign(IExchangeSettings source, bool excludeExchangeDescriptor = false);

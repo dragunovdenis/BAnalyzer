@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.IO;
 using BAnalyzerCore.Ollama;
 
 namespace BAnalyzer.Controllers;
@@ -36,6 +37,11 @@ static class VerdictJournalController
     /// The journal; it is loaded when it is asked for the first time.
     /// </summary>
     public static VerdictJournal Journal => _journal ??= VerdictJournal.Load(FilePath, out _loadWarning);
+
+    /// <summary>
+    /// "True" if there is a journal, loaded or not: nothing has been recorded otherwise.
+    /// </summary>
+    public static bool HasJournal => _journal != null || File.Exists(FilePath);
 
     /// <summary>
     /// Returns what has happened to a file of the journal that could not be read, once; "null" otherwise.

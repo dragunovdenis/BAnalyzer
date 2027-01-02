@@ -193,7 +193,8 @@ public class TrackRecordModelTest
         lines.Select(x => x.Price).Should().Equal("100", "–", "100", "–");
         lines[0].ToolTip.Should().Be("Question: Where is it going?\nIts time has not passed yet.");
         lines[1].ToolTip.Should().Be("Question: Where is it going?\nIts time has passed, but the prices could " +
-                                     "not be fetched yet. It is tried again when the view is opened.");
+                                     "not be fetched yet. It is tried again every quarter of an hour, and " +
+                                     "when the view is opened.");
         lines[2].ToolTip.Should().Be("Question: Where is it going?\nBTCUSDT had too little history to say what it " +
                                      "usually moves in 1 day, so \"sideways\" can't be judged.");
         lines[3].ToolTip.Should().Be("BTC is not traded on the exchange.");

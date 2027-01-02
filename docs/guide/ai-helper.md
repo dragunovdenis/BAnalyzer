@@ -116,10 +116,13 @@ How to read it:
 * Outlooks are not independent: five outlooks for five coins on one day are mostly one bet on the market.
 * The record says how a model did with the questions it was asked. It is no forecast and no advice to trade.
 
-The outlooks are scored when the view is opened, with prices from Binance. One whose prices can't be fetched shows "waiting for
-prices" and is tried again the next time. If the coin was not traded at the end of the horizon, its last price since the answer
+The program scores an outlook within a minute or two after its horizon has passed, with prices from Binance; what has come due while it
+was closed is scored when it is open again. An outlook whose prices can't be fetched shows "waiting for prices" and is tried again every
+quarter of an hour, and when the view is opened. If the coin was not traded at the end of the horizon, its last price since the answer
 counts. An outlook can't be scored if the coin was not traded at all in that time or if Binance does not trade the coin; point at it
 to see the reason.
+
+The outlooks can also be [marked on the charts](charts.md#outlooks-of-the-ai-helper) of the main window.
 
 **Regular run only** leaves out the answers to your own questions and keeps those of the regular run, which is described next.
 

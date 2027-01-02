@@ -314,7 +314,20 @@ public partial class ExchangeChartControl : ISynchronizableChart
         return result;
     }
 
-    private const float AnnotationMarkerSize = 9;
+    /// <summary>
+    /// Width of the lines of the annotation markers that are only outlined.
+    /// </summary>
+    private const float AnnotationLineWidth = 2;
+
+    /// <summary>
+    /// Size of the labels next to the annotation markers.
+    /// </summary>
+    private const float AnnotationLabelSize = 12;
+
+    /// <summary>
+    /// Distance of the labels from the middle of the annotation markers, as a part of the size of the markers.
+    /// </summary>
+    private const float AnnotationLabelDistance = 0.6f;
 
     private IReadOnlyList<ChartAnnotation> _annotations = [];
 
@@ -334,9 +347,47 @@ public partial class ExchangeChartControl : ISynchronizableChart
     {
         AnnotationOutcome.Hit => Colors.DeepSkyBlue,
         AnnotationOutcome.Miss => Colors.Orange,
-        AnnotationOutcome.Tie => Colors.Gray,
-        _ => ScottPlotPalette.ForegroundColor,
+        _ => Colors.Gray,
     };
+
+    /// <summary>
+    /// Returns shape of the markers of the given direction; those without an outcome yet are only outlined.
+    /// </summary>
+    private static MarkerShape GetAnnotationShape(AnnotationDirection direction, bool isPending) => direction switch
+    {
+        AnnotationDirection.Up => isPending ? MarkerShape.OpenTriangleUp : MarkerShape.FilledTriangleUp,
+        AnnotationDirection.Down => isPending ? MarkerShape.OpenTriangleDown : MarkerShape.FilledTriangleDown,
+        AnnotationDirection.Sideways => isPending ? MarkerShape.OpenDiamond : MarkerShape.FilledDiamond,
+        _ => isPending ? MarkerShape.OpenCircle : MarkerShape.FilledCircle,
+    };
+
+    /// <summary>
+    /// Returns position of the given annotation on the time axis.
+    /// </summary>
+    private static double GetPlotTime(ChartAnnotation annotation) => annotation.Time.ToLocalTime().ToOADate();
+
+    /// <summary>
+    /// Returns index of the candle-stick whose annotation is at the given point, or "-1" if there is none.
+    /// </summary>
+    private int GetAnnotatedStickId(double time, double price)
+    {
+        if (_annotations.Count == 0)
+            return -1;
+
+        var (xAxis, yAxis) = (MainPlot.Plot.Axes.Bottom, MainPlot.Plot.Axes.Right);
+        var pointer = MainPlot.Plot.GetPixel(new Coordinates(time, price), xAxis, yAxis);
+
+        foreach (var annotation in _annotations)
+        {
+            var position = new Coordinates(GetPlotTime(annotation), annotation.Price);
+            var pixel = MainPlot.Plot.GetPixel(position, xAxis, yAxis);
+
+            if (Math.Abs(pixel.X - pointer.X) <= annotation.Size && Math.Abs(pixel.Y - pointer.Y) <= annotation.Size)
+                return _chartData.GetStickId(position.X);
+        }
+
+        return -1;
+    }
 
     /// <summary>
     /// Adds the annotation markers to the main plot.
@@ -346,13 +397,24 @@ public partial class ExchangeChartControl : ISynchronizableChart
         if (_annotations.Count == 0)
             return;
 
-        foreach (var group in _annotations.GroupBy(x => (x.PredictsUp, x.Outcome)))
+        foreach (var group in _annotations.GroupBy(x => (x.Direction, x.Outcome, x.Size)))
         {
-            var markers = MainPlot.Plot.Add.Markers(group.Select(x => x.Time.ToLocalTime().ToOADate()).ToArray(),
+            var markers = MainPlot.Plot.Add.Markers(group.Select(GetPlotTime).ToArray(),
                 group.Select(x => x.Price).ToArray(),
-                group.Key.PredictsUp ? MarkerShape.FilledTriangleUp : MarkerShape.FilledTriangleDown,
-                AnnotationMarkerSize, GetAnnotationColor(group.Key.Outcome));
+                GetAnnotationShape(group.Key.Direction, group.Key.Outcome == AnnotationOutcome.Pending),
+                group.Key.Size, GetAnnotationColor(group.Key.Outcome));
             markers.Axes.YAxis = MainPlot.Plot.Axes.Right;
+            markers.MarkerStyle.LineWidth = AnnotationLineWidth;
+        }
+
+        foreach (var annotation in _annotations.Where(x => !string.IsNullOrEmpty(x.Label)))
+        {
+            var label = MainPlot.Plot.Add.Text(annotation.Label, GetPlotTime(annotation), annotation.Price);
+            label.Axes.YAxis = MainPlot.Plot.Axes.Right;
+            label.LabelFontColor = GetAnnotationColor(annotation.Outcome);
+            label.LabelFontSize = AnnotationLabelSize;
+            label.LabelAlignment = annotation.IsBelow ? Alignment.UpperCenter : Alignment.LowerCenter;
+            label.OffsetY = (annotation.IsBelow ? AnnotationLabelDistance : -AnnotationLabelDistance) * annotation.Size;
         }
 
         MainPlot.Plot.Axes.AutoScale();
@@ -368,7 +430,7 @@ public partial class ExchangeChartControl : ISynchronizableChart
 
         var halfSpan = 0.5 * stick.TimeSpan.TotalDays;
         var center = stick.DateTime.ToOADate();
-        var tips = _annotations.Where(x => Math.Abs(x.Time.ToLocalTime().ToOADate() - center) < halfSpan)
+        var tips = _annotations.Where(x => Math.Abs(GetPlotTime(x) - center) < halfSpan)
             .Select(x => x.ToolTip).Where(x => !string.IsNullOrEmpty(x)).ToArray();
 
         return tips.Length > 0 ? string.Join("\n", tips) : null;
@@ -484,6 +546,15 @@ public partial class ExchangeChartControl : ISynchronizableChart
     }
 
     /// <summary>
+    /// Updates plots based on the given chart data and shows the given annotations instead of the previous ones.
+    /// </summary>
+    public void UpdatePlots(ChartData chartData, IReadOnlyList<ChartAnnotation> annotations)
+    {
+        _annotations = annotations ?? [];
+        UpdatePlots(chartData);
+    }
+
+    /// <summary>
     /// Updates plots based on the current chart data.
     /// </summary>
     public void UpdatePlots(ChartData chartData)
@@ -530,7 +601,8 @@ public partial class ExchangeChartControl : ISynchronizableChart
     private void MainPlot_MouseMove(object sender, MouseEventArgs e)
     {
         DisplayTipInfo(InfoTip, MainPlot, _candlestickPlot, _chartData,
-            (t, p) => _chartData.GetStickId(t, p), e, showBelowPointer: true);
+            (t, p) => _chartData.GetStickId(t, p) is var id and >= 0 ? id : GetAnnotatedStickId(t, p), e,
+            showBelowPointer: true);
     }
 
     /// <summary>

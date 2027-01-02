@@ -30,9 +30,11 @@
     <Compile Include="..\BAnalyzer\DataStructures\AssetPricing.cs" Link="BAnalyzer\AssetPricing.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetRecord.cs" Link="BAnalyzer\AssetRecord.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\OptimizationResultModel.cs" Link="BAnalyzer\OptimizationResultModel.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\OutlookMarks.cs" Link="BAnalyzer\OutlookMarks.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\TrackRecordModel.cs" Link="BAnalyzer\TrackRecordModel.cs" />
     <Compile Include="..\BAnalyzer\Utils\BacktestFormat.cs" Link="BAnalyzer\BacktestFormat.cs" />
     <Compile Include="..\BAnalyzer\Utils\SymbolInput.cs" Link="BAnalyzer\SymbolInput.cs" />
+    <Compile Include="..\BAnalyzerUi\DataStructures\ChartAnnotation.cs" Link="BAnalyzerUi\ChartAnnotation.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\ObservableObject.cs" Link="BAnalyzerUi\ObservableObject.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\TimeFrameLimits.cs" Link="BAnalyzerUi\TimeFrameLimits.cs" />
     <Compile Include="..\BAnalyzerUi\Utils\UnexpectedErrorReporter.cs" Link="BAnalyzerUi\UnexpectedErrorReporter.cs" />
