@@ -121,8 +121,32 @@ prices" and is tried again the next time. If the coin was not traded at the end 
 counts. An outlook can't be scored if the coin was not traded at all in that time or if Binance does not trade the coin; point at it
 to see the reason.
 
+**Regular run only** leaves out the answers to your own questions and keeps those of the regular run, which is described next.
+
 The record is kept in the file `verdicts.xml` next to the settings of BAnalyzer. All
 conversations write to it, and **Clear context** does not touch it.
+
+## Let it ask by itself
+
+The record says something only after many outlooks, and two models can be compared only if they were asked the same. Press **Regular…**
+at the top of the window to have that done for you:
+
+* **Models**: tick those that are to be asked.
+* **Coins** and **Horizons**: what they are asked about, separated by commas. At first these are BTC, ETH and SOL over 24 hours and 7
+  days.
+* **Run now** asks every model about every coin and records the outlooks in the track record. The answers themselves are not shown.
+  You can close the window meanwhile; the line under the selectors shows how far the run is and, afterwards, how it has ended. **Stop**
+  ends it and keeps what was answered.
+* **Run by itself once a day** starts the run each day, at the first minute from the chosen hour on at which BAnalyzer is open. It is
+  off until you switch it on, because it makes the Ollama server load the chosen models one after the other.
+
+A model is asked about a coin and a horizon once a day, however often the run is started. So a run that was interrupted goes on where
+it stopped, and no model gets more outlooks than another. If the Ollama server is switched off, nothing is recorded, and the daily run
+tries again every 15 minutes. If you change the choices after the run of the day, press **Run now** to have the new ones asked on the
+same day.
+
+You can use the AI Helper during a run. Your question comes first: the one the run is asking is given up and asked again after your
+answer. Nothing is traded by a run.
 
 ## Ask by voice
 

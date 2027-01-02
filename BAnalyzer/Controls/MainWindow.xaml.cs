@@ -72,6 +72,8 @@ public partial class MainWindow
         
         ApplyTheme();
         BotController.Instance.Start(BinanceClientController.Client);
+        OutlookController.Instance.Start(OllamaClientController.Client,
+            BinanceClientController.Client[ExchangeId.Binance], Settings.AiHelper);
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -176,6 +178,7 @@ public partial class MainWindow
         foreach (var window in OwnedWindows.OfType<FramedWindow>())
             window.CloseForGood();
 
+        OutlookController.Instance.Shutdown();
         BotController.Instance.Shutdown();
     }
 

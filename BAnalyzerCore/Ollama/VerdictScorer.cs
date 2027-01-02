@@ -112,8 +112,9 @@ public static class VerdictScorer
     /// <param name="utcNow">The current time (UTC).</param>
     /// <param name="question">The question the answer was given to.</param>
     /// <param name="reading">The verdict lines of the answer.</param>
+    /// <param name="regularDay">The day of the regular run that has asked the question, or "null".</param>
     public static async Task<IReadOnlyList<VerdictRecord>> RecordAsync(VerdictJournal journal, IClientCached client,
-        string model, DateTime utcNow, string question, VerdictReading reading)
+        string model, DateTime utcNow, string question, VerdictReading reading, DateTime? regularDay = null)
     {
         ArgumentNullException.ThrowIfNull(journal);
         ArgumentNullException.ThrowIfNull(client);
@@ -135,7 +136,7 @@ public static class VerdictScorer
                 // The price is taken from the candles when the outlook is scored.
             }
 
-        var records = journal.Add(model, utcNow, question, reading, prices);
+        var records = journal.Add(model, utcNow, question, reading, prices, regularDay);
         journal.Save();
         return records;
     }

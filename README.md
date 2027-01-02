@@ -64,6 +64,7 @@ needs from Binance, has technical indicators calculated from them, and explains 
   contradictions.
 * See what the outlooks were worth: each one is recorded, scored against the price when its time has passed, and counted in a
   track record for each model, next to what saying "up" every time would have scored.
+* Have several models asked for the same outlooks, on demand or once a day, so that their track records can be compared.
 * Ask by voice if you have a speech model.
 * Copy an answer or save it as text.
 

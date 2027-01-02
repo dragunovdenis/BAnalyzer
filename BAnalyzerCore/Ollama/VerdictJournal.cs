@@ -144,6 +144,18 @@ public sealed record VerdictRecord
     public string Problem { get; init; }
 
     /// <summary>
+    /// The day (local time) of the regular run that asked for the outlook (see <see cref="OutlookRunner"/>),
+    /// which can have begun the day before the outlook was stated; "null" if the user has asked for it.
+    /// </summary>
+    [DataMember(Order = 13)]
+    public DateTime? RegularDay { get; init; }
+
+    /// <summary>
+    /// "True" if the regular run has asked for the outlook, which asks every model the same.
+    /// </summary>
+    public bool IsRegular => RegularDay != null;
+
+    /// <summary>
     /// The end of the horizon (UTC).
     /// </summary>
     public DateTime DueUtc => MadeUtc + Horizon;
@@ -199,7 +211,20 @@ public sealed record RefusedVerdict(
     [property: DataMember(Order = 0)] string Model,
     [property: DataMember(Order = 1)] DateTime MadeUtc,
     [property: DataMember(Order = 2)] string Line,
-    [property: DataMember(Order = 3)] string Problem);
+    [property: DataMember(Order = 3)] string Problem)
+{
+    /// <summary>
+    /// The day of the regular run whose question the line answers (see <see cref="VerdictRecord.RegularDay"/>),
+    /// or "null".
+    /// </summary>
+    [DataMember(Order = 4)]
+    public DateTime? RegularDay { get; init; }
+
+    /// <summary>
+    /// "True" if the line answers a question of the regular run.
+    /// </summary>
+    public bool IsRegular => RegularDay != null;
+}
 
 /// <summary>
 /// The journal of the outlooks the models have stated: every verdict is recorded when it is made and
@@ -243,6 +268,11 @@ public sealed class VerdictJournal
     /// Held while the file is written: two writers would use the same temporary file.
     /// </summary>
     private readonly object _saveLock = new();
+
+    /// <summary>
+    /// Counts the changes of the journal, and the changes it had when it was last saved.
+    /// </summary>
+    private int _version, _savedVersion;
 
     private readonly List<VerdictRecord> _records;
     private readonly List<RefusedVerdict> _refused;
@@ -302,6 +332,18 @@ public sealed class VerdictJournal
     }
 
     /// <summary>
+    /// "True" if the journal has been changed since it was loaded or saved.
+    /// </summary>
+    public bool HasUnsavedChanges
+    {
+        get
+        {
+            lock (_lock)
+                return _version != _savedVersion;
+        }
+    }
+
+    /// <summary>
     /// The recorded outlooks, the oldest first.
     /// </summary>
     public IReadOnlyList<VerdictRecord> Records
@@ -335,8 +377,9 @@ public sealed class VerdictJournal
     /// <param name="question">The question the answer was given to.</param>
     /// <param name="reading">The verdict lines of the answer.</param>
     /// <param name="prices">The prices of coins at that moment, by trading pair; can be "null".</param>
+    /// <param name="regularDay">The day of the regular run that has asked the question, or "null".</param>
     public IReadOnlyList<VerdictRecord> Add(string model, DateTime madeUtc, string question, VerdictReading reading,
-        IReadOnlyDictionary<string, double> prices)
+        IReadOnlyDictionary<string, double> prices, DateTime? regularDay = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentNullException.ThrowIfNull(reading);
@@ -349,15 +392,17 @@ public sealed class VerdictJournal
             Id = Guid.NewGuid(), Model = model, MadeUtc = madeUtc, Question = kept, Symbol = x.Symbol,
             Direction = x.Direction, Confidence = x.Confidence, Horizon = x.Horizon, HorizonText = x.HorizonText,
             Price = prices != null && prices.TryGetValue(x.Symbol, out var price) && price > 0 ? price : null,
+            RegularDay = regularDay,
         }).ToArray();
 
         var refused = reading.Lines.Where(x => x.Verdict == null)
-            .Select(x => new RefusedVerdict(model, madeUtc, x.Text, x.Problem)).ToArray();
+            .Select(x => new RefusedVerdict(model, madeUtc, x.Text, x.Problem) { RegularDay = regularDay }).ToArray();
 
         lock (_lock)
         {
             _records.AddRange(records);
             _refused.AddRange(refused);
+            _version++;
         }
 
         return records;
@@ -379,6 +424,7 @@ public sealed class VerdictJournal
                 return false;
 
             _records[index] = record;
+            _version++;
             return true;
         }
     }
@@ -391,14 +437,21 @@ public sealed class VerdictJournal
         lock (_saveLock)
         {
             Data data;
+            int version;
 
             // The records are never changed, only replaced, so copies of the lists are all that is taken
             // under the lock of the lists. It is taken inside the other one, so that what is written last
             // is the latest state.
             lock (_lock)
+            {
                 data = new Data { Version = FormatVersion, Records = [.. _records], Refused = [.. _refused] };
+                version = _version;
+            }
 
             DataContractSerializationUtils.SaveToFile(FilePath, data);
+
+            lock (_lock)
+                _savedVersion = version;
         }
     }
 }

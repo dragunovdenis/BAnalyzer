@@ -74,6 +74,7 @@ public partial class TrackRecordWindow : INotifyPropertyChanged
     private string _progress;
     private string _problem;
     private bool _isScoring;
+    private bool _isRegularOnly;
 
     /// <summary>
     /// Constructor.
@@ -97,7 +98,30 @@ public partial class TrackRecordWindow : INotifyPropertyChanged
     /// Returns what the journal holds now.
     /// </summary>
     private TrackRecordModel CreateModel() =>
-        new(_journal.Records, _journal.Refused, DateTime.UtcNow, _isScoring);
+        new(_journal.Records.Where(x => x.IsRegular || !_isRegularOnly).ToArray(),
+            _journal.Refused.Where(x => x.IsRegular || !_isRegularOnly).ToArray(), DateTime.UtcNow, _isScoring);
+
+    /// <summary>
+    /// "True" if only the outlooks of the regular run are shown.
+    /// </summary>
+    public bool IsRegularOnly
+    {
+        get => _isRegularOnly;
+        set
+        {
+            if (_isRegularOnly == value)
+                return;
+
+            _isRegularOnly = value;
+            OnPropertyChanged();
+            Refresh();
+        }
+    }
+
+    /// <summary>
+    /// "True" if there is anything of the regular run, usable or not.
+    /// </summary>
+    public bool HasRegular => _journal.Records.Any(x => x.IsRegular) || _journal.Refused.Any(x => x.IsRegular);
 
     /// <summary>
     /// What the journal holds, in a sentence.
@@ -251,6 +275,7 @@ public partial class TrackRecordWindow : INotifyPropertyChanged
         Synchronize(Rows, _model.Lines, x => x.Name);
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(HasOutlooks));
+        OnPropertyChanged(nameof(HasRegular));
         ShowOutlooks();
     }
 

@@ -16,6 +16,7 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Runtime.Serialization;
+using BAnalyzerCore.Ollama;
 
 namespace BAnalyzer.DataStructures;
 
@@ -53,4 +54,16 @@ public class AiHelperSettings
     /// </summary>
     [DataMember]
     public int? ContextWindow { get; set; }
+
+    /// <summary>
+    /// The choices for the regular run of outlooks.
+    /// </summary>
+    [DataMember]
+    public OutlookRunSettings Outlooks { get; private set; } = new();
+
+    /// <summary>
+    /// Fills in what settings of an earlier version do not have.
+    /// </summary>
+    [OnDeserialized]
+    private void OnDeserialized(StreamingContext context) => Outlooks ??= new OutlookRunSettings();
 }

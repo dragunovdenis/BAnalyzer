@@ -406,22 +406,6 @@ internal enum AiHelperStatus
 /// </summary>
 public partial class AiHelperWindow : INotifyPropertyChanged
 {
-    /// <summary>
-    /// Instruction that sets up the "role" of the model.
-    /// </summary>
-    private const string SystemPrompt =
-        "You are an analysis assistant embedded in BAnalyzer, a crypto market analysis application. " +
-        "You are supposed to answer questions asked by users. To build your answers use the relevant " +
-        "market data context provided by the available tools. When market data context is provided, " +
-        "base your answers on it and clearly state the reasoning you used to arrive at those answers. " +
-        "Base your reasoning, hypothesis and conclusions on a thorough statistical analysis of " +
-        "the relevant market data context provided by relevant tools. Whenever you come up with a " +
-        "hypothesis on how the market behaves (including forecasts on how market may behave in future), " +
-        "explain your reasoning and give a statistical estimate of the reliability of your conclusions. " +
-        "In case answering a question requires an extra market data which can't be retrieved via the " +
-        "available set of tools, clearly state to the user what exact piece of data is missing. " +
-        "You are not a financial advisor; do not give investment advice.\n\n" + VerdictFormat.Instruction;
-
     private readonly AiAgent _agent;
 
     /// <summary>
@@ -464,11 +448,8 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         _selectedContext = ContextOptions.FirstOrDefault(x => x.Tokens == savedContext) ??
                            ContextOptions.First(x => x.Tokens == ContextOptionVm.DefaultTokens);
 
-        var client = _marketClient = exchange[ExchangeId.Binance];
-        var toolExecutor = new ToolRegistry(new CandleTool(client),
-            new OrderBookTool(client), new MarketStatsTool(client), new IndicatorTool(client));
-
-        _agent = new AiAgent(ollamaClient, toolExecutor, SystemPrompt, new StatusObserver(this));
+        _marketClient = exchange[ExchangeId.Binance];
+        _agent = AiHelperAgent.Create(ollamaClient, _marketClient, new StatusObserver(this));
 
         Microphones = new MicrophoneSelection(() => _settings.Microphone,
             name => _settings.Microphone = name);
@@ -742,6 +723,10 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             OnPropertyChanged(nameof(HasStatusPanel));
             OnPropertyChanged(nameof(CanUseMicrophone));
 
+            // The regular run of outlooks makes way while the user waits for an answer.
+            OutlookController.Instance.IsHelperBusy = value is AiHelperStatus.Busy or AiHelperStatus.Streaming
+                or AiHelperStatus.Transcribing;
+
             // Whatever has just happened could have changed what the server has loaded.
             _ = ServerStatus?.RefreshAsync();
         }
@@ -997,6 +982,17 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                                      $"\"Track record\"): {e.Message}", isRequest: false);
         }
     }
+
+    /// <summary>
+    /// Runs the regular run of outlooks, whose progress the window shows.
+    /// </summary>
+    public OutlookController RegularOutlooks => OutlookController.Instance;
+
+    /// <summary>
+    /// Shows the choices for the regular run of outlooks.
+    /// </summary>
+    private void RegularOutlooks_OnClick(object sender, RoutedEventArgs e) =>
+        new OutlookRunWindow(_ollamaClient, _marketClient, _settings) { Owner = this }.ShowDialog();
 
     /// <summary>
     /// Shows what the outlooks of the models have been worth so far.
@@ -1599,6 +1595,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     {
         Speech.Dispose();
         Microphones.Dispose();
+        OutlookController.Instance.IsHelperBusy = false;
         base.OnClosed(e);
     }
 

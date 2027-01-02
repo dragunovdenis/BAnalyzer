@@ -402,7 +402,10 @@ public static partial class VerdictFormat
     /// shorter than <see cref="MinHorizon"/> or longer than <see cref="MaxHorizon"/>. A bare "m" is not
     /// taken for a unit: it can mean minutes as well as months.
     /// </summary>
-    private static bool TryParseHorizon(string text, out TimeSpan horizon, out string horizonText)
+    /// <param name="text">The text.</param>
+    /// <param name="horizon">Gets the length of the horizon.</param>
+    /// <param name="horizonText">Gets the horizon in words, e.g. "7 days".</param>
+    public static bool TryParseHorizon(string text, out TimeSpan horizon, out string horizonText)
     {
         (horizon, horizonText) = (default, null);
         var match = HorizonPattern().Match(text);

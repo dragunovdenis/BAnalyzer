@@ -79,8 +79,15 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <TextBlock TextWrapping="Wrap" Margin="5,3" Style="{StaticResource LabelStyle}"
                            Text="{Binding ElementName=Ui, Path=Reminder, Mode=OneTime}"/>
             </DockPanel>
-            <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="10,8,10,3"
-                       Style="{StaticResource LabelStyle}" Text="{Binding ElementName=Ui, Path=Summary}"/>
+            <DockPanel DockPanel.Dock="Top" Margin="10,8,10,3">
+                <CheckBox DockPanel.Dock="Right" Content="Regular run only" VerticalAlignment="Center"
+                          Style="{StaticResource CheckBoxStyle}" ToolTipService.ShowOnDisabled="True"
+                          ToolTip="Show only the outlooks of the regular run, which asks every model the same"
+                          IsChecked="{Binding ElementName=Ui, Path=IsRegularOnly, Mode=TwoWay}"
+                          IsEnabled="{Binding ElementName=Ui, Path=HasRegular, Mode=OneWay}"/>
+                <TextBlock TextWrapping="Wrap" Style="{StaticResource LabelStyle}"
+                           Text="{Binding ElementName=Ui, Path=Summary}"/>
+            </DockPanel>
             <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="10,3"
                        Style="{StaticResource LabelStyle}" Text="{Binding ElementName=Ui, Path=Progress}"
                        Visibility="{Binding ElementName=Ui, Path=HasProgress,

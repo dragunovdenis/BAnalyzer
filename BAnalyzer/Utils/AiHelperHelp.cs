@@ -73,6 +73,9 @@ public static class AiHelperHelp
         new HelpSection("The list of outlooks",
             "Select the line of a model to see its outlooks only. Point at an outlook to see the question it " +
             "answered.\n" +
+            "\"Regular run only\" leaves out the answers to your own questions, in both tables. What is left are " +
+            "the outlooks of the regular run, which asks every model the same: the fairest way to compare " +
+            "them.\n" +
             "\"waiting for prices\": the time has passed, but the prices could not be fetched. Opening the " +
             "view again tries once more.\n" +
             "\"not judged\": a sideways for a coin with too little history to say what it usually moves.\n" +
@@ -80,4 +83,37 @@ public static class AiHelperHelp
         new HelpSection("Where it is kept",
             "In the file \"verdicts.xml\" next to the settings of the program. All conversations write to the " +
             "same record, and \"Clear context\" does not touch it."));
+
+    /// <summary>The choices for the regular run of outlooks.</summary>
+    public static HelpTopic RegularOutlooks { get; } = new("Regular outlooks",
+        "Asks each of the chosen models for its outlook on the same coins over the same horizons, and records the " +
+        "outlooks in the track record. So the record grows without your having to ask, and the models can be " +
+        "compared by the same questions. Nothing is traded.",
+        new HelpSection("What is asked",
+            "One question per model and coin, which names all the horizons. Each is a conversation of its own, " +
+            "with the instruction, the market data and the context size of the AI Helper and medium thinking. The " +
+            "answers are not shown; what they state is in the track record.\n" +
+            "An outlook for a coin or a horizon that was not asked for is not recorded."),
+        new HelpSection("Once a day",
+            "A model is asked about a coin and a horizon once a day, however often the run is started. So a run " +
+            "that was stopped, or that the server interrupted, goes on where it stopped when you press \"Run " +
+            "now\" again, and no model gets more outlooks than another. A run that goes on past midnight belongs to " +
+            "the day it was started on.\n" +
+            "An outlook that was not given in a usable form is asked for again when you press \"Run now\"."),
+        new HelpSection("The daily run",
+            "Switched on, the run starts by itself once a day, at the first minute from the chosen hour on at which " +
+            "BAnalyzer is open. It is off until you switch it on, because it makes the Ollama server load the " +
+            "models one after the other.\n" +
+            "If the server can't be reached, nothing is recorded, and it is tried again every 15 minutes, for what " +
+            "was not asked yet. If you stop the run, it does not start by itself again on that day.\n" +
+            "A question at which the server was lost three times on a day is given up for that day, because it may " +
+            "be what takes the server down. \"Run now\" asks it all the same.\n" +
+            "If you change the choices after the run of the day, press \"Run now\" to have the new ones asked on " +
+            "the same day."),
+        new HelpSection("While it runs",
+            "It goes on when you close this window. The line under the selectors of the AI Helper shows how far it " +
+            "is and, afterwards, how it has ended; this window shows the details until BAnalyzer is closed. " +
+            "Closing BAnalyzer stops the run; what was answered by then is recorded.\n" +
+            "You can use the AI Helper meanwhile. Your question comes first: the one the run is asking is given up " +
+            "and asked again after your answer."));
 }

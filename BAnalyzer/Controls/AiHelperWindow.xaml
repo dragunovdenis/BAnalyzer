@@ -65,6 +65,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="Model:" VerticalAlignment="Center"
                            Style="{StaticResource TextBlockStyle}" Margin="0,0,6,0"/>
@@ -99,7 +100,16 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                 <Button Grid.Column="8" Content="Track record" Margin="6,0,0,0" Padding="8,0,8,0"
                         Style="{StaticResource ButtonStyle}" Click="TrackRecord_OnClick"
                         ToolTip="What the outlooks of the models have been worth so far"/>
+                <Button Grid.Column="9" Content="Regular…" Margin="6,0,0,0" Padding="8,0,8,0"
+                        Style="{StaticResource ButtonStyle}" Click="RegularOutlooks_OnClick"
+                        ToolTip="Ask several models for the same outlooks, on demand or once a day"/>
             </Grid>
+
+            <!-- How far the regular run of outlooks is, or how the last one has ended -->
+            <TextBlock Text="{Binding ElementName=Ui, Path=RegularOutlooks.Summary}" HorizontalAlignment="Right"
+                       Style="{StaticResource TextBlockStyle}" FontSize="10" Opacity="0.7" Margin="0,3,0,0"
+                       Visibility="{Binding ElementName=Ui, Path=RegularOutlooks.Summary,
+                            Converter={StaticResource EmptyStringToVisibility}}"/>
 
             <!-- How much of the context window the conversation occupies -->
             <TextBlock Text="{Binding ElementName=Ui, Path=ContextUsageText}" HorizontalAlignment="Right"
