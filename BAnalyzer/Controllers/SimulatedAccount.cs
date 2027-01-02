@@ -21,7 +21,7 @@ using BAnalyzerCore.TradeSim;
 namespace BAnalyzer.Controllers;
 
 /// <summary>
-/// A simulated account the Trade Simulator can show: that of the user or that of a bot.
+/// A simulated account the Trade Simulator can show: that of the user, of a bot or of a model of the AI Helper.
 /// </summary>
 public interface ISimulatedAccount
 {
@@ -31,9 +31,19 @@ public interface ISimulatedAccount
     TradeSimulator Simulator { get; }
 
     /// <summary>
-    /// The bot that trades in the account, or "null" if it is the account of the user.
+    /// The bot that trades in the account, or "null" if it is not the account of a bot.
     /// </summary>
-    RunningBot Bot { get; }
+    RunningBot Bot => null;
+
+    /// <summary>
+    /// The account of the model that trades in it, or "null" if it is not the account of a model.
+    /// </summary>
+    ModelAccount ModelAccount => null;
+
+    /// <summary>
+    /// "True" if it is the account of the user.
+    /// </summary>
+    bool IsOwn => Bot == null && ModelAccount == null;
 
     /// <summary>
     /// Message of the last failed save or "null" if the last save succeeded.
@@ -115,4 +125,54 @@ public sealed class BotAccount : ISimulatedAccount, IDisposable
         (_tradeCount, _saveError) = (Simulator.Trades.Count, LastSaveError);
         Updated?.Invoke(this, EventArgs.Empty);
     }
+}
+
+/// <summary>
+/// The account of a model of the AI Helper. Only the model trades in it, and the <see cref="ModelTradingController"/>
+/// saves it.
+/// </summary>
+public sealed class ModelSimulatedAccount : ISimulatedAccount, IDisposable
+{
+    /// <summary>
+    /// Owns the account.
+    /// </summary>
+    private readonly ModelTradingController _controller;
+
+    /// <summary>
+    /// Constructor.
+    /// </summary>
+    public ModelSimulatedAccount(ModelAccount account, ModelTradingController controller)
+    {
+        ModelAccount = account ?? throw new ArgumentNullException(nameof(account));
+        _controller = controller ?? throw new ArgumentNullException(nameof(controller));
+        account.Changed += Account_Changed;
+    }
+
+    /// <inheritdoc/>
+    public ModelAccount ModelAccount { get; }
+
+    /// <inheritdoc/>
+    public TradeSimulator Simulator => ModelAccount.Simulator;
+
+    /// <inheritdoc/>
+    public string LastSaveError => ModelAccount.SaveError;
+
+    /// <inheritdoc/>
+    public event EventHandler Updated;
+
+    /// <inheritdoc/>
+    public string TakeLoadWarning() => null;
+
+    /// <inheritdoc/>
+    public void Flush() => _controller.Flush(ModelAccount);
+
+    /// <summary>
+    /// Stops following the account.
+    /// </summary>
+    public void Dispose() => ModelAccount.Changed -= Account_Changed;
+
+    /// <summary>
+    /// Handles changes of the account.
+    /// </summary>
+    private void Account_Changed(object sender, EventArgs e) => Updated?.Invoke(this, EventArgs.Empty);
 }

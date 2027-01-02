@@ -15,7 +15,10 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using BAnalyzer.DataStructures;
+using BAnalyzerCore.Ollama;
 using BAnalyzerCore.TradeSim;
+using BAnalyzerCore.Utils;
 using FluentAssertions;
 
 namespace BAnalyzerCoreTest;
@@ -298,7 +301,7 @@ public class ModelAccountTest
             var spoiled = ModelAccount.Open("model-a", 100, Now).Snapshot();
             store.Save(spoiled);
             spoil(spoiled);
-            BAnalyzerCore.Utils.DataContractSerializationUtils.SaveToFile(store.GetFilePath("model-a"), spoiled);
+            DataContractSerializationUtils.SaveToFile(store.GetFilePath("model-a"), spoiled);
             store.Invoking(x => x.Load("model-a")).Should().Throw<InvalidDataException>().WithMessage(message);
         }
 
@@ -315,5 +318,207 @@ public class ModelAccountTest
         store.Invoking(x => x.Load("model-a")).Should().Throw<Exception>();
         File.ReadAllText(store.GetFilePath("model-a")).Should().Be("nonsense");
         ModelAccountState.Validate(state).Should().BeNull();
+    }
+
+    [TestMethod]
+    public void AllAccountsAreLoadedAndTheBrokenFilesAreReported()
+    {
+        var store = new ModelAccountFileStore(_folder);
+        store.LoadAll().Should().BeEquivalentTo(new ModelAccountsLoadResult([], []), "there is no folder yet");
+
+        store.Save(ModelAccount.Open("a:1", 100, Now).Snapshot());
+        store.Save(ModelAccount.Open("b:1", 200, Now).Snapshot());
+        File.Copy(store.GetFilePath("a:1"), Path.Combine(_folder, "copy.xml"));
+        File.WriteAllText(Path.Combine(_folder, "broken.xml"), "<?");
+
+        var (states, problems) = store.LoadAll();
+
+        states.Select(x => x.Model).Should().BeEquivalentTo("a:1", "b:1");
+        problems.Should().HaveCount(2);
+        problems.Should().ContainSingle(x => x.Contains("copy.xml") && x.Contains("renamed or copied"));
+        problems.Should().ContainSingle(x => x.Contains("broken.xml"));
+    }
+
+    [TestMethod]
+    public void AccountsThatArePutAsideAreKeptAndNotLoaded()
+    {
+        var store = new ModelAccountFileStore(_folder) { UtcNow = () => Now };
+        var first = ModelAccount.Open("a:1", 100, Now).Snapshot();
+        store.Save(first);
+
+        store.Archive(first);
+        store.Archive(ModelAccount.Open("a:1", 200, Now).Snapshot());
+
+        store.LoadAll().States.Should().ContainSingle().Which.Capital.Should().Be(100);
+        var files = Directory.GetFiles(Path.Combine(_folder, ModelAccountFileStore.ArchiveFolder)).Order().ToArray();
+        files.Select(Path.GetFileName).Should().HaveCount(2).And.OnlyContain(x => x.Contains("-20270102-120000"));
+        files.Select(x => DataContractSerializationUtils.LoadFromFile<ModelAccountState>(x).Capital)
+            .Should().BeEquivalentTo([100m, 200m]);
+    }
+
+    [TestMethod]
+    public void NumberOfRestartsIsKeptAndAFileWithoutItIsRead()
+    {
+        var store = new ModelAccountFileStore(_folder);
+        store.Save(ModelAccount.Open("a:1", 100, Now, restarts: 3).Snapshot());
+        new ModelAccount(store.Load("a:1")).Restarts.Should().Be(3);
+
+        var path = store.GetFilePath("a:1");
+        var text = File.ReadAllText(path);
+        text.Should().Contain("<Restarts>3</Restarts>");
+        File.WriteAllText(path, text.Replace("<Restarts>3</Restarts>", string.Empty));
+        store.Load("a:1").Restarts.Should().Be(0);
+
+        File.WriteAllText(path, text.Replace("<Restarts>3</Restarts>", "<Restarts>-1</Restarts>"));
+        store.Invoking(x => x.Load("a:1")).Should().Throw<InvalidDataException>();
+    }
+
+    [TestMethod]
+    public void RulesThatMakeNoSenseAreNamed()
+    {
+        TradingRules.Validate(Rules).Should().BeNull();
+        TradingRules.Validate(Rules with { MaxPurchaseShare = 1, MaxCoinShare = 1, MaxOrdersPerAnswer = 20 }).Should()
+            .BeNull();
+
+        Check(Rules with { Capital = 99 }, "capital must be from 100 to 1,000,000,000 USDT");
+        Check(Rules with { Capital = 1_000_000_001 }, "capital");
+        Check(Rules with { MaxPurchaseShare = 0.009m }, "largest purchase must");
+        Check(Rules with { MaxPurchaseShare = 1.01m }, "largest purchase must");
+        Check(Rules with { MaxCoinShare = 0 }, "share of one coin");
+        Check(Rules with { MinOrder = 0.5m }, "at least 1 USDT");
+        Check(Rules with { MinOrder = 2501 }, "nothing could ever be bought");
+        Check(Rules with { MaxCoinShare = 0.1m, MinOrder = 1001 }, "nothing could ever be bought");
+        Check(Rules with { MaxOrdersPerAnswer = 0 }, "orders per answer");
+        Check(Rules with { MaxOrdersPerAnswer = 21 }, "orders per answer");
+
+        static void Check(TradingRules rules, string problem) =>
+            TradingRules.Validate(rules).Should().Contain(problem);
+    }
+
+    [TestMethod]
+    public void ChoicesOfTheUserAreKeptAndUnusableOnesAreReplaced()
+    {
+        var settings = new TradingSettings();
+        (settings.Mode, settings.GetRules()).Should().Be((TradingMode.Off, Rules));
+
+        var chosen = new TradingRules
+        {
+            Capital = 5000, MaxPurchaseShare = 0.1m, MaxCoinShare = 0.2m, MinOrder = 20, MaxOrdersPerAnswer = 2,
+        };
+        settings.Mode = TradingMode.AskUser;
+        settings.SetRules(chosen);
+        settings.Invoking(x => x.SetRules(chosen with { Capital = 0 })).Should().Throw<ArgumentException>();
+
+        var path = Path.Combine(_folder, "settings.xml");
+        DataContractSerializationUtils.SaveToFile(path, settings);
+        var loaded = DataContractSerializationUtils.LoadFromFile<TradingSettings>(path);
+        (loaded.Mode, loaded.GetRules()).Should().Be((TradingMode.AskUser, chosen));
+
+        File.WriteAllText(path, File.ReadAllText(path).Replace("<Capital>5000</Capital>", string.Empty));
+        loaded = DataContractSerializationUtils.LoadFromFile<TradingSettings>(path);
+        loaded.GetRules().Should().Be(Rules);
+    }
+
+    [TestMethod]
+    public void RecordsArePutIntoWords()
+    {
+        var bought = new ModelAccountEvent
+        {
+            Kind = ModelAccountEventKind.Bought, Text = "Bought 1 BTC.", Reason = "It rises.",
+            Question = "Trade\nnow!", TradeId = 1, IsConfirmed = true,
+        };
+
+        ModelAccountText.Describe(bought).Should().Be("Bought 1 BTC. You have confirmed it.");
+        ModelAccountText.Describe(bought with { IsConfirmed = false }).Should().Be("Bought 1 BTC. You were not asked.");
+        ModelAccountText.Describe(new ModelAccountEvent { Kind = ModelAccountEventKind.Declined, Text = "Buy." })
+            .Should().Be("Not executed: Buy.");
+        ModelAccountText.DescribeInFull(bought).Split(Environment.NewLine).Should()
+            .Equal("Bought 1 BTC. You have confirmed it.", "Reason: It rises.", "Question: Trade now!");
+        ModelAccountText.DescribeInFull(ModelAccount.Open("a", 100, Now).Journal[0]).Should()
+            .Be("Opened with 100 USDT.");
+    }
+
+    [TestMethod]
+    public async Task FirstAnswerToAWaitingOrderCounts()
+    {
+        var quote = ModelAccount.Open("a", 1000, Now).Simulator
+            .Quote(new TradeOrder("Binance", "BTCUSDT", TradeSide.Buy, 100, AmountUnit.Quote), 50);
+        var proposal = new OrderProposal("a", 10, quote, " It rises. ");
+        var order = new PendingOrder(proposal, new DateTime(2027, 1, 2, 9, 5, 0));
+
+        order.Text.Should().Be("Buy BTC for 100.00 USDT (10 % of its free USDT), at about 50.");
+        order.Reason.Should().Be("Reason: It rises.");
+        order.Deadline.Should().Contain("09:05");
+
+        var answer = order.WaitAsync(CancellationToken.None);
+        // A double click on the order before this one does not count.
+        order.Answer(true);
+        order.IsEnabled.Should().BeFalse();
+        answer.IsCompleted.Should().BeFalse();
+
+        var changes = new List<string>();
+        order.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        await order.EnableAsync(TimeSpan.Zero);
+        order.IsEnabled.Should().BeTrue();
+        changes.Should().Equal(nameof(PendingOrder.IsEnabled));
+        order.Answer(true);
+        order.Answer(false);
+        (await answer).Should().BeTrue();
+
+        using var cancellation = new CancellationTokenSource();
+        answer = new PendingOrder(proposal, Now).WaitAsync(cancellation.Token);
+        cancellation.Cancel();
+        await FluentActions.Awaiting(() => answer).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [TestMethod]
+    public void FileThatIsInUseForAMomentIsTriedAgain()
+    {
+        var pauses = 0;
+        FileStream user = null;
+        var store = new ModelAccountFileStore(_folder)
+        {
+            // The other program is done with the file after the second attempt.
+            Pause = () =>
+            {
+                if (++pauses == 2)
+                    user.Dispose();
+            },
+        };
+        store.Save(ModelAccount.Open("a", 100, Now).Snapshot());
+
+        using (user = File.Open(store.GetFilePath("a"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            store.Save(ModelAccount.Open("a", 200, Now).Snapshot());
+
+        pauses.Should().Be(2);
+        pauses = 0;
+
+        using (user = File.Open(store.GetFilePath("a"), FileMode.Open, FileAccess.Read, FileShare.None))
+            store.LoadAll().States.Single().Capital.Should().Be(200);
+
+        pauses.Should().Be(2);
+
+        // Not for ever.
+        using (File.Open(store.GetFilePath("a"), FileMode.Open, FileAccess.Read, FileShare.None))
+            store.Invoking(x => x.Save(ModelAccount.Open("a", 300, Now).Snapshot())).Should().Throw<Exception>();
+
+        pauses.Should().Be(4);
+        store.Load("a").Capital.Should().Be(200);
+    }
+
+    [TestMethod]
+    public void FolderCanBeLockedOnce()
+    {
+        using (var folderLock = FolderLock.TryTake(_folder))
+        {
+            folderLock.Should().NotBeNull();
+            FolderLock.TryTake(_folder).Should().BeNull();
+            // The accounts can be read and written meanwhile.
+            new ModelAccountFileStore(_folder).Save(ModelAccount.Open("a", 100, Now).Snapshot());
+        }
+
+        Directory.GetFiles(_folder).Should().ContainSingle("the lock leaves no file behind");
+        using var again = FolderLock.TryTake(_folder);
+        again.Should().NotBeNull();
     }
 }

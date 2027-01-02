@@ -48,7 +48,21 @@ static class AiHelperAgent
     /// <param name="ollama">The service the conversation is run against.</param>
     /// <param name="client">The exchange the market data is taken from.</param>
     /// <param name="observer">Is told what the agent is doing, or "null".</param>
-    public static AiAgent Create(IOllamaClient ollama, IClientCached client, IAiAgentObserver observer = null) =>
-        new(ollama, new ToolRegistry(new CandleTool(client), new OrderBookTool(client), new MarketStatsTool(client),
-            new IndicatorTool(client)), SystemPrompt, observer);
+    /// <param name="desk">
+    /// Lets the models trade in their simulated accounts; "null" if they are not meant to, whatever the user has
+    /// chosen.
+    /// </param>
+    public static AiAgent Create(IOllamaClient ollama, IClientCached client, IAiAgentObserver observer = null,
+        ITradingDesk desk = null)
+    {
+        ITool[] tools =
+        [
+            new CandleTool(client), new OrderBookTool(client), new MarketStatsTool(client), new IndicatorTool(client),
+        ];
+
+        if (desk != null)
+            tools = [.. tools, new AccountTool(desk), new OrderTool(desk)];
+
+        return new AiAgent(ollama, new ToolRegistry(tools), SystemPrompt, observer);
+    }
 }

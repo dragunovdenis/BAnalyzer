@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Globalization;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.TradeSim;
 
@@ -48,7 +49,23 @@ public enum TradingMode
 /// <param name="Percent">The share of the free USDT or of the held coins it asked for.</param>
 /// <param name="Quote">The order at the current price.</param>
 /// <param name="Reason">Why, in the words of the model.</param>
-public sealed record OrderProposal(string Model, int Percent, TradeQuote Quote, string Reason);
+public sealed record OrderProposal(string Model, int Percent, TradeQuote Quote, string Reason)
+{
+    /// <summary>
+    /// Returns the order in words, for the user who is asked to confirm it.
+    /// </summary>
+    public string Describe()
+    {
+        var quote = Quote;
+        var money = quote.QuoteAmount.ToString("N2", CultureInfo.InvariantCulture) + " " + TradeSimulator.QuoteAsset;
+        var price = quote.Price.ToString("#,0.########", CultureInfo.InvariantCulture);
+
+        return quote.Order.Side == TradeSide.Buy
+            ? $"Buy {quote.Asset} for {money} ({Percent} % of its free {TradeSimulator.QuoteAsset}), at about {price}"
+            : $"Sell {TradeSimulator.Format(quote.CoinAmount)} {quote.Asset} ({Percent} % of what it holds) for " +
+              $"about {money}, at about {price}";
+    }
+}
 
 /// <summary>
 /// A coin in the account of a model.
@@ -158,6 +175,21 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
     private readonly Dictionary<string, ModelAccount> _accounts = new();
 
     /// <summary>
+    /// The models whose account is stored. The others have only looked at theirs.
+    /// </summary>
+    private readonly HashSet<string> _stored = new();
+
+    /// <summary>
+    /// The number of orders that are being dealt with.
+    /// </summary>
+    private int _openOrders;
+
+    /// <summary>
+    /// Whether an order is being dealt with, for example because it waits for the user.
+    /// </summary>
+    public bool HasOpenOrder => _openOrders > 0;
+
+    /// <summary>
     /// An answer of a model.
     /// </summary>
     /// <param name="Model">The model.</param>
@@ -176,7 +208,12 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
     /// <summary>
     /// How long the user has to confirm an order.
     /// </summary>
-    public TimeSpan ConfirmationTimeout { get; init; } = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan DefaultConfirmationTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long the user has to confirm an order; the tests shorten it.
+    /// </summary>
+    public TimeSpan ConfirmationTimeout { get; init; } = DefaultConfirmationTimeout;
 
     /// <summary>
     /// How long the exchange has to tell a price.
@@ -190,6 +227,112 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
     public TradingRules Rules { get; set; } = new();
 
     /// <summary>
+    /// The stored accounts, by the names of the models.
+    /// </summary>
+    public IReadOnlyList<ModelAccount> Accounts => _accounts.Values.Where(x => _stored.Contains(x.Model))
+        .OrderBy(x => x.Model, StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>
+    /// Raised after <see cref="Accounts"/> has changed: there is a new account, or another one for the same model.
+    /// </summary>
+    public event EventHandler AccountsChanged;
+
+    /// <summary>
+    /// Raised after an order of the model that is answering has been dealt with, whatever has become of it.
+    /// </summary>
+    public event EventHandler<ModelAccountEvent> OrderRecorded;
+
+    /// <summary>
+    /// Loads the stored accounts, in place of those that were used until now. An account that has not changed
+    /// stays the same object. Returns what is wrong with the files that can't be read.
+    /// </summary>
+    public IReadOnlyList<string> LoadAccounts()
+    {
+        if (HasOpenOrder)
+            throw new InvalidOperationException("The accounts can't be loaded while there is an open order.");
+
+        var (states, problems) = store.LoadAll();
+        var previous = Accounts;
+        _accounts.Clear();
+        _stored.Clear();
+
+        foreach (var state in states)
+        {
+            _accounts[state.Model] = previous.FirstOrDefault(x => x.IsSameAs(state)) ?? new ModelAccount(state);
+            _stored.Add(state.Model);
+        }
+
+        if (!previous.SequenceEqual(Accounts))
+            AccountsChanged?.Invoke(this, EventArgs.Empty);
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Gives the model of the given account a new one. The old one is put aside.
+    /// </summary>
+    /// <returns>Why that is not possible, or "null" if it was done.</returns>
+    public string StartOver(ModelAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        if (_accounts.GetValueOrDefault(account.Model) != account)
+            return "The account is not in use any more.";
+
+        if (HasOpenOrder || Mode != TradingMode.Off && _answer.Model == account.Model)
+            return "The model is answering at the moment. Try it again when the answer is complete.";
+
+        try
+        {
+            store.Archive(account.Snapshot());
+        }
+        catch (Exception e)
+        {
+            return $"The old account could not be put aside, so nothing was changed: {e.Message}";
+        }
+
+        var fresh = ModelAccount.Open(account.Model, Rules.Capital, time.GetUtcNow().UtcDateTime,
+            account.Restarts + 1);
+
+        try
+        {
+            store.Save(fresh.Snapshot());
+        }
+        catch (Exception e)
+        {
+            return $"The new account could not be saved, so the old one stays: {e.Message}";
+        }
+
+        _accounts[account.Model] = fresh;
+        _stored.Add(account.Model);
+        AccountsChanged?.Invoke(this, EventArgs.Empty);
+        return null;
+    }
+
+    /// <summary>
+    /// Saves the given account if the last attempt to do so has failed.
+    /// </summary>
+    public void Flush(ModelAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        if (account.SaveError != null && _accounts.GetValueOrDefault(account.Model) == account)
+            Save(account);
+    }
+
+    /// <summary>
+    /// Saves all the accounts whose last attempt to do so has failed. Returns what is still wrong, or "null".
+    /// </summary>
+    public string FlushAll()
+    {
+        foreach (var account in Accounts)
+            Flush(account);
+
+        return Accounts.FirstOrDefault(x => x.SaveError != null) is { } failed
+            ? $"The simulated account of {failed.Model} could not be saved: {failed.SaveError}" : null;
+    }
+
+    /// <summary>
     /// Must be called before a model is asked: says whose account is used, and lets the count of the orders
     /// start anew.
     /// </summary>
@@ -200,8 +343,18 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
 
+        // An account that was only looked at is opened anew, with the capital that is chosen now.
+        if (!HasOpenOrder)
+            foreach (var unused in _accounts.Keys.Where(x => !_stored.Contains(x)).ToArray())
+                _accounts.Remove(unused);
+
         _answer = new Answer(model, question, mode);
     }
+
+    /// <summary>
+    /// Must be called when the answer is over: nothing can be ordered until the next one.
+    /// </summary>
+    public void EndAnswer() => _answer = new Answer(_answer.Model, null, TradingMode.Off);
 
     /// <summary>
     /// Returns the account of the given model. It is opened if there is none, and stored with its first order.
@@ -215,9 +368,13 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
         if (_accounts.TryGetValue(model, out var account))
             return account;
 
+        bool isStored;
+
         try
         {
-            account = store.Load(model) is { } state ? new ModelAccount(state)
+            var state = store.Load(model);
+            isStored = state != null;
+            account = isStored ? new ModelAccount(state)
                 : ModelAccount.Open(model, Rules.Capital, time.GetUtcNow().UtcDateTime);
         }
         catch (Exception e)
@@ -226,7 +383,12 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
             return null;
         }
 
-        return _accounts[model] = account;
+        _accounts[model] = account;
+
+        if (isStored && _stored.Add(model))
+            AccountsChanged?.Invoke(this, EventArgs.Empty);
+
+        return account;
     }
 
     /// <inheritdoc/>
@@ -243,12 +405,30 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
     public async Task<OrderOutcome> PlaceOrderAsync(string symbol, TradeSide side, int percent, string reason,
         CancellationToken ct)
     {
+        _openOrders++;
+
+        try
+        {
+            return await DealWithAsync(symbol, side, percent, reason, ct);
+        }
+        finally
+        {
+            _openOrders--;
+        }
+    }
+
+    /// <summary>
+    /// Does what <see cref="PlaceOrderAsync"/> says.
+    /// </summary>
+    private async Task<OrderOutcome> DealWithAsync(string symbol, TradeSide side, int percent, string reason,
+        CancellationToken ct)
+    {
         if (GetCurrentAccount(out var problem) is not { } account)
             return new OrderOutcome(null, problem, null);
 
         // An order belongs to the answer it was placed in, also if the next one begins while the user is asked.
         var answer = _answer;
-        var (isPlaced, isConfirmed) = (false, false);
+        var (isPlaced, isConfirmed, isDecided) = (false, false, false);
         var wanted = $"{(side == TradeSide.Buy ? "Buy" : "Sell")} {symbol}, {percent} %";
 
         if (!TradeSimulator.TryGetAsset(symbol, out var asset))
@@ -267,61 +447,70 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
         answer.Ordered.Add(asset);
         isPlaced = true;
 
-        if (side == TradeSide.Buy && !await IsOfferedAsync(symbol, ct))
-            return Refuse($"{symbol} can't be bought now: {exchange} does not trade it at the moment, or does " +
-                          "not answer.");
-
-        var prices = await GetPricesAsync(account, asset, ct);
-
-        if (!prices.TryGetValue(asset, out var price))
-            return Refuse($"There is no price of {symbol} at the moment, or {exchange} does not trade it.");
-
-        if (account.CreateOrder(exchange, symbol, side, percent, account.Simulator.Valuate(prices), price, Rules,
-                out problem) is not { } order)
-            return Refuse(problem);
-
-        var executionPrice = price;
-
-        if (answer.Mode != TradingMode.ByItself)
+        try
         {
-            var proposal = new OrderProposal(account.Model, percent, account.Simulator.Quote(order, price), reason);
+            if (side == TradeSide.Buy && !await IsOfferedAsync(symbol, ct))
+                return Refuse($"{symbol} can't be bought now: {exchange} does not trade it at the moment, or does " +
+                              "not answer.");
 
-            if (await AskUserAsync(proposal, ct) is { } refusal)
+            var prices = await GetPricesAsync(account, asset, ct);
+
+            if (!prices.TryGetValue(asset, out var price))
+                return Refuse($"There is no price of {symbol} at the moment, or {exchange} does not trade it.");
+
+            if (account.CreateOrder(exchange, symbol, side, percent, account.Simulator.Valuate(prices), price, Rules,
+                    out problem) is not { } order)
+                return Refuse(problem);
+
+            var executionPrice = price;
+
+            if (answer.Mode != TradingMode.ByItself)
             {
-                Note(ModelAccountEventKind.Declined, $"{wanted}: {refusal.Note}");
-                ct.ThrowIfCancellationRequested();
-                return new OrderOutcome(null, refusal.Text, null);
+                var proposal = new OrderProposal(account.Model, percent, account.Simulator.Quote(order, price),
+                    reason);
+
+                if (await AskUserAsync(proposal, ct) is { } refusal)
+                {
+                    Note(ModelAccountEventKind.Declined, $"{wanted}: {refusal.Note}");
+                    return new OrderOutcome(null, refusal.Text, null);
+                }
+
+                isConfirmed = true;
+
+                // The user can have taken minutes, in which the other coins have moved as well.
+                prices = await GetPricesAsync(account, asset, ct);
+
+                if (!prices.TryGetValue(asset, out executionPrice))
+                    return Refuse($"There is no price of {symbol} at the moment.");
             }
 
-            isConfirmed = true;
+            // Nothing is waited for between this check and the execution, so that nothing can come between them.
+            ct.ThrowIfCancellationRequested();
+            isDecided = true;
 
-            // The user can have taken minutes, in which the other coins have moved as well.
-            prices = await GetPricesAsync(account, asset, ct);
+            if (ModelAccount.CheckAgain(order, account.Simulator.Valuate(prices), Rules) is { } change)
+                return Refuse(change);
 
-            if (!prices.TryGetValue(asset, out executionPrice))
-                return Refuse($"There is no price of {symbol} at the moment.");
+            var result = account.Simulator.Execute(order, executionPrice, price, TradeSimulator.DefaultPriceTolerance,
+                time.GetUtcNow().UtcDateTime);
+
+            if (!result.Success)
+                return Refuse(result.Message);
+
+            var trade = result.Trade;
+            Note(side == TradeSide.Buy ? ModelAccountEventKind.Bought : ModelAccountEventKind.Sold,
+                $"{(side == TradeSide.Buy ? "Bought" : "Sold")} {TradeSimulator.Format(trade.CoinAmount)} {asset} " +
+                $"for {trade.QuoteAmount.ToString("N2", CultureInfo.InvariantCulture)} {TradeSimulator.QuoteAsset} " +
+                $"at {TradeSimulator.Format(trade.Price)} ({percent} % of the " +
+                $"{(side == TradeSide.Buy ? "free " + TradeSimulator.QuoteAsset : "held coins")}).", trade.Id);
+
+            return new OrderOutcome(trade, null, CreateView(account, prices));
         }
-
-        // Nothing is waited for between this check and the execution, so that nothing can come between them.
-        ct.ThrowIfCancellationRequested();
-
-        if (ModelAccount.CheckAgain(order, account.Simulator.Valuate(prices), Rules) is { } change)
-            return Refuse(change);
-
-        var result = account.Simulator.Execute(order, executionPrice, price, TradeSimulator.DefaultPriceTolerance,
-            time.GetUtcNow().UtcDateTime);
-
-        if (!result.Success)
-            return Refuse(result.Message);
-
-        var trade = result.Trade;
-        Note(side == TradeSide.Buy ? ModelAccountEventKind.Bought : ModelAccountEventKind.Sold,
-            $"{(side == TradeSide.Buy ? "Bought" : "Sold")} {TradeSimulator.Format(trade.CoinAmount)} {asset} for " +
-            $"{TradeSimulator.Format(trade.QuoteAmount)} {TradeSimulator.QuoteAsset} at " +
-            $"{TradeSimulator.Format(trade.Price)} ({percent} % of the " +
-            $"{(side == TradeSide.Buy ? "free " + TradeSimulator.QuoteAsset : "held coins")}).", trade.Id);
-
-        return new OrderOutcome(trade, null, CreateView(account, prices));
+        catch (Exception) when (ct.IsCancellationRequested && !isDecided)
+        {
+            Note(ModelAccountEventKind.Declined, $"{wanted}: the answer was stopped.");
+            throw;
+        }
 
         OrderOutcome Refuse(string text)
         {
@@ -334,12 +523,13 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
 
         void Note(ModelAccountEventKind kind, string text, long? tradeId = null)
         {
-            account.AddToJournal(new ModelAccountEvent
+            var record = account.AddToJournal(new ModelAccountEvent
             {
                 TimeUtc = time.GetUtcNow().UtcDateTime, Kind = kind, Text = text, Reason = reason,
                 Question = answer.Question, TradeId = tradeId, IsConfirmed = tradeId != null && isConfirmed,
             });
             Save(account);
+            OrderRecorded?.Invoke(this, record);
         }
     }
 
@@ -357,7 +547,7 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
 
     /// <summary>
     /// Asks the user to confirm the given order. Returns "null" if that is done; otherwise what the model is told
-    /// and what is noted in the journal.
+    /// and what is noted in the journal. Throws if the answer is stopped meanwhile.
     /// </summary>
     private async Task<(string Text, string Note)?> AskUserAsync(OrderProposal proposal, CancellationToken ct)
     {
@@ -372,9 +562,10 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
         }
         catch (OperationCanceledException) when (either.IsCancellationRequested)
         {
-            return ct.IsCancellationRequested ? ("The answer was stopped.", "the answer was stopped.")
-                : ("The user has not confirmed it in time. Do not place it again.",
-                    "not confirmed in time.");
+            ct.ThrowIfCancellationRequested();
+
+            return ("The user has not confirmed it in time. Do not place it again.",
+                "not confirmed in time.");
         }
         catch (Exception e)
         {
@@ -397,6 +588,11 @@ public sealed class TradingDesk(IModelAccountStore store, IClientCached client, 
         {
             account.SaveError = e.Message;
         }
+
+        account.OnChanged();
+
+        if (_stored.Add(account.Model))
+            AccountsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

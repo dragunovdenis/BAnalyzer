@@ -15,7 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using System.Collections.Concurrent;
 using BAnalyzerCore.DataStructures;
 using BAnalyzerCore.Ollama;
 using BAnalyzerCore.TradeSim;
@@ -56,40 +55,35 @@ public class TradingDeskTest
             Saved?.Invoke();
         }
 
+        public ModelAccountsLoadResult LoadAll() => new(States.Values.ToArray(), Problems);
+
+        public void Archive(ModelAccountState state)
+        {
+            if (IsArchiveBroken)
+                throw new IOException("The folder is gone.");
+
+            Archived.Add(state);
+        }
+
+        /// <summary>
+        /// What is wrong with the files that can't be read.
+        /// </summary>
+        public List<string> Problems { get; } = new();
+
+        /// <summary>
+        /// The accounts that were put aside.
+        /// </summary>
+        public List<ModelAccountState> Archived { get; } = new();
+
+        /// <summary>
+        /// "True" if no account can be put aside.
+        /// </summary>
+        public bool IsArchiveBroken { get; set; }
+
         /// <summary>
         /// Runs after an account was saved.
         /// </summary>
         public Action Saved { get; set; }
-    }
-
-    /// <summary>
-    /// Runs asynchronous code on one thread, as a user interface does.
-    /// </summary>
-    private sealed class SingleThreadContext : SynchronizationContext
-    {
-        private readonly BlockingCollection<(SendOrPostCallback Callback, object State)> _queue = new();
-
-        public override void Post(SendOrPostCallback d, object state) => _queue.Add((d, state));
-
-        /// <summary>
-        /// Runs the given code on a thread of its own, along with everything that continues it.
-        /// </summary>
-        public Task<T> Run<T>(Func<Task<T>> action)
-        {
-            var result = new TaskCompletionSource<Task<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            new Thread(() =>
-            {
-                SetSynchronizationContext(this);
-                var task = action();
-                task.ContinueWith(_ => _queue.CompleteAdding(), TaskScheduler.Default);
-
-                foreach (var (callback, state) in _queue.GetConsumingEnumerable())
-                    callback(state);
-
-                result.SetResult(task);
-            }) { IsBackground = true }.Start();
-            return result.Task.Unwrap();
-        }
     }
 
     private readonly StubStore _store = new();
@@ -231,7 +225,7 @@ public class TradingDeskTest
         stored.Journal[1].Should().Be(new ModelAccountEvent
         {
             TimeUtc = Now, Kind = ModelAccountEventKind.Bought, Reason = "It rises.", Question = "Trade!", TradeId = 1,
-            Text = "Bought 20 BTC for 2000 USDT at 100 (20 % of the free USDT).",
+            Text = "Bought 20 BTC for 2,000.00 USDT at 100 (20 % of the free USDT).",
         });
 
         // The next answer sells half of it, from what was stored.
@@ -550,6 +544,10 @@ public class TradingDeskTest
         desk.GetAccount("model-a", out _).Simulator.Trades.Should().BeEmpty();
         _beforePrice = () => Task.CompletedTask;
 
+        // Both are noted.
+        desk.Accounts.Single().Journal.Skip(1).Select(x => (x.Kind, x.Text)).Should().Equal(Enumerable.Repeat(
+            (ModelAccountEventKind.Declined, "Buy BTCUSDT, 25 %: the answer was stopped."), 2));
+
         // Before anything was done.
         desk.BeginAnswer("model-a", "?", TradingMode.ByItself);
         await this.Invoking(_ => Place(desk, "buy", "BTCUSDT", 25, cancellation.Token)).Should()
@@ -696,5 +694,249 @@ public class TradingDeskTest
         await Place(desk, "buy", "ETHUSDT", 10);
         desk.GetAccount("model-a", out _).SaveError.Should().BeNull();
         _store.States["model-a"].Account.Trades.Should().HaveCount(2);
+    }
+
+    [TestMethod]
+    public async Task AccountsAreListedOnceTheyAreStored()
+    {
+        var desk = CreateDesk(model: "model-b");
+        var changes = 0;
+        desk.AccountsChanged += (_, _) => changes++;
+
+        // Looking at the account does not store it.
+        await ShowAsync(desk);
+        (desk.Accounts.Count, changes).Should().Be((0, 0));
+
+        await Place(desk, "buy", "BTCUSDT", 20);
+        desk.BeginAnswer("Model-a", "?", TradingMode.ByItself);
+        await Place(desk, "buy", "BTCUSDT", 90);
+        await Place(desk, "buy", "BTCUSDT", 10);
+
+        desk.Accounts.Select(x => x.Model).Should().Equal("Model-a", "model-b");
+        changes.Should().Be(2);
+    }
+
+    [TestMethod]
+    public async Task AccountThatWasOnlyLookedAtGetsTheCapitalThatIsChosenLater()
+    {
+        var desk = CreateDesk();
+        (await ShowAsync(desk)).Should().Contain("10000.00");
+
+        desk.Rules = new TradingRules { Capital = 500 };
+        desk.BeginAnswer("model-a", "?", TradingMode.ByItself);
+        (await ShowAsync(desk)).Should().Contain("500.00").And.NotContain("10000.00");
+
+        // Once it is stored, it keeps what it was opened with.
+        await Place(desk, "buy", "BTCUSDT", 20);
+        desk.Rules = new TradingRules { Capital = 9000 };
+        desk.BeginAnswer("model-a", "?", TradingMode.ByItself);
+        desk.GetAccount("model-a", out _).Capital.Should().Be(500);
+    }
+
+    [TestMethod]
+    public async Task LoadingKeepsTheAccountsThatHaveNotChanged()
+    {
+        var other = CreateDesk();
+        await Place(other, "buy", "BTCUSDT", 20);
+        other.BeginAnswer("model-b", "?", TradingMode.ByItself);
+        await Place(other, "buy", "ETHUSDT", 20);
+        _store.Problems.Add("One file is broken.");
+
+        var desk = CreateDesk(TradingMode.Off);
+        var changes = 0;
+        desk.AccountsChanged += (_, _) => changes++;
+
+        desk.LoadAccounts().Should().Equal("One file is broken.");
+        var (a, b) = (desk.Accounts[0], desk.Accounts[1]);
+        desk.LoadAccounts();
+        desk.Accounts.Should().Equal([a, b], "nothing has changed");
+        changes.Should().Be(1);
+
+        // The other program goes on trading in one of them.
+        other.BeginAnswer("model-b", "?", TradingMode.ByItself);
+        await Place(other, "sell", "ETHUSDT", 100);
+        desk.LoadAccounts();
+        desk.Accounts[0].Should().BeSameAs(a);
+        desk.Accounts[1].Should().NotBeSameAs(b);
+        desk.Accounts[1].Simulator.Trades.Should().HaveCount(2);
+        changes.Should().Be(2);
+    }
+
+    [TestMethod]
+    public async Task ModelThatIsStartedOverGetsANewAccountAndTheOldOneIsKept()
+    {
+        var desk = CreateDesk();
+        await Place(desk, "buy", "BTCUSDT", 20);
+        var old = desk.Accounts.Single();
+        desk.EndAnswer();
+        desk.Rules = new TradingRules { Capital = 2000 };
+        var changes = 0;
+        desk.AccountsChanged += (_, _) => changes++;
+
+        desk.StartOver(old).Should().BeNull();
+
+        var fresh = desk.Accounts.Single();
+        (fresh.Capital, fresh.Restarts, fresh.Simulator.Trades.Count, changes).Should().Be((2000, 1, 0, 1));
+        fresh.Journal.Single().Text.Should().Be("Opened with 2000 USDT. The model was started over once.");
+        _store.Archived.Single().Account.Trades.Should().ContainSingle();
+        _store.States["model-a"].Restarts.Should().Be(1);
+
+        desk.StartOver(old).Should().Be("The account is not in use any more.");
+        desk.StartOver(fresh).Should().BeNull();
+        desk.Accounts.Single().Journal.Single().Text.Should().EndWith("The model was started over 2 times.");
+    }
+
+    [TestMethod]
+    public async Task ModelIsNotStartedOverWhileItAnswersOrWhenTheOldAccountWouldBeLost()
+    {
+        var desk = CreateDesk();
+        await Place(desk, "buy", "BTCUSDT", 20);
+        var account = desk.Accounts.Single();
+
+        desk.StartOver(account).Should().Contain("is answering at the moment");
+
+        desk.BeginAnswer("model-b", "?", TradingMode.ByItself);
+        _store.IsArchiveBroken = true;
+        desk.StartOver(account).Should().Contain("nothing was changed: The folder is gone.");
+        _store.IsArchiveBroken = false;
+        _store.IsBroken = true;
+        desk.StartOver(account).Should().Contain("the old one stays: The disk is gone.");
+
+        desk.Accounts.Single().Should().BeSameAs(account);
+        _store.States["model-a"].Account.Trades.Should().ContainSingle();
+    }
+
+    [TestMethod]
+    public async Task ModelIsNotStartedOverWhileAnOrderOfItIsOpen()
+    {
+        var desk = CreateDesk();
+        await Place(desk, "buy", "BTCUSDT", 20);
+        var account = desk.Accounts.Single();
+        desk.BeginAnswer("model-a", "?", TradingMode.AskUser);
+        var answer = new TaskCompletionSource<bool>();
+        _answer = _ => answer.Task;
+        var order = Place(desk, "sell", "BTCUSDT", 100);
+
+        // The answer is over, but what it has started is not.
+        desk.EndAnswer();
+        desk.StartOver(account).Should().Contain("is answering at the moment");
+        desk.Invoking(x => x.LoadAccounts()).Should().Throw<InvalidOperationException>();
+
+        answer.SetResult(false);
+        await order;
+        desk.StartOver(account).Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task NothingCanBeOrderedAfterTheAnswer()
+    {
+        var desk = CreateDesk();
+        desk.EndAnswer();
+
+        desk.Mode.Should().Be(TradingMode.Off);
+        (await Place(desk, "buy", "BTCUSDT", 20)).Success.Should().BeFalse();
+        _store.States.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public async Task EveryOrderThatWasDealtWithIsReported()
+    {
+        var desk = CreateDesk(TradingMode.AskUser);
+        var records = new List<ModelAccountEvent>();
+        desk.OrderRecorded += (_, record) => records.Add(record);
+
+        await Place(desk, "buy", "BTCUSDT", 90);
+        await Place(desk, "buy", "BTCUSDT", 10);
+        _answer = _ => Task.FromResult(false);
+        await Place(desk, "buy", "ETHUSDT", 10);
+
+        records.Select(x => (x.Kind, x.IsConfirmed)).Should().Equal((ModelAccountEventKind.Refused, false),
+            (ModelAccountEventKind.Bought, true), (ModelAccountEventKind.Declined, false));
+        records.Should().Equal(desk.Accounts.Single().Journal.Skip(1));
+    }
+
+    [TestMethod]
+    public async Task AccountThatCouldNotBeSavedIsSavedLater()
+    {
+        var desk = CreateDesk();
+        await Place(desk, "buy", "ETHUSDT", 10);
+        _store.IsBroken = true;
+        await Place(desk, "buy", "BTCUSDT", 20);
+        var account = desk.Accounts.Single();
+        account.SaveError.Should().Be("The disk is gone.");
+        var changes = 0;
+        account.Changed += (_, _) => changes++;
+
+        _store.IsBroken = false;
+        desk.Flush(account);
+        desk.Flush(account);
+
+        (account.SaveError, changes).Should().Be((null, 1));
+        _store.States["model-a"].Account.Trades.Should().HaveCount(2);
+    }
+
+    [TestMethod]
+    public async Task AllAccountsThatCouldNotBeSavedAreSavedLater()
+    {
+        var desk = CreateDesk();
+        desk.FlushAll().Should().BeNull();
+        await Place(desk, "buy", "ETHUSDT", 10);
+        desk.BeginAnswer("model-b", "Trade!", TradingMode.ByItself);
+        await Place(desk, "buy", "ETHUSDT", 10);
+        _store.IsBroken = true;
+        await Place(desk, "buy", "BTCUSDT", 20);
+        desk.BeginAnswer("model-a", "Trade!", TradingMode.ByItself);
+        await Place(desk, "buy", "BTCUSDT", 20);
+        desk.EndAnswer();
+
+        desk.FlushAll().Should().Be("The simulated account of model-a could not be saved: The disk is gone.");
+
+        _store.IsBroken = false;
+        desk.FlushAll().Should().BeNull();
+        _store.States.Values.Select(x => x.Account.Trades.Count).Should().Equal(2, 2);
+    }
+
+    [TestMethod]
+    public async Task OrderIsPutIntoWordsForTheUser()
+    {
+        _prices["BTCUSDT"] = 47_140.5;
+        var desk = CreateDesk(TradingMode.AskUser);
+
+        await Place(desk, "buy", "BTCUSDT", 15);
+        desk.BeginAnswer("model-a", "?", TradingMode.AskUser);
+        await Place(desk, "sell", "BTCUSDT", 100);
+
+        _proposals[0].Describe().Should()
+            .Be("Buy BTC for 1,500.00 USDT (15 % of its free USDT), at about 47,140.5");
+        _proposals[1].Describe().Should().MatchRegex(
+            @"^Sell 0\.0317\d+ BTC \(100 % of what it holds\) for about 1,498\.\d\d USDT, at about 47,140\.5$");
+    }
+
+    [TestMethod]
+    public async Task ToolsOnOtherThreadsAreTakenToTheThreadOfTheDesk()
+    {
+        var context = new SingleThreadContext();
+        var threads = new HashSet<int>();
+        _store.Saved = () => threads.Add(Environment.CurrentManagedThreadId);
+
+        var (own, result) = await context.Run(async () =>
+        {
+            var desk = new SynchronizedTradingDesk(CreateDesk(), SynchronizationContext.Current);
+            desk.Mode.Should().Be(TradingMode.ByItself);
+            desk.Rules.Should().Be(new TradingRules());
+            var outcome = await Task.Run(() => desk.PlaceOrderAsync("BTCUSDT", TradeSide.Buy, 20, "?",
+                CancellationToken.None));
+            var account = await Task.Run(() => desk.GetAccountAsync(CancellationToken.None));
+            account.Account.TradeCount.Should().Be(1);
+
+            // What was given up before its turn came does not run any more.
+            await FluentActions.Awaiting(() => Task.Run(() => desk.PlaceOrderAsync("ETHUSDT", TradeSide.Buy, 20, "?",
+                new CancellationToken(canceled: true)))).Should().ThrowAsync<OperationCanceledException>();
+            return (Environment.CurrentManagedThreadId, outcome);
+        });
+
+        result.Trade.Should().NotBeNull();
+        threads.Should().Equal(own);
+        _store.States["model-a"].Account.Trades.Should().ContainSingle();
     }
 }

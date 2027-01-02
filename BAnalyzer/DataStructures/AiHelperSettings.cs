@@ -62,8 +62,18 @@ public class AiHelperSettings
     public OutlookRunSettings Outlooks { get; private set; } = new();
 
     /// <summary>
+    /// The choices for the simulated trading of the models.
+    /// </summary>
+    [DataMember]
+    public TradingSettings Trading { get; private set; } = new();
+
+    /// <summary>
     /// Fills in what settings of an earlier version do not have.
     /// </summary>
     [OnDeserialized]
-    private void OnDeserialized(StreamingContext context) => Outlooks ??= new OutlookRunSettings();
+    private void OnDeserialized(StreamingContext context)
+    {
+        Outlooks ??= new OutlookRunSettings();
+        Trading ??= new TradingSettings();
+    }
 }

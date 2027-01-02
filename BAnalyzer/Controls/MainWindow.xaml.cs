@@ -72,6 +72,7 @@ public partial class MainWindow
         
         ApplyTheme();
         BotController.Instance.Start(BinanceClientController.Client);
+        ModelTradingController.Instance.Start(BinanceClientController.Client, Settings.AiHelper.Trading);
         OutlookController.Instance.Start(OllamaClientController.Client,
             BinanceClientController.Client[ExchangeId.Binance], Settings.AiHelper);
 
@@ -180,6 +181,10 @@ public partial class MainWindow
 
         OutlookController.Instance.Shutdown();
         BotController.Instance.Shutdown();
+
+        if (ModelTradingController.Instance.Shutdown() is { } problem)
+            MessageBox.Show(this, $"{problem}\n\nIts last orders are lost.", "BAnalyzer", MessageBoxButton.OK,
+                MessageBoxImage.Warning);
     }
 
     /// <summary>
@@ -228,14 +233,14 @@ public partial class MainWindow
     /// </summary>
     private void ShowAiHelperMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
         new AiHelperWindow(OllamaClientController.Client, BinanceClientController.Client, Settings.AiHelper,
-            VerdictJournalController.Journal));
+            VerdictJournalController.Journal, ModelTradingController.Instance));
 
     /// <summary>
     /// On click event handler of the corresponding menu item.
     /// </summary>
     private void ShowTradeSimMenuItem_OnClick(object sender, RoutedEventArgs e) => ShowToolWindow(() =>
         new TradeSimWindow(BinanceClientController.Client, Settings.TradeSim, TradeSimController.Instance,
-            BotController.Instance));
+            BotController.Instance, ModelTradingController.Instance));
 
     /// <summary>
     /// On click event handler of the corresponding menu item.

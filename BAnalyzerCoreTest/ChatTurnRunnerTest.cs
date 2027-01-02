@@ -178,15 +178,15 @@ public class ChatTurnRunnerTest
         public string Thinking { get; private set; } = "";
         public int ThinkingBreaks { get; private set; }
         public int ToolCallsStarted { get; private set; }
-        public List<(string Summary, bool Success)> ToolCallsCompleted { get; } = [];
+        public List<(string Tool, string Summary, bool Success)> ToolCallsCompleted { get; } = [];
 
         public void OnThinking(string text) => Thinking += text;
         public void OnContent(string text) => Content += text;
         public void OnThinkingBreak() => ThinkingBreaks++;
         public void OnToolCallStarted() => ToolCallsStarted++;
 
-        public void OnToolCallCompleted(string summary, bool success) =>
-            ToolCallsCompleted.Add((summary, success));
+        public void OnToolCallCompleted(string tool, string summary, bool success) =>
+            ToolCallsCompleted.Add((tool, summary, success));
     }
 
     private static ToolDefinition SomeTool() =>
@@ -253,7 +253,7 @@ public class ChatTurnRunnerTest
 
         executor.Executed.Should().HaveCount(1);
         observer.ToolCallsStarted.Should().Be(1);
-        observer.ToolCallsCompleted.Should().Equal(("Summary of get_candles", true));
+        observer.ToolCallsCompleted.Should().Equal(("get_candles", "Summary of get_candles", true));
 
         // The reaction to the retrieved data is a new train of thought.
         observer.ThinkingBreaks.Should().Be(1);
@@ -281,7 +281,7 @@ public class ChatTurnRunnerTest
 
         // A failure of a single request must not cost the user the whole turn.
         result.Success.Should().BeTrue();
-        observer.ToolCallsCompleted.Should().Equal(("Summary of get_candles", false));
+        observer.ToolCallsCompleted.Should().Equal(("get_candles", "Summary of get_candles", false));
     }
 
     [TestMethod]

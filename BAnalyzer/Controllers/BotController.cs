@@ -22,6 +22,7 @@ using BAnalyzer.Utils;
 using BAnalyzerCore.Bots;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.Prediction;
+using BAnalyzerCore.Utils;
 
 namespace BAnalyzer.Controllers;
 
@@ -40,16 +41,6 @@ public sealed class BotController
     private const string Folder = "bots";
 
     /// <summary>
-    /// The code of Windows for a file that is in use by another process.
-    /// </summary>
-    private const int SharingViolation = 32;
-
-    /// <summary>
-    /// The code of Windows for a part of a file that is locked by another process.
-    /// </summary>
-    private const int LockViolation = 33;
-
-    /// <summary>
     /// How often the bots are looked after.
     /// </summary>
     private static readonly TimeSpan Period = TimeSpan.FromSeconds(5);
@@ -65,9 +56,9 @@ public sealed class BotController
     private IMultiExchange _client;
 
     /// <summary>
-    /// The file that is kept open while this instance of the application runs the bots.
+    /// Is kept while this instance of the application runs the bots.
     /// </summary>
-    private FileStream _lock;
+    private FolderLock _lock;
 
     /// <summary>
     /// The runner of the bots, or "null" while this instance of the application does not run them.
@@ -137,17 +128,17 @@ public sealed class BotController
     {
         try
         {
-            Directory.CreateDirectory(Folder);
-            _lock ??= new FileStream(Path.Combine(Folder, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                FileShare.None, 1, FileOptions.DeleteOnClose);
+            _lock ??= FolderLock.TryTake(Folder);
+
+            if (_lock == null)
+            {
+                Problem = "The bots are run by another BAnalyzer that was started from the same folder.";
+                return false;
+            }
+
             Runner = new BotRunner(GetClient, new HistoryStore(Path.Combine(Folder, "Cache")),
                 new RunningBotFileStore(Folder), BotNetworks.Folder, TimeProvider.System);
             Problem = null;
-        }
-        catch (IOException e) when ((e.HResult & 0xFFFF) is SharingViolation or LockViolation)
-        {
-            Problem = "The bots are run by another BAnalyzer that was started from the same folder.";
-            return false;
         }
         catch (Exception e)
         {

@@ -40,7 +40,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <ComboBox ItemsSource="{Binding ElementName=Ui, Path=Accounts}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedAccount}"
                       Margin="3" Width="360" Style="{StaticResource ComboBoxStyle}"
-                      ToolTip="Whose simulated account is shown: yours, or that of a bot"/>
+                      ToolTip="Whose simulated account is shown: yours, or that of a bot or an AI model"/>
             <Button Content="Start a bot…" Margin="15,3,3,3" Style="{StaticResource ActionButtonStyle}"
                     Click="Start_OnClick" IsEnabled="{Binding ElementName=Ui, Path=CanRunBots}"
                     ToolTip="{Binding ElementName=Ui, Path=StartToolTip}"/>
@@ -89,10 +89,19 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             </DataGrid.Columns>
         </DataGrid>
 
-        <!-- The selected bot -->
-        <StackPanel Visibility="{Binding ElementName=Ui, Path=IsBotSelected,
+        <!-- The selected bot or model -->
+        <StackPanel Visibility="{Binding ElementName=Ui, Path=HasJournal,
                          Converter={StaticResource BooleanToVisibilityConverter}}">
-            <WrapPanel Orientation="Horizontal">
+            <WrapPanel Orientation="Horizontal"
+                       Visibility="{Binding ElementName=Ui, Path=IsModelSelected,
+                            Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Button Content="Start over…" Style="{StaticResource ActionButtonStyle}" Click="StartOver_OnClick"
+                        IsEnabled="{Binding ElementName=Ui, Path=CanStartOver}"
+                        ToolTip="{Binding ElementName=Ui, Path=StartOverToolTip}"/>
+            </WrapPanel>
+            <WrapPanel Orientation="Horizontal"
+                       Visibility="{Binding ElementName=Ui, Path=IsBotSelected,
+                            Converter={StaticResource BooleanToVisibilityConverter}}">
                 <Button Content="Pause" Style="{StaticResource ActionButtonStyle}" Click="Pause_OnClick"
                         IsEnabled="{Binding ElementName=Ui, Path=CanPause}"
                         ToolTip="The bot does nothing until it is resumed; what it holds stays as it is"/>
@@ -110,7 +119,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <ui:StatusLine x:Name="BotStatusLine" Style="{StaticResource LabelStyle}"/>
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Journal" FontWeight="Bold" FontSize="13" Style="{StaticResource LabelStyle}"/>
-                <ui:HelpButton Topic="{x:Static utils:BotsHelp.Journal}"/>
+                <ui:HelpButton Topic="{Binding ElementName=Ui, Path=JournalHelp}"/>
             </StackPanel>
             <DataGrid Height="130" Margin="3" IsReadOnly="True" Style="{StaticResource DataGridStyle}"
                       ItemsSource="{Binding ElementName=Ui, Path=Journal}"

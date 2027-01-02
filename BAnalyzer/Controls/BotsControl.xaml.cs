@@ -134,6 +134,11 @@ public partial class BotsControl
     private BotController _controller;
 
     /// <summary>
+    /// Owns the accounts of the models of the AI Helper.
+    /// </summary>
+    private ModelTradingController _models;
+
+    /// <summary>
     /// The exchanges.
     /// </summary>
     private IMultiExchange _client;
@@ -156,7 +161,7 @@ public partial class BotsControl
     /// <summary>
     /// The last record of the journal that is shown, which tells whether it has to be shown anew.
     /// </summary>
-    private BotJournalEntry _shownEntry;
+    private object _shownEntry;
 
     /// <summary>
     /// Constructor.
@@ -166,7 +171,12 @@ public partial class BotsControl
         InitializeComponent();
 
         _priceTimer = new DispatcherTimer { Interval = PricePeriod };
-        _priceTimer.Tick += (_, _) => _ = UpdatePricesAsync();
+        _priceTimer.Tick += (_, _) =>
+        {
+            _models.Refresh();
+            RefreshNotice();
+            _ = UpdatePricesAsync();
+        };
     }
 
     /// <summary>
@@ -177,7 +187,7 @@ public partial class BotsControl
     #region Bindable properties
 
     /// <summary>
-    /// The accounts to choose from: that of the user and those of the bots.
+    /// The accounts to choose from: that of the user, those of the bots and those of the models.
     /// </summary>
     public ObservableCollection<AccountItem> Accounts { get; } = new();
 
@@ -187,7 +197,7 @@ public partial class BotsControl
     public ObservableCollection<BotRow> Bots { get; } = new();
 
     /// <summary>
-    /// The journal of the selected bot, the newest first.
+    /// The journal of the selected bot or model, the newest first.
     /// </summary>
     public ObservableCollection<JournalRow> Journal { get; } = new();
 
@@ -207,16 +217,20 @@ public partial class BotsControl
 
             OnPropertyChanged(nameof(SelectedBot));
             OnPropertyChanged(nameof(IsBotSelected));
+            OnPropertyChanged(nameof(IsModelSelected));
+            OnPropertyChanged(nameof(HasJournal));
+            OnPropertyChanged(nameof(JournalHelp));
             _shownEntry = null;
             Journal.Clear();
             BotStatusLine.Show(null);
             RefreshSelectedBot();
+            RefreshSelectedModel();
             AccountSelected?.Invoke(this, value.Account);
         }
     }
 
     /// <summary>
-    /// The bot whose account is shown, or "null" if it is the account of the user.
+    /// The bot whose account is shown, or "null" if it is not the account of a bot.
     /// </summary>
     public BotRow SelectedBot
     {
@@ -232,6 +246,32 @@ public partial class BotsControl
     /// "True" if the account of a bot is shown.
     /// </summary>
     public bool IsBotSelected => Bot != null;
+
+    /// <summary>
+    /// "True" if the account of a model is shown.
+    /// </summary>
+    public bool IsModelSelected => Model != null;
+
+    /// <summary>
+    /// "True" if the account that is shown has a journal.
+    /// </summary>
+    public bool HasJournal => IsBotSelected || IsModelSelected;
+
+    /// <summary>
+    /// The explanation of the journal.
+    /// </summary>
+    public HelpTopic JournalHelp => IsModelSelected ? AiHelperHelp.TradingJournal : BotsHelp.Journal;
+
+    /// <summary>
+    /// "True" if the selected model can be started over.
+    /// </summary>
+    public bool CanStartOver => IsModelSelected && _models.Problem == null;
+
+    /// <summary>
+    /// Tool-tip of the button that starts the selected model over.
+    /// </summary>
+    public string StartOverToolTip => _models?.Problem ??
+        "Give the model a new account; the old one is kept in a folder";
 
     /// <summary>
     /// "True" if there are bots.
@@ -252,7 +292,7 @@ public partial class BotsControl
     private string _notice;
 
     /// <summary>
-    /// What is wrong with the bots as a whole, or "null".
+    /// What is wrong with the bots or with the accounts of the models as a whole, or "null".
     /// </summary>
     public string Notice
     {
@@ -272,7 +312,7 @@ public partial class BotsControl
     private string _description;
 
     /// <summary>
-    /// What the selected bot is and what it is waiting for.
+    /// What the selected bot is and what it is waiting for, or how the account of the selected model began.
     /// </summary>
     public string Description
     {
@@ -303,15 +343,22 @@ public partial class BotsControl
     private RunningBot Bot => SelectedAccount?.Account.Bot;
 
     /// <summary>
+    /// The account of the selected model, or "null".
+    /// </summary>
+    private ModelAccount Model => SelectedAccount?.Account.ModelAccount;
+
+    /// <summary>
     /// Binds the control to the accounts; must be called once, before the control is activated.
     /// </summary>
     /// <param name="own">The account of the user.</param>
     /// <param name="controller">The runner of the bots.</param>
+    /// <param name="models">Owns the accounts of the models of the AI Helper.</param>
     /// <param name="client">The exchanges.</param>
     /// <param name="settings">The preferences of the Trade Simulator.</param>
-    public void Initialize(ISimulatedAccount own, BotController controller, IMultiExchange client,
-        TradeSimSettings settings)
+    public void Initialize(ISimulatedAccount own, BotController controller, ModelTradingController models,
+        IMultiExchange client, TradeSimSettings settings)
     {
+        _models = models ?? throw new ArgumentNullException(nameof(models));
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -319,6 +366,8 @@ public partial class BotsControl
         Accounts.Add(new AccountItem(own ?? throw new ArgumentNullException(nameof(own)), "My account"));
         SelectedAccount = Accounts[0];
         controller.RunnerChanged += Controller_RunnerChanged;
+        models.AccountsChanged += Models_AccountsChanged;
+        RefreshModels();
         TakeRunner();
     }
 
@@ -327,6 +376,7 @@ public partial class BotsControl
     /// </summary>
     public void Activate()
     {
+        _models.Refresh();
         TakeRunner();
         _ = UpdatePricesAsync();
         _priceTimer.Start();
@@ -344,6 +394,7 @@ public partial class BotsControl
     {
         Deactivate();
         _controller.RunnerChanged -= Controller_RunnerChanged;
+        _models.AccountsChanged -= Models_AccountsChanged;
 
         if (_runner != null)
             _runner.ListChanged -= Runner_ListChanged;
@@ -352,7 +403,18 @@ public partial class BotsControl
             row.Bot.Changed -= Bot_Changed;
 
         foreach (var account in Accounts)
-            (account.Account as BotAccount)?.Dispose();
+            Forget(account.Account);
+    }
+
+    /// <summary>
+    /// Stops following the given account of a bot or of a model.
+    /// </summary>
+    private void Forget(ISimulatedAccount account)
+    {
+        if (account.ModelAccount != null)
+            account.Updated -= ModelAccount_Updated;
+
+        (account as IDisposable)?.Dispose();
     }
 
     #region List
@@ -374,10 +436,25 @@ public partial class BotsControl
             RefreshList();
         }
 
-        Notice = _runner == null ? "⚠ " + _controller.Problem :
-            _runner.LoadProblems.Count > 0 ? "⚠ " + string.Join(Environment.NewLine, _runner.LoadProblems) : null;
+        RefreshNotice();
         OnPropertyChanged(nameof(CanRunBots));
         OnPropertyChanged(nameof(StartToolTip));
+    }
+
+    /// <summary>
+    /// Shows what is wrong with the bots or with the accounts of the models.
+    /// </summary>
+    private void RefreshNotice()
+    {
+        string[] problems =
+        [
+            .. _runner != null ? _runner.LoadProblems : [_controller.Problem],
+            .. _models.Problem != null ? [_models.Problem] : Array.Empty<string>(),
+            .. _models.LoadProblems,
+        ];
+        Notice = problems.Length > 0 ? "⚠ " + string.Join(Environment.NewLine, problems) : null;
+        OnPropertyChanged(nameof(CanStartOver));
+        OnPropertyChanged(nameof(StartOverToolTip));
     }
 
     /// <summary>
@@ -402,7 +479,7 @@ public partial class BotsControl
             Bots.Remove(row);
             var item = Accounts.First(x => x.Account.Bot == row.Bot);
             Accounts.Remove(item);
-            (item.Account as BotAccount)?.Dispose();
+            Forget(item.Account);
         }
 
         foreach (var bot in bots.Where(x => Bots.All(y => y.Bot != x)).ToArray())
@@ -410,11 +487,64 @@ public partial class BotsControl
             bot.Changed += Bot_Changed;
             Bots.Add(new BotRow(bot));
             // The time tells two bots of the same kind on the same coin apart.
-            Accounts.Add(new AccountItem(new BotAccount(bot),
+            InsertAccount(new AccountItem(new BotAccount(bot),
                 $"{bot.Name} · {bot.Symbol} · {FormatTime(bot.CreatedUtc, "MM-dd HH:mm")}"));
         }
 
         OnPropertyChanged(nameof(HasBots));
+    }
+
+    /// <summary>
+    /// Adds the given account to the selector: the bots stay before the models, which are in the order of their names.
+    /// </summary>
+    private void InsertAccount(AccountItem item)
+    {
+        var next = Accounts.FirstOrDefault(x => x.Account.ModelAccount is { } model &&
+            (item.Account.ModelAccount is not { } added ||
+             string.Compare(model.Model, added.Model, StringComparison.OrdinalIgnoreCase) > 0));
+        Accounts.Insert(next != null ? Accounts.IndexOf(next) : Accounts.Count, item);
+    }
+
+    /// <summary>
+    /// Handles a new account of a model, or another one for the same model.
+    /// </summary>
+    private void Models_AccountsChanged(object sender, EventArgs e) => RefreshModels();
+
+    /// <summary>
+    /// Brings the selector in line with the accounts of the models.
+    /// </summary>
+    private void RefreshModels()
+    {
+        var accounts = _models.Accounts;
+        var shown = Model;
+
+        foreach (var account in accounts.Where(x => Accounts.All(y => y.Account.ModelAccount != x)).ToArray())
+        {
+            var added = new ModelSimulatedAccount(account, _models);
+            added.Updated += ModelAccount_Updated;
+            InsertAccount(new AccountItem(added, $"AI: {account.Model}"));
+        }
+
+        // The account that is shown must not disappear from under the selector. The new one of its model takes over.
+        if (shown != null && !accounts.Contains(shown))
+            SelectedAccount = Accounts.FirstOrDefault(x => x.Account.ModelAccount is { } model && model != shown &&
+                                                           model.Model == shown.Model) ?? Accounts[0];
+
+        foreach (var item in Accounts.Where(x => x.Account.ModelAccount is { } model && !accounts.Contains(model))
+                     .ToArray())
+        {
+            Accounts.Remove(item);
+            Forget(item.Account);
+        }
+    }
+
+    /// <summary>
+    /// Handles a change of the account of a model.
+    /// </summary>
+    private void ModelAccount_Updated(object sender, EventArgs e)
+    {
+        if (sender == SelectedAccount?.Account)
+            RefreshSelectedModel();
     }
 
     /// <summary>
@@ -475,7 +605,7 @@ public partial class BotsControl
 
         var last = bot.Journal.LastOrDefault();
 
-        if (last == _shownEntry)
+        if (ReferenceEquals(last, _shownEntry))
             return;
 
         _shownEntry = last;
@@ -489,6 +619,70 @@ public partial class BotsControl
                 BotJournalKind.Refused or BotJournalKind.Gap => Brushes.OrangeRed,
                 _ => null,
             }));
+    }
+
+    /// <summary>
+    /// Shows the account of the selected model as it is now.
+    /// </summary>
+    private void RefreshSelectedModel()
+    {
+        OnPropertyChanged(nameof(CanStartOver));
+        OnPropertyChanged(nameof(StartOverToolTip));
+
+        if (Model is not { } account)
+            return;
+
+        Description = $"{account.Model} trades here when you ask it to in the AI Helper · opened " +
+                      $"{FormatTime(account.CreatedUtc)} with {DataFormatter.FormatAmount(account.Capital, 8, true)} " +
+                      TradeSimulator.QuoteAsset + account.Restarts switch
+                      {
+                          0 => string.Empty,
+                          1 => " · started over once",
+                          _ => $" · started over {account.Restarts} times",
+                      };
+
+        var last = account.Journal.LastOrDefault();
+
+        if (ReferenceEquals(last, _shownEntry))
+            return;
+
+        _shownEntry = last;
+        Journal.Clear();
+
+        foreach (var record in account.Journal.Reverse())
+            Journal.Add(new JournalRow(FormatTime(record.TimeUtc, "yyyy-MM-dd HH:mm:ss"),
+                ModelAccountText.DescribeInFull(record), record.Kind switch
+                {
+                    ModelAccountEventKind.Bought => Brushes.Green,
+                    ModelAccountEventKind.Sold => Brushes.Red,
+                    ModelAccountEventKind.Refused or ModelAccountEventKind.Declined => Brushes.OrangeRed,
+                    _ => null,
+                }));
+    }
+
+    /// <summary>
+    /// "Start over" click handler.
+    /// </summary>
+    private void StartOver_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (Model is not { } account)
+            return;
+
+        var capital = DataFormatter.FormatAmount(_models.Settings.GetRules().Capital, 8, true);
+        var answer = MessageBox.Show(Window.GetWindow(this),
+            $"Give {account.Model} a new account with {capital} {TradeSimulator.QuoteAsset}? Its present account " +
+            "with the coins, the trades and the journal is kept in the folder \"ai-accounts\\old\", but not shown " +
+            "here any more. The new one says how often the model was started over.",
+            "Trade Simulator", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        var problem = _models.StartOver(account);
+
+        if (Model?.Model == account.Model)
+            BotStatusLine.Show(problem != null ? "✖ " + problem : "✔ The model has a new account.",
+                problem != null ? Brushes.Red : Brushes.Green);
     }
 
     /// <summary>

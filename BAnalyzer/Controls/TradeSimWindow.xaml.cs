@@ -30,11 +30,11 @@ public partial class TradeSimWindow
     /// Constructor.
     /// </summary>
     public TradeSimWindow(IMultiExchange client, TradeSimSettings settings, TradeSimController controller,
-        BotController bots)
+        BotController bots, ModelTradingController models)
     {
         InitializeComponent();
         SimControl.Initialize(client, settings, controller);
-        BotsPanel.Initialize(controller, bots, client, settings);
+        BotsPanel.Initialize(controller, bots, models, client, settings);
         BotsPanel.AccountSelected += (_, account) => SimControl.ShowAccount(account);
     }
 

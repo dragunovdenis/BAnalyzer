@@ -66,6 +66,8 @@ needs from Binance, has technical indicators calculated from them, and explains 
   track record for each model, next to what saying "up" every time would have scored.
 * Mark the outlooks on the price charts, coloured by how they turned out.
 * Have several models asked for the same outlooks, on demand or once a day, so that their track records can be compared.
+* Let a model trade pretend money in a simulated account of its own, with your confirmation or by itself, and see whether following
+  it would have paid.
 * Ask by voice if you have a speech model.
 * Copy an answer or save it as text.
 
@@ -107,6 +109,8 @@ next to what simply holding the same coins would have made.
 **With bots:** start a bot here or straight from the Backtester, and see how it does from now on. Every bot has an account of its own
 and trades by itself while BAnalyzer is running, up to 10 at a time. Its journal tells you what it did and why. You can pause and
 resume it, or stop it for good.
+
+**With the AI Helper:** each of its models can have an account here too, and trades in it when you ask it to.
 
 Everything is saved. While BAnalyzer is closed the bots stand still, and they go on when you start it again.
 

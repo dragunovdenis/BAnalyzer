@@ -22,6 +22,13 @@ using BAnalyzerCore.Utils;
 namespace BAnalyzerCore.TradeSim;
 
 /// <summary>
+/// The outcome of loading the accounts of the models.
+/// </summary>
+/// <param name="States">The accounts that could be loaded.</param>
+/// <param name="Problems">What is wrong with the files that could not be, one text per file.</param>
+public sealed record ModelAccountsLoadResult(IReadOnlyList<ModelAccountState> States, IReadOnlyList<string> Problems);
+
+/// <summary>
 /// Persistence of the accounts of the models.
 /// </summary>
 public interface IModelAccountStore
@@ -32,9 +39,19 @@ public interface IModelAccountStore
     ModelAccountState Load(string model);
 
     /// <summary>
+    /// Loads the accounts of all the models; never throws.
+    /// </summary>
+    ModelAccountsLoadResult LoadAll();
+
+    /// <summary>
     /// Saves the given account.
     /// </summary>
     void Save(ModelAccountState state);
+
+    /// <summary>
+    /// Puts a copy of the given account aside, where it is kept and not loaded any more.
+    /// </summary>
+    void Archive(ModelAccountState state);
 }
 
 /// <summary>
@@ -47,6 +64,16 @@ public interface IModelAccountStore
 public sealed class ModelAccountFileStore : IModelAccountStore
 {
     /// <summary>
+    /// The extension of the files.
+    /// </summary>
+    private const string Extension = ".xml";
+
+    /// <summary>
+    /// The folder of the accounts that were put aside, within that of the others.
+    /// </summary>
+    public const string ArchiveFolder = "old";
+
+    /// <summary>
     /// The folder of the files.
     /// </summary>
     public string Folder { get; }
@@ -55,6 +82,16 @@ public sealed class ModelAccountFileStore : IModelAccountStore
     /// The clock; the tests replace it.
     /// </summary>
     internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>
+    /// How often a file is tried to be read or written.
+    /// </summary>
+    private const int Attempts = 3;
+
+    /// <summary>
+    /// Waits between two attempts; the tests replace it.
+    /// </summary>
+    internal Action Pause { get; init; } = () => Thread.Sleep(30);
 
     /// <summary>
     /// Constructor.
@@ -76,7 +113,7 @@ public sealed class ModelAccountFileStore : IModelAccountStore
         var name = string.Concat(model.Select(x => char.IsAsciiLetterOrDigit(x) || x is '.' or '-' ? x : '_'));
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(model)))[..8].ToLowerInvariant();
 
-        return Path.Combine(Folder, $"{(name.Length > 80 ? name[..80] : name)}-{hash}.xml");
+        return Path.Combine(Folder, $"{(name.Length > 80 ? name[..80] : name)}-{hash}{Extension}");
     }
 
     /// <inheritdoc/>
@@ -87,16 +124,60 @@ public sealed class ModelAccountFileStore : IModelAccountStore
         if (!File.Exists(path))
             return null;
 
-        var state = DataContractSerializationUtils.LoadFromFile<ModelAccountState>(path);
+        var state = LoadFile(path);
+
+        return state.Model == model ? state : throw new InvalidDataException("It belongs to another model.");
+    }
+
+    /// <inheritdoc/>
+    public ModelAccountsLoadResult LoadAll()
+    {
+        var states = new List<ModelAccountState>();
+        var problems = new List<string>();
+        string[] files;
+
+        try
+        {
+            files = Directory.Exists(Folder) ? Directory.GetFiles(Folder, "*" + Extension) : [];
+        }
+        catch (Exception e)
+        {
+            return new ModelAccountsLoadResult([], [$"The folder of the accounts could not be read: {e.Message}"]);
+        }
+
+        foreach (var file in files)
+            try
+            {
+                var state = LoadFile(file);
+
+                // The name of the file is what the account of a model is found by.
+                if (!string.Equals(Path.GetFileName(file), Path.GetFileName(GetFilePath(state.Model)),
+                        StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The file has been renamed or copied.");
+
+                states.Add(state);
+            }
+            catch (Exception e)
+            {
+                problems.Add($"The account in \"{Path.GetFullPath(file)}\" could not be loaded " +
+                             $"and is left alone: {e.Message}");
+            }
+
+        return new ModelAccountsLoadResult(states, problems);
+    }
+
+    /// <summary>
+    /// Loads the account in the given file; throws if it can't be read.
+    /// </summary>
+    private ModelAccountState LoadFile(string path)
+    {
+        ModelAccountState state = null;
+        Try(() => state = DataContractSerializationUtils.LoadFromFile<ModelAccountState>(path));
 
         if (state?.Account != null)
             TradeSimState.Upgrade(state.Account, UtcNow());
 
-        if ((ModelAccountState.Validate(state) ?? (state.Model == model ? null : "It belongs to another model."))
-            is { } problem)
-            throw new InvalidDataException(problem);
-
-        return state;
+        return ModelAccountState.Validate(state) is { } problem ? throw new InvalidDataException(problem) : state;
     }
 
     /// <inheritdoc/>
@@ -104,6 +185,40 @@ public sealed class ModelAccountFileStore : IModelAccountStore
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        DataContractSerializationUtils.SaveToFile(GetFilePath(state.Model), state);
+        Try(() => DataContractSerializationUtils.SaveToFile(GetFilePath(state.Model), state));
+    }
+
+    /// <summary>
+    /// Reads or writes a file. It is tried again if another program uses the file at that moment: a second instance
+    /// of this one reads the accounts regularly, and a file can't be replaced while somebody reads it.
+    /// </summary>
+    private void Try(Action access)
+    {
+        for (var attempt = 1;; attempt++)
+            try
+            {
+                access();
+                return;
+            }
+            catch (Exception e) when (attempt < Attempts && e is (IOException or UnauthorizedAccessException))
+            {
+                Pause();
+            }
+    }
+
+    /// <inheritdoc/>
+    public void Archive(ModelAccountState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        var name = $"{Path.GetFileNameWithoutExtension(GetFilePath(state.Model))}-{UtcNow():yyyyMMdd-HHmmss}";
+        var path = GetPath(name);
+
+        for (var i = 2; File.Exists(path); i++)
+            path = GetPath($"{name}-{i}");
+
+        Try(() => DataContractSerializationUtils.SaveToFile(path, state));
+
+        string GetPath(string file) => Path.Combine(Folder, ArchiveFolder, file + Extension);
     }
 }

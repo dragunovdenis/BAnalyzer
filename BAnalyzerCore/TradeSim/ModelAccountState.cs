@@ -15,6 +15,7 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Globalization;
 using System.Runtime.Serialization;
 
 namespace BAnalyzerCore.TradeSim;
@@ -52,6 +53,44 @@ public sealed record TradingRules
     /// The largest number of orders in one answer.
     /// </summary>
     public int MaxOrdersPerAnswer { get; init; } = 5;
+
+    /// <summary>
+    /// The smallest and the largest <see cref="Capital"/> that can be chosen.
+    /// </summary>
+    public const decimal LowestCapital = 100m, HighestCapital = 1_000_000_000m;
+
+    /// <summary>
+    /// The largest <see cref="MaxOrdersPerAnswer"/> that can be chosen.
+    /// </summary>
+    public const int HighestMaxOrders = 20;
+
+    /// <summary>
+    /// Returns what is wrong with the given rules, or "null".
+    /// </summary>
+    public static string Validate(TradingRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+
+        if (rules.Capital is < LowestCapital or > HighestCapital)
+            return string.Create(CultureInfo.InvariantCulture,
+                $"The capital must be from {LowestCapital:N0} to {HighestCapital:N0} USDT.");
+
+        if (rules.MaxPurchaseShare is < 0.01m or > 1m)
+            return "The largest purchase must be from 1 to 100 %.";
+
+        if (rules.MaxCoinShare is < 0.01m or > 1m)
+            return "The largest share of one coin must be from 1 to 100 %.";
+
+        if (rules.MinOrder < 1m)
+            return "The smallest order must be at least 1 USDT.";
+
+        if (rules.MinOrder > rules.Capital * Math.Min(rules.MaxPurchaseShare, rules.MaxCoinShare))
+            return "The smallest order is larger than the largest purchase a new account allows, so nothing could " +
+                   "ever be bought.";
+
+        return rules.MaxOrdersPerAnswer is < 1 or > HighestMaxOrders
+            ? $"The number of orders per answer must be from 1 to {HighestMaxOrders}." : null;
+    }
 }
 
 /// <summary>
@@ -188,6 +227,12 @@ public sealed class ModelAccountState
     public TradeSimState Account { get; set; } = new();
 
     /// <summary>
+    /// How many times the model was started over, so how many accounts it had before this one.
+    /// </summary>
+    [DataMember(Order = 6)]
+    public int Restarts { get; set; }
+
+    /// <summary>
     /// Returns a description of the first problem found in the given state, or "null" if the state is valid.
     /// </summary>
     public static string Validate(ModelAccountState state)
@@ -206,6 +251,9 @@ public sealed class ModelAccountState
 
         if (state.Capital <= 0)
             return "The money at the start is not valid.";
+
+        if (state.Restarts < 0)
+            return "The number of earlier accounts is not valid.";
 
         if (state.Journal == null || state.Journal.Any(x => x == null || !Enum.IsDefined(x.Kind)))
             return "The journal is not valid.";

@@ -18,6 +18,7 @@
 using System.Globalization;
 using BAnalyzer.DataStructures;
 using BAnalyzerCore.Ollama;
+using BAnalyzerCore.TradeSim;
 
 namespace BAnalyzer.Utils;
 
@@ -26,6 +27,17 @@ namespace BAnalyzer.Utils;
 /// </summary>
 public static class AiHelperHelp
 {
+    /// <summary>
+    /// The limits of the trading the program begins with.
+    /// </summary>
+    private static readonly TradingRules Defaults = new();
+
+    /// <summary>
+    /// How long an order waits for the user.
+    /// </summary>
+    private static readonly string Minutes =
+        TradingDesk.DefaultConfirmationTimeout.TotalMinutes.ToString("0", CultureInfo.InvariantCulture);
+
     /// <summary>The view of what the outlooks of the models have been worth.</summary>
     public static HelpTopic TrackRecord { get; } = new("Track record",
         "Every outlook the helper states in the form the program can read is recorded with the model, the time " +
@@ -119,4 +131,87 @@ public static class AiHelperHelp
             "Closing BAnalyzer stops the run; what was answered by then is recorded.\n" +
             "You can use the AI Helper meanwhile. Your question comes first: the one the run is asking is given up " +
             "and asked again after your answer."));
+
+    /// <summary>The simulated trading of the models.</summary>
+    public static HelpTopic Trading { get; } = new("Trading",
+        "A model can trade pretend money in an account of its own. So you see not only how often its outlooks are " +
+        "right, but whether following it would have paid after fees. Nothing here can place a real order, and your " +
+        "own simulated account is never touched.",
+        new HelpSection("The choices",
+            "Off: the model can't trade and does not know of the account.\n" +
+            "Ask me: every order appears above the input field, with the reason of the model. \"Execute\" lets it " +
+            $"happen, \"Decline\" does not. Without an answer within {Minutes} minutes the order counts as " +
+            "declined, and also if you press \"Terminate\". Until then the model waits.\n" +
+            "By itself: orders within the limits are executed at once."),
+        new HelpSection("How to use it",
+            "Ask for it, for example: \"Look at BTC and ETH and trade your account as you see fit\", or \"Should " +
+            "you still hold what is in your account? Act on it\". A model is told to trade only if you ask for it, " +
+            "and that doing nothing can be the best decision.\n" +
+            "Each model has its own account, which is opened with its first order. It belongs to the model, not to " +
+            "the conversation: \"Clear context\" does not touch it."),
+        new HelpSection("What is executed",
+            "The model names a coin, buy or sell, a percentage and a reason. The program fetches the price from " +
+            "Binance and calculates the amounts; the fee is 0.1 %. If the price has moved by more than 0.5 % while " +
+            "the order waited for you, it is not executed.\n" +
+            "An order against the limits is refused, and the model is told what would be allowed. What was " +
+            "really done is shown in a frame in the conversation, in the words of the program: believe that, not " +
+            "the text of the model, should they ever differ."),
+        new HelpSection("Where to see the accounts",
+            "In the Trade Simulator: choose \"AI: …\" under \"Show\". There are the coins, the performance against " +
+            "plain holding, the trades, and a journal with the reason of each order."),
+        new HelpSection("How to judge it",
+            "A few good trades are luck. It takes weeks, and several dozen trades, before the performance says " +
+            "something. The orders you have confirmed or declined show your judgement as well; only \"By " +
+            "itself\" shows that of the model alone."));
+
+    /// <summary>The money of a new account.</summary>
+    public static HelpTopic Capital { get; } = new("Capital",
+        "The pretend money (USDT) an account gets when it is opened, which is with the first order of a model. An " +
+        "account that exists keeps what it has; \"Start over…\" in the Trade Simulator opens a new one with the " +
+        "capital chosen here.",
+        new HelpSection("How to choose",
+            "The return in percent hardly depends on it. Keep it the same for all models, so that they can be " +
+            "compared."),
+        new HelpSection("Values", $"Default: {Defaults.Capital:N0}.\nAllowed: {TradingRules.LowestCapital:N0} to " +
+                                  $"{TradingRules.HighestCapital:N0}."));
+
+    /// <summary>The largest purchase.</summary>
+    public static HelpTopic LargestPurchase { get; } = new("Largest purchase",
+        "How much of the value of the account (free USDT and coins together) a single purchase may cost at most.",
+        new HelpSection("How to choose",
+            "It keeps one answer from putting everything into one coin. A smaller value makes the results steadier " +
+            "and slower. Sales are not limited."),
+        new HelpSection("Values", $"Default: {Defaults.MaxPurchaseShare * 100:0} %.\nAllowed: 1 to 100 %."));
+
+    /// <summary>The largest share of one coin.</summary>
+    public static HelpTopic LargestShare { get; } = new("Largest share of a coin",
+        "How much of the value of the account one coin may make up after a purchase. It limits what several " +
+        "purchases of the same coin add up to. A coin that grows beyond it by its price is not sold.",
+        new HelpSection("Values", $"Default: {Defaults.MaxCoinShare * 100:0} %.\nAllowed: 1 to 100 %."));
+
+    /// <summary>The smallest order.</summary>
+    public static HelpTopic SmallestOrder { get; } = new("Smallest order",
+        "What an order must be worth at least, in USDT. Exchanges have such a limit too. Selling everything there is " +
+        "of a coin is always allowed.",
+        new HelpSection("Values", $"Default: {Defaults.MinOrder:0}.\nAllowed: from 1 up to the largest purchase a " +
+                                  "new account allows."));
+
+    /// <summary>The number of orders in one answer.</summary>
+    public static HelpTopic OrdersPerAnswer { get; } = new("Orders per answer",
+        "How many orders a model can place while it answers one question. There can be only one per coin in any " +
+        "case, which also stops a model that repeats an order because it has overlooked the result.",
+        new HelpSection("Values", $"Default: {Defaults.MaxOrdersPerAnswer}.\nAllowed: 1 to " +
+                                  $"{TradingRules.HighestMaxOrders}."));
+
+    /// <summary>The journal of the account of a model.</summary>
+    public static HelpTopic TradingJournal { get; } = new("Journal",
+        "What has become of every order of the model, the newest first: what was traded, whether you have confirmed " +
+        "it, why an order was not executed, the reason the model gave, and the question it was answering.",
+        new HelpSection("Start over…",
+            "Gives the model a new account with the capital that is chosen in the AI Helper. The old account is kept " +
+            "in the folder \"ai-accounts\\old\" next to the settings of the program, and the new one says how often " +
+            "the model was started over, so that a bad result does not disappear unnoticed."),
+        new HelpSection("Length",
+            $"The journal keeps the last {ModelAccount.MaxJournalLength:N0} records. The trades themselves are all " +
+            "kept in the account."));
 }

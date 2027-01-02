@@ -50,6 +50,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Model selector -->
@@ -104,6 +105,25 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                         Style="{StaticResource ButtonStyle}" Click="RegularOutlooks_OnClick"
                         ToolTip="Ask several models for the same outlooks, on demand or once a day"/>
             </Grid>
+
+            <!-- Whether the model can trade in its simulated account -->
+            <DockPanel Margin="0,4,0,0">
+                <TextBlock Text="Trading:" VerticalAlignment="Center" Margin="0,0,6,0"
+                           Style="{StaticResource TextBlockStyle}"/>
+                <ComboBox Style="{StaticResource ComboBoxStyle}" MinWidth="85"
+                          ItemsSource="{Binding ElementName=Ui, Path=TradingOptions}"
+                          SelectedItem="{Binding ElementName=Ui, Path=SelectedTrading, Mode=TwoWay}"
+                          IsEnabled="{Binding ElementName=Ui, Path=CanInteract}"
+                          ToolTip="Whether the model can buy and sell in its simulated account, with pretend money"/>
+                <Button Content="Limits…" Margin="6,0,0,0" Padding="8,0,8,0" Style="{StaticResource ButtonStyle}"
+                        Click="TradingRules_OnClick" IsEnabled="{Binding ElementName=Ui, Path=CanInteract}"
+                        ToolTip="The money of a new account, and how much a model can buy at once"/>
+                <ui:HelpButton Margin="6,0,0,0" Topic="{x:Static utils:AiHelperHelp.Trading}"/>
+                <TextBlock Text="{Binding ElementName=Ui, Path=SelectedTrading.Meaning}" Margin="8,0,0,0"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="10" Opacity="0.7"
+                           ToolTip="{Binding ElementName=Ui, Path=SelectedTrading.Meaning}"
+                           Style="{StaticResource TextBlockStyle}"/>
+            </DockPanel>
 
             <!-- How far the regular run of outlooks is, or how the last one has ended -->
             <TextBlock Text="{Binding ElementName=Ui, Path=RegularOutlooks.Summary}" HorizontalAlignment="Right"
@@ -194,7 +214,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                             <DataTemplate>
                                                 <TextBlock TextWrapping="Wrap" FontSize="11" Opacity="0.7"
                                                            Style="{StaticResource TextBlockStyle}">
-                                                    <Run Text="Market data:"/>
+                                                    <Run Text="{Binding Label, Mode=OneWay}"/>
                                                     <Run Text="{Binding Description, Mode=OneWay}"/>
                                                 </TextBlock>
                                             </DataTemplate>
@@ -246,6 +266,44 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <!-- What has become of the simulated orders of the model, in the words
+                                         of the program -->
+                                    <ItemsControl ItemsSource="{Binding Orders}" Margin="0,6,0,0"
+                                                  Visibility="{Binding HasOrders,
+                                                       Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderThickness="1" CornerRadius="3" Padding="6,2"
+                                                        Margin="0,2,0,0" HorizontalAlignment="Left"
+                                                        BorderBrush="{DynamicResource ForegroundColor}">
+                                                    <TextBlock Text="{Binding Text, Mode=OneTime}"
+                                                               TextWrapping="Wrap"
+                                                               ToolTip="{Binding Reason, Mode=OneTime}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="{x:Type TextBlock}"
+                                                                   BasedOn="{StaticResource TextBlockStyle}">
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger
+                                                                        Binding="{Binding IsExecuted, Mode=OneTime}"
+                                                                        Value="False">
+                                                                        <Setter Property="Foreground"
+                                                                                Value="OrangeRed"/>
+                                                                        <Setter Property="FontWeight" Value="Normal"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{Binding Disclaimer, Mode=OneTime}" TextWrapping="Wrap"
+                                               FontSize="11" FontStyle="Italic" Margin="0,6,0,0"
+                                               Background="Transparent" Style="{StaticResource TextBlockStyle}"
+                                               Visibility="{Binding CanSave,
+                                                    Converter={StaticResource BoolToVisibility}}"/>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                                 Visibility="{Binding CanSave, Converter={StaticResource BoolToVisibility}}">
                                         <Button Content="Copy" Margin="0,6,6,0" Padding="8,0,8,0"
@@ -281,8 +339,45 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
                          Visibility="{Binding ElementName=Ui, Path=IsRecording, Converter={StaticResource BoolToVisibility}}"/>
         </StackPanel>
 
+        <!-- The order that waits for the user -->
+        <ItemsControl Grid.Row="4" Margin="20,0,8,4" Focusable="False"
+                      ItemsSource="{Binding ElementName=Ui, Path=PendingOrders}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Padding="8,4" Margin="0,2" BorderThickness="2" BorderBrush="Orange" CornerRadius="3"
+                            Background="{DynamicResource BackgroundAltColor}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                                        Margin="10,0,0,0" IsEnabled="{Binding IsEnabled, Mode=OneWay}">
+                                <Button Content="Execute" Padding="12,3" Style="{StaticResource ButtonStyle}"
+                                        Click="ExecuteOrder_OnClick"
+                                        ToolTip="Let the model do it, at the price of this moment"/>
+                                <Button Content="Decline" Padding="12,3" Margin="6,0,0,0"
+                                        Style="{StaticResource ButtonStyle}" Click="DeclineOrder_OnClick"
+                                        ToolTip="Nothing is traded; the model is told so and goes on"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title, Mode=OneTime}" FontWeight="Bold" FontSize="11"
+                                           Background="Transparent" Style="{StaticResource TextBlockStyle}"/>
+                                <TextBlock Text="{Binding Text, Mode=OneTime}" FontWeight="Bold" TextWrapping="Wrap"
+                                           Margin="0,2" Background="Transparent"
+                                           Style="{StaticResource TextBlockStyle}"/>
+                                <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <TextBlock Text="{Binding Reason, Mode=OneTime}" TextWrapping="Wrap"
+                                               Background="Transparent" Style="{StaticResource TextBlockStyle}"/>
+                                </ScrollViewer>
+                                <TextBlock Text="{Binding Deadline, Mode=OneTime}" FontSize="10" Opacity="0.7"
+                                           TextWrapping="Wrap" Margin="0,2,0,0" Background="Transparent"
+                                           Style="{StaticResource TextBlockStyle}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
         <!-- Input -->
-        <Grid Grid.Row="4" Margin="20,0,8,8">
+        <Grid Grid.Row="5" Margin="20,0,8,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -328,7 +423,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
         </Grid>
 
         <!-- Ollama server status (collapsed by default) -->
-        <controls:OllamaServerStatusControl x:Name="ServerStatus" Grid.Row="5" Margin="20,0,8,6"
+        <controls:OllamaServerStatusControl x:Name="ServerStatus" Grid.Row="6" Margin="20,0,8,6"
                                             ChatModel="{Binding ElementName=Ui, Path=SelectedModel}"
                                             VoiceModel="{Binding ElementName=Ui, Path=ActiveVoiceModel}"/>
     </Grid>

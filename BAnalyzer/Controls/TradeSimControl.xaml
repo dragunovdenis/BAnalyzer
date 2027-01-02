@@ -80,8 +80,10 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.-->
             <RowDefinition Height="*"/>    <!-- 14: history -->
         </Grid.RowDefinitions>
 
-        <!-- Trade panel -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal">
+        <!-- Trade panel; a model trades on no single market -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal"
+                    Visibility="{Binding ElementName=Ui, Path=HasMarket,
+                        Converter={StaticResource BooleanToVisibilityConverter}}">
             <ComboBox Name="ExchangeBox" ItemsSource="{Binding ElementName=Ui, Path=Exchanges}"
                       SelectedItem="{Binding ElementName=Ui, Path=SelectedExchange}"
                       IsEnabled="{Binding ElementName=Ui, Path=IsOwnAccount}"

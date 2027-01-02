@@ -3,7 +3,8 @@
 [← Back to the overview](../../README.md)
 
 **Tools → Trade Simulator** lets you practise spot trading of USDT coins at live Binance or Bybit prices, and lets
-[bots](#bots) trade by a rule of your choice. No real money is involved.
+[bots](#bots) trade by a rule of your choice. The [models of the AI Helper](#accounts-of-the-ai-helper) can trade here as well. No real
+money is involved.
 
 ## Make a trade
 
@@ -114,6 +115,18 @@ The rule is the same, the surroundings are not:
 | A bot started soon after a break in trading of days | uses the price before the break | waits until there are enough candles |
 | A network whose second coin is not traded any more | holds USDT | waits, keeping what it holds, and says so |
 
+## Accounts of the AI Helper
+
+If you let a model of the AI Helper [trade pretend money](ai-helper.md#let-it-trade-pretend-money), it gets an account of its own with its
+first order. Choose *AI: …* under **Show** to see it: the coins, the performance and all its trades, without the buttons to trade.
+
+The **Journal** says what has become of every order: what was traded, whether you have confirmed it, why an order was not executed, the
+reason the model gave, and the question it was answering.
+
+**Start over…** gives the model a new account with the capital that is chosen under **Limits…** in the AI Helper. The old account is kept in
+the folder `ai-accounts\old`, and the new one says how often the model was started over, so that a bad result does not disappear
+unnoticed.
+
 ## Saving
 
 Your account is saved after every change to `trade-sim.xml` next to the program, so you can continue where you left off. A file
@@ -123,3 +136,6 @@ version is kept as `trade-sim.v1.xml`.
 Each bot is saved whenever it has decided on a candle or traded, and otherwise every few minutes, to a file of its own in the `bots`
 folder next to the program. A file that cannot be read is reported in the Trade Simulator and left alone. If BAnalyzer is started
 twice from the same folder, only the first one runs the bots.
+
+The account of each model of the AI Helper is saved after every order, to a file of its own in the folder `ai-accounts`. There, too, only one
+BAnalyzer at a time can trade; another one started from the same folder shows the accounts and says so.

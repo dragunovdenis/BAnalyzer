@@ -15,7 +15,6 @@
 //OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-using BAnalyzerCore.Bots;
 using BAnalyzerCore.TradeSim;
 
 namespace BAnalyzer.Controllers;
@@ -35,9 +34,6 @@ public class TradeSimController : ISimulatedAccount
     /// The simulation.
     /// </summary>
     public TradeSimulator Simulator { get; }
-
-    /// <inheritdoc/>
-    public RunningBot Bot => null;
 
     /// <summary>
     /// Message of the last failed save or "null" if the last save succeeded.

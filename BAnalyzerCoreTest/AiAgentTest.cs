@@ -16,7 +16,9 @@
 //SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 using System.Runtime.CompilerServices;
+using BAnalyzer.Controllers;
 using BAnalyzerCore.Ollama;
+using BAnalyzerCore.TradeSim;
 using FluentAssertions;
 
 namespace BAnalyzerCoreTest;
@@ -171,7 +173,7 @@ public class AiAgentTest
         public void OnContent(string text) => Content += text;
         public void OnThinkingBreak() { }
         public void OnToolCallStarted() { }
-        public void OnToolCallCompleted(string summary, bool success) { }
+        public void OnToolCallCompleted(string tool, string summary, bool success) { }
     }
 
     /// <summary>
@@ -601,5 +603,32 @@ public class AiAgentTest
 
         // Assert
         result.Usage.Should().Be(new ChatTurnUsage(120, 4096, 20, TimeSpan.FromSeconds(2), false));
+    }
+
+    [TestMethod]
+    public async Task ToolsForTradingAreOnlyOfferedByTheHelperAndOnlyWhileTradingIsOn()
+    {
+        string[] trading = [AccountTool.ToolName, OrderTool.ToolName];
+        var client = new StubClient();
+        client.Caps["some-model"] = ToolCaps;
+        var market = new StubToolClient([]);
+        var desk = new TradingDesk(new ModelAccountFileStore(Path.GetRandomFileName()), market, "Binance",
+            (_, _) => Task.FromResult(false), TimeProvider.System);
+        var helper = AiHelperAgent.Create(client, market, desk: desk);
+        // This is how the regular run of outlooks creates its agent.
+        var regular = AiHelperAgent.Create(client, market);
+
+        desk.BeginAnswer("some-model", "Hi", TradingMode.AskUser);
+        (await Ask(helper)).Should().Contain(trading);
+        (await Ask(regular)).Should().NotContain(trading).And.HaveCount(4);
+        desk.EndAnswer();
+        (await Ask(helper)).Should().NotContain(trading).And.HaveCount(4);
+
+        async Task<string[]> Ask(AiAgent agent)
+        {
+            await agent.SendAsync("some-model", "Hi", new ChatRequestOptions(ThinkingLevel.Medium, 8192),
+                new RecordingTurnObserver());
+            return client.OfferedTools[^1].Select(x => x.Name).ToArray();
+        }
     }
 }

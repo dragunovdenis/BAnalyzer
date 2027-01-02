@@ -30,6 +30,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using BAnalyzerCore.Clients;
 using BAnalyzerCore.Ollama;
+using BAnalyzerCore.TradeSim;
 
 namespace BAnalyzer.Controls;
 
@@ -116,12 +117,60 @@ public sealed record ContextOptionVm(int Tokens, string Name)
 }
 
 /// <summary>
-/// View model of a single market data request issued by a model, as it is
-/// shown in the transcript.
+/// View model of a single request issued by a model, as it is shown in the transcript.
 /// </summary>
+/// <param name="Tool">The name of the tool.</param>
 /// <param name="Description">Short description of what has been requested.</param>
-/// <param name="Success">Whether the requested data could be retrieved.</param>
-public sealed record ToolCallVm(string Description, bool Success);
+/// <param name="Success">Whether the request could be served.</param>
+public sealed record ToolCallVm(string Tool, string Description, bool Success)
+{
+    /// <summary>
+    /// What kind of request it is.
+    /// </summary>
+    public string Label => Tool is AccountTool.ToolName or OrderTool.ToolName ? "Trading:" : "Market data:";
+}
+
+/// <summary>
+/// What has become of a simulated order of a model, as the transcript shows it.
+/// </summary>
+/// <param name="Text">What has happened, in the words of the program.</param>
+/// <param name="Reason">Why the model wanted it, or "null".</param>
+/// <param name="IsExecuted">"True" if something was traded.</param>
+public sealed record OrderVm(string Text, string Reason, bool IsExecuted)
+{
+    /// <summary>
+    /// Returns what the transcript shows for the given record of the journal.
+    /// </summary>
+    public static OrderVm Create(ModelAccountEvent record) => new(
+        $"{(record.TradeId != null ? "✔" : "✖")} Simulated account: {ModelAccountText.Describe(record)}",
+        string.IsNullOrWhiteSpace(record.Reason) ? null : $"Reason: {record.Reason}", record.TradeId != null);
+}
+
+/// <summary>
+/// Whether the models can trade, as the user can choose it.
+/// </summary>
+/// <param name="Mode">The choice.</param>
+/// <param name="Name">The way the option is displayed.</param>
+/// <param name="Meaning">What it means.</param>
+public sealed record TradingOptionVm(TradingMode Mode, string Name, string Meaning)
+{
+    /// <summary>
+    /// The options to choose from.
+    /// </summary>
+    public static IReadOnlyList<TradingOptionVm> All { get; } =
+    [
+        new(TradingMode.Off, "Off", "The models can't trade."),
+        new(TradingMode.AskUser, "Ask me",
+            "If you ask the model to trade its simulated account, it can; you confirm every order."),
+        new(TradingMode.ByItself, "By itself",
+            "If you ask the model to trade its simulated account, it can, without asking you for each order."),
+    ];
+
+    /// <summary>
+    /// Returns the name of the option, which is how the drop-down list displays it.
+    /// </summary>
+    public override string ToString() => Name;
+}
 
 /// <summary>
 /// An outlook a model has stated in the form code can read, as the transcript shows it.
@@ -192,6 +241,18 @@ public class ChatMessageVm : ObservableObject
     /// Indicates that the item is a model response and thus can be saved to a file.
     /// </summary>
     public bool CanSave => Model != null;
+
+    /// <summary>
+    /// What is said below every response of a model. It comes from the program, so that no model can leave it out,
+    /// and is not a part of the conversation the model is shown.
+    /// </summary>
+    public const string DisclaimerText =
+        "This is not financial advice. Anyone who uses this information does so at their own risk.";
+
+    /// <summary>
+    /// The text shown below the item ("null" for the items that are not model responses).
+    /// </summary>
+    public string Disclaimer => Model != null ? DisclaimerText : null;
 
     private string _content;
 
@@ -377,12 +438,31 @@ public class ChatMessageVm : ObservableObject
     public bool HasToolCalls => ToolCalls.Count > 0;
 
     /// <summary>
-    /// Registers a market data request issued by the model.
+    /// Registers a request issued by the model.
     /// </summary>
-    public void AddToolCall(string description, bool success)
+    public void AddToolCall(string tool, string description, bool success)
     {
-        ToolCalls.Add(new ToolCallVm(description, success));
+        ToolCalls.Add(new ToolCallVm(tool, description, success));
         OnPropertyChanged(nameof(HasToolCalls));
+    }
+
+    /// <summary>
+    /// What has become of the simulated orders the model has placed while producing the item.
+    /// </summary>
+    public ObservableCollection<OrderVm> Orders { get; } = [];
+
+    /// <summary>
+    /// Indicates that the model has placed simulated orders.
+    /// </summary>
+    public bool HasOrders => Orders.Count > 0;
+
+    /// <summary>
+    /// Registers a simulated order that has been dealt with.
+    /// </summary>
+    public void AddOrder(ModelAccountEvent record)
+    {
+        Orders.Add(OrderVm.Create(record));
+        OnPropertyChanged(nameof(HasOrders));
     }
 }
 
@@ -429,10 +509,20 @@ public partial class AiHelperWindow : INotifyPropertyChanged
     private readonly VerdictJournal _journal;
 
     /// <summary>
+    /// Lets the models trade in their simulated accounts.
+    /// </summary>
+    private readonly ModelTradingController _trading;
+
+    /// <summary>
+    /// The item of the answer that is being produced, or "null".
+    /// </summary>
+    private ChatMessageVm _currentResponse;
+
+    /// <summary>
     /// Constructor.
     /// </summary>
     public AiHelperWindow(IOllamaClient ollamaClient, IMultiExchange exchange, AiHelperSettings settings,
-        VerdictJournal journal)
+        VerdictJournal journal, ModelTradingController trading)
     {
         if (ollamaClient == null)
             throw new ArgumentNullException(nameof(ollamaClient));
@@ -442,6 +532,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _trading = trading ?? throw new ArgumentNullException(nameof(trading));
+        _trading.Confirm = ConfirmOrderAsync;
+        _trading.OrderRecorded += Trading_OrderRecorded;
         _ollamaClient = ollamaClient;
 
         var savedContext = _settings.ContextWindow ?? ContextOptionVm.DefaultTokens;
@@ -449,7 +542,7 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                            ContextOptions.First(x => x.Tokens == ContextOptionVm.DefaultTokens);
 
         _marketClient = exchange[ExchangeId.Binance];
-        _agent = AiHelperAgent.Create(ollamaClient, _marketClient, new StatusObserver(this));
+        _agent = AiHelperAgent.Create(ollamaClient, _marketClient, new StatusObserver(this), _trading.Desk);
 
         Microphones = new MicrophoneSelection(() => _settings.Microphone,
             name => _settings.Microphone = name);
@@ -533,6 +626,46 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             _settings.ContextWindow = value.Tokens;
         }
     }
+
+    /// <summary>
+    /// The ways of trading the user can choose from.
+    /// </summary>
+    public IReadOnlyList<TradingOptionVm> TradingOptions { get; } = TradingOptionVm.All;
+
+    /// <summary>
+    /// Whether the models can trade in their simulated accounts.
+    /// </summary>
+    public TradingOptionVm SelectedTrading
+    {
+        get => TradingOptions.FirstOrDefault(x => x.Mode == _settings.Trading.Mode) ?? TradingOptions[0];
+        set
+        {
+            if (value == null || SelectedTrading == value) return;
+
+            _settings.Trading.Mode = value.Mode;
+            OnPropertyChanged();
+
+            // Said now rather than after the first question.
+            BannerText = value.Mode != TradingMode.Off && _trading.TakeOver() is { } problem
+                ? $"The models can't trade now. {problem}" : null;
+
+            // At once, so that "Off" is still off after a crash.
+            try
+            {
+                ApplicationController.Instance.SaveSettings();
+            }
+            catch (Exception exception)
+            {
+                BannerText = "The choice applies, but it could not be written to the disk now. It is tried again " +
+                             $"when BAnalyzer is closed. {exception.Message}";
+            }
+        }
+    }
+
+    /// <summary>
+    /// The orders that wait for the user.
+    /// </summary>
+    public ObservableCollection<PendingOrder> PendingOrders { get; } = [];
 
     /// <summary>
     /// How much of the context window the conversation occupies (empty until known).
@@ -885,6 +1018,10 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
             var observer = new TranscriptObserver(this, response, model);
 
+            if (_trading.BeginAnswer(model, text) is { } problem)
+                BannerText = $"The model can't trade in this answer. {problem}";
+
+            _currentResponse = response;
             result = await _agent.SendAsync(model, text, options, observer).ConfigureAwait(true);
             observer.Flush();
 
@@ -925,7 +1062,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                 }
                 else
                 {
-                    RemoveFromTranscript(response);
+                    // What was traded stays traded, so it stays visible as well.
+                    if (!response.HasOrders)
+                        RemoveFromTranscript(response);
 
                     // The reasons are many (the service is down, the model has
                     // refused the request, the context is full), so the
@@ -944,6 +1083,12 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         }
         finally
         {
+            // Not in the banner, which another warning could take away.
+            if (_trading.EndAnswer() is { } problem)
+                AddToTranscript("Error", $"{problem} It is tried again after the next answer and when BAnalyzer is " +
+                                         "closed.", isRequest: false);
+
+            _currentResponse = null;
             StatusText = null;
             Status = AiHelperStatus.Ready;
         }
@@ -982,6 +1127,65 @@ public partial class AiHelperWindow : INotifyPropertyChanged
                                      $"\"Track record\"): {e.Message}", isRequest: false);
         }
     }
+
+    /// <summary>
+    /// How long an order can't be answered after it has appeared. It can follow another one at the same place, and a
+    /// double click on that one must not confirm it unread.
+    /// </summary>
+    private static readonly TimeSpan OrderReadingTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Shows the given order to the user and waits for the answer.
+    /// </summary>
+    private async Task<bool> ConfirmOrderAsync(OrderProposal proposal, CancellationToken ct)
+    {
+        var order = new PendingOrder(proposal, DateTime.Now + TradingDesk.DefaultConfirmationTimeout);
+        PendingOrders.Add(order);
+        _ = order.EnableAsync(OrderReadingTime);
+        StatusText = "The model wants to trade in its simulated account and waits for your answer.";
+
+        try
+        {
+            return await order.WaitAsync(ct).ConfigureAwait(true);
+        }
+        finally
+        {
+            PendingOrders.Remove(order);
+
+            if (!ct.IsCancellationRequested)
+                StatusText = "Dealing with the order...";
+        }
+    }
+
+    /// <summary>
+    /// Handles the "click" event of the button that confirms an order.
+    /// </summary>
+    private void ExecuteOrder_OnClick(object sender, RoutedEventArgs e) =>
+        ((sender as FrameworkElement)?.DataContext as PendingOrder)?.Answer(true);
+
+    /// <summary>
+    /// Handles the "click" event of the button that declines an order.
+    /// </summary>
+    private void DeclineOrder_OnClick(object sender, RoutedEventArgs e) =>
+        ((sender as FrameworkElement)?.DataContext as PendingOrder)?.Answer(false);
+
+    /// <summary>
+    /// Shows what has become of an order: in the words of the program, because the model can be wrong about it.
+    /// </summary>
+    private void Trading_OrderRecorded(object sender, ModelAccountEvent e)
+    {
+        if (_currentResponse == null) return;
+
+        _currentResponse.AddOrder(e);
+        AddToTranscript(_currentResponse);
+        ScrollIfPinned();
+    }
+
+    /// <summary>
+    /// Shows the limits of the simulated trading.
+    /// </summary>
+    private void TradingRules_OnClick(object sender, RoutedEventArgs e) =>
+        new TradingRulesWindow(_settings.Trading) { Owner = this }.ShowDialog();
 
     /// <summary>
     /// Runs the regular run of outlooks, whose progress the window shows.
@@ -1243,18 +1447,27 @@ public partial class AiHelperWindow : INotifyPropertyChanged
             response.BreakThinking();
         });
 
+        /// <summary>
+        /// The number of orders that were dealt with before the current request.
+        /// </summary>
+        private int _ordersBefore;
+
         /// <inheritdoc/>
         public void OnToolCallStarted() => Dispatch(() =>
         {
             Flush();
+            _ordersBefore = response.Orders.Count;
             window.Status = AiHelperStatus.Busy;
             window.StatusText = "Retrieving the market data requested by the model...";
         });
 
         /// <inheritdoc/>
-        public void OnToolCallCompleted(string summary, bool success) => Dispatch(() =>
+        public void OnToolCallCompleted(string tool, string summary, bool success) => Dispatch(() =>
         {
-            response.AddToolCall(summary, success);
+            // An order has a line of its own that says more.
+            if (response.Orders.Count == _ordersBefore)
+                response.AddToolCall(tool, summary, success);
+
             window.ScrollIfPinned();
 
             window.StatusText = $"Waiting for \"{model}\"...";
@@ -1372,7 +1585,8 @@ public partial class AiHelperWindow : INotifyPropertyChanged
 
         try
         {
-            Clipboard.SetText(response.Content);
+            Clipboard.SetText(response.Content.TrimEnd() + Environment.NewLine + Environment.NewLine +
+                              ChatMessageVm.DisclaimerText);
         }
         catch (Exception exception)
         {
@@ -1436,6 +1650,17 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         builder.AppendLine(response.Question);
         builder.AppendLine(new string('-', 60));
         builder.AppendLine(response.Content);
+
+        if (response.HasOrders)
+        {
+            builder.AppendLine(new string('-', 60));
+
+            foreach (var order in response.Orders)
+                builder.AppendLine(order.Reason != null ? $"{order.Text} {order.Reason}" : order.Text);
+        }
+
+        builder.AppendLine(new string('-', 60));
+        builder.AppendLine(ChatMessageVm.DisclaimerText);
 
         return builder.ToString();
     }
@@ -1596,6 +1821,9 @@ public partial class AiHelperWindow : INotifyPropertyChanged
         Speech.Dispose();
         Microphones.Dispose();
         OutlookController.Instance.IsHelperBusy = false;
+        _agent.Cancel();
+        _trading.Confirm = null;
+        _trading.OrderRecorded -= Trading_OrderRecorded;
         base.OnClosed(e);
     }
 

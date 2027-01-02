@@ -26,11 +26,14 @@
 
   <ItemGroup>
     <Compile Include="..\RnnSearch\Arguments.cs" Link="RnnSearch\Arguments.cs" />
+    <Compile Include="..\BAnalyzer\Controllers\AiHelperAgent.cs" Link="BAnalyzer\AiHelperAgent.cs" />
     <Compile Include="..\BAnalyzer\Controllers\LatestUpdater.cs" Link="BAnalyzer\LatestUpdater.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetPricing.cs" Link="BAnalyzer\AssetPricing.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\AssetRecord.cs" Link="BAnalyzer\AssetRecord.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\ModelAccountText.cs" Link="BAnalyzer\ModelAccountText.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\OptimizationResultModel.cs" Link="BAnalyzer\OptimizationResultModel.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\OutlookMarks.cs" Link="BAnalyzer\OutlookMarks.cs" />
+    <Compile Include="..\BAnalyzer\DataStructures\PendingOrder.cs" Link="BAnalyzer\PendingOrder.cs" />
     <Compile Include="..\BAnalyzer\DataStructures\TrackRecordModel.cs" Link="BAnalyzer\TrackRecordModel.cs" />
     <Compile Include="..\BAnalyzer\Utils\BacktestFormat.cs" Link="BAnalyzer\BacktestFormat.cs" />
     <Compile Include="..\BAnalyzer\Utils\SymbolInput.cs" Link="BAnalyzer\SymbolInput.cs" />

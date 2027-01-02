@@ -24,6 +24,8 @@ Use the short names of the coins, e.g. *BTC* or *ETH*. Press Enter to send the q
 
 *(These pictures show an earlier version, without the controls for thinking and voice.)*
 
+Every answer ends with a note that it is not financial advice and that anyone who uses it does so at their own risk.
+
 The model decides which data it needs and gets it from **Binance**:
 
 * candles of any size, up to 2,000 at a time
@@ -71,12 +73,12 @@ ends with a **verdict**, which is shown in a frame below the answer:
 The model writes the verdict as a line of a fixed form, which BAnalyzer reads and checks. A verdict that is incomplete, out of its
 ranges or contradicts itself, such as "up" with a negative confidence, is marked with ⚠ and shown with the reason. It is not to be
 relied on: ask again. Point at a verdict to see the line the model wrote. **Copy** and **Save as text** keep the answer as the model wrote
-it, with that line.
+it, with that line, and add the note below it.
 
 An answer to a question about the past or the present (a price, an indicator, the order book) has no verdict.
 
 The verdict makes answers comparable: the same question on two days, or to two models, gives two lines that can be put side by side.
-Nothing is traded by it. Every verdict is recorded, so that you can see later what it was worth.
+The verdict itself trades nothing. Every verdict is recorded, so that you can see later what it was worth.
 
 ## See what the outlooks were worth
 
@@ -152,6 +154,60 @@ same day.
 You can use the AI Helper during a run. Your question comes first: the one the run is asking is given up and asked again after your
 answer. Nothing is traded by a run.
 
+## Let it trade pretend money
+
+An outlook can be right and still not be worth following: it does not say how much to buy, when to sell, and what the fees cost. So a
+model can have a **simulated account of its own** and decide that itself. It is pretend money. BAnalyzer has no way to place a real
+order, and your own account in the Trade Simulator is never touched.
+
+Choose in the box **Trading** at the top of the window:
+
+| Choice | What happens with an order of the model |
+|---|---|
+| **Off** | The model can't trade and does not know of the account. This is how the program begins |
+| **Ask me** | The order appears above the input field with the reason of the model. Press **Execute** or **Decline**. Without an answer within 5 minutes it counts as declined, and also if you press **Terminate** |
+| **By itself** | Orders within the limits are executed at once |
+
+Then ask for it, for example:
+
+* *Look at BTC and ETH, and trade your account as you see fit.*
+* *Should you still hold what is in your account? Act on it.*
+* *Buy SOL for 10 % of your cash.*
+
+A model is told to trade only if you ask it to, and that doing nothing can be the best decision. It names a coin, buy or sell, a
+percentage and a reason; the program fetches the price from Binance and calculates the amounts. What was really done is shown in a frame
+below the answer, in the words of the program. Believe the frame, not the text of the model, should they ever differ.
+
+Good to know:
+
+* Each model has its own account. It is opened with the first order of the model and does not belong to the conversation: **Clear
+  context** does not touch it.
+* The fee is 0.1 %. An order you have confirmed is not executed if the price has moved by more than 0.5 % since it was shown.
+* There is no credit and no betting on falling prices: a model can only sell what it holds.
+* If you close the window while an order waits, it goes on waiting; open the window again to answer.
+* The regular run of outlooks never trades. It waits while an order waits for you.
+
+### Limits
+
+**Limits…** next to the box sets what a model can do. The program enforces the limits, whatever the model wants: an order beyond them is
+refused, and the model is told what would be allowed.
+
+| Limit | At first |
+|---|---|
+| **Capital** of a new account | 10,000 USDT |
+| **Largest purchase** | 25 % of the value of the account |
+| **Largest share of a coin** after a purchase | 50 % of the value of the account |
+| **Smallest order** | 10 USDT; selling everything there is of a coin is always allowed |
+| **Orders per answer** | 5, and one per coin |
+
+### See how it does
+
+Open the [Trade Simulator](trade-simulator.md#accounts-of-the-ai-helper) and choose *AI: …* under **Show**. You see the coins, the
+performance against plain holding, the trades, and a journal with the reason of every order.
+
+A few good trades are luck. It takes weeks, and several dozen trades, before the performance says something. The orders you have confirmed or
+declined show your judgement as well; only **By itself** shows that of the model alone.
+
 ## Ask by voice
 
 If the Ollama server has a model with the *audio* capability (e.g. `lfm3-audio`) and a microphone is connected, a microphone button appears
@@ -174,6 +230,7 @@ switch voice input off.
 | Recording fails | Allow desktop apps to use the microphone: **Windows Settings → Privacy & security → Microphone** |
 | Answers are slow | Choose a smaller **Context**. Open **Ollama server** at the bottom: it shows the loaded models and whether they fit into the memory of the graphics card |
 | "The answer was cut off" | The context is full: press **Clear context** or choose a larger **Context** |
+| "The model can't trade in this answer" | Another BAnalyzer was started from the same folder and uses the accounts: close one of the two |
 | "… exceeds the available context size" | The conversation no longer fits into the context: press **Clear context** or choose a larger **Context** |
 
 > The AI Helper is a statistical analysis tool. Its predictions may never come true.

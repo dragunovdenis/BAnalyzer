@@ -602,14 +602,19 @@ public partial class TradeSimControl
     private TradeSimulator Sim => _controller.Simulator;
 
     /// <summary>
-    /// "True" if the account of the user is shown, "false" if it is that of a bot.
+    /// "True" if the account of the user is shown, "false" if it is that of a bot or of a model.
     /// </summary>
-    public bool IsOwnAccount => _controller?.Bot == null;
+    public bool IsOwnAccount => _controller?.IsOwn != false;
+
+    /// <summary>
+    /// "True" if one market is shown: a model trades any coin, so its trades are shown all together.
+    /// </summary>
+    public bool HasMarket => _controller?.ModelAccount == null;
 
     /// <summary>
     /// The label of the row of the performance that is about the trades of the account.
     /// </summary>
-    public string TradingLabel => IsOwnAccount ? "Your trading" : "The bot";
+    public string TradingLabel => IsOwnAccount ? "Your trading" : HasMarket ? "The bot" : "The model";
 
     /// <summary>
     /// Text box of the primary amount.
@@ -656,6 +661,12 @@ public partial class TradeSimControl
             SelectedExchange = Enum.TryParse<ExchangeId>(bot.Exchange, out var exchange)
                 ? exchange : Exchanges.FirstOrDefault();
             SelectSymbol(bot.Symbol);
+            return;
+        }
+
+        if (!HasMarket)
+        {
+            SelectedExchange = ExchangeId.Binance;
             return;
         }
 
@@ -747,6 +758,7 @@ public partial class TradeSimControl
         AccountStatusLine.Show(null);
         OnPropertyChanged(nameof(IsOwnAccount));
         OnPropertyChanged(nameof(TradingLabel));
+        OnPropertyChanged(nameof(HasMarket));
 
         SelectMarket();
         ClearAmounts();
@@ -823,7 +835,7 @@ public partial class TradeSimControl
     /// </summary>
     private void RequestPrice()
     {
-        if (_isActive && _symbolProblem == null)
+        if (_isActive && _symbolProblem == null && HasMarket)
             _ = _priceUpdater.RunAsync();
     }
 
@@ -1223,13 +1235,22 @@ public partial class TradeSimControl
     /// </summary>
     private void RefreshCoin()
     {
+        if (!HasMarket)
+        {
+            HistoryCoinColumn.Header = "Coins";
+            HistoryHeader = "Trades of the model";
+            HistoryEmptyText = "No trades yet.";
+            ShowHistory(Sim.Trades.Reverse(), withAsset: true);
+            return;
+        }
+
         var asset = CoinAssetOrNull();
         CoinAsset = asset ?? "?";
         HistoryCoinColumn.Header = CoinAsset;
-        History.Clear();
 
         if (asset == null)
         {
+            History.Clear();
             CoinAvailableText = null;
             HistoryHeader = "Trade history";
             HistoryEmptyText = "Select a USDT-quoted symbol.";
@@ -1241,11 +1262,23 @@ public partial class TradeSimControl
         HistoryHeader = $"{asset} trade history";
         HistoryEmptyText = $"No {asset} trades yet.";
 
-        foreach (var trade in Sim.GetTrades(asset))
+        ShowHistory(Sim.GetTrades(asset), withAsset: false);
+    }
+
+    /// <summary>
+    /// Shows the given trades; <paramref name="withAsset"/> tells whether the coin of each is named.
+    /// </summary>
+    private void ShowHistory(IEnumerable<TradeRecord> trades, bool withAsset)
+    {
+        History.Clear();
+
+        foreach (var trade in trades)
             History.Add(new TradeRow(
                 trade.TimeUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 trade.Side.ToString(), trade.Side == TradeSide.Buy ? Brushes.Green : Brushes.Red,
-                FormatPrice(trade.Price), FormatAmount(trade.CoinAmount, true), FormatAmount(trade.QuoteAmount, true),
+                FormatPrice(trade.Price),
+                FormatAmount(trade.CoinAmount, true) + (withAsset ? " " + trade.Asset : string.Empty),
+                FormatAmount(trade.QuoteAmount, true),
                 $"{FormatAmount(trade.Fee, true)} {trade.FeeAsset}", trade.Exchange));
 
         IsHistoryEmpty = History.Count == 0;

@@ -52,6 +52,7 @@ public sealed class ModelAccount
         Model = state.Model;
         CreatedUtc = state.CreatedUtc;
         Capital = state.Capital;
+        Restarts = state.Restarts;
         Simulator = new TradeSimulator(state.Account);
         _journal = state.Journal.ToList();
     }
@@ -62,7 +63,8 @@ public sealed class ModelAccount
     /// <param name="model">The model.</param>
     /// <param name="capital">The money (USDT) it gets.</param>
     /// <param name="utcNow">The current time (UTC).</param>
-    public static ModelAccount Open(string model, decimal capital, DateTime utcNow)
+    /// <param name="restarts">How many accounts the model had before.</param>
+    public static ModelAccount Open(string model, decimal capital, DateTime utcNow, int restarts = 0)
     {
         var account = new TradeSimulator();
 
@@ -72,12 +74,18 @@ public sealed class ModelAccount
         var result = new ModelAccount(new ModelAccountState
         {
             Model = model, CreatedUtc = utcNow, Capital = capital, Account = account.Snapshot(),
+            Restarts = restarts,
         });
 
         result.AddToJournal(new ModelAccountEvent
         {
             TimeUtc = utcNow, Kind = ModelAccountEventKind.Opened,
-            Text = $"Opened with {TradeSimulator.Format(capital)} {TradeSimulator.QuoteAsset}.",
+            Text = $"Opened with {TradeSimulator.Format(capital)} {TradeSimulator.QuoteAsset}." + restarts switch
+            {
+                0 => string.Empty,
+                1 => " The model was started over once.",
+                _ => $" The model was started over {restarts} times.",
+            },
         });
 
         return result;
@@ -99,6 +107,11 @@ public sealed class ModelAccount
     public decimal Capital { get; }
 
     /// <summary>
+    /// How many times the model was started over, so how many accounts it had before this one.
+    /// </summary>
+    public int Restarts { get; }
+
+    /// <summary>
     /// The balances and the trades.
     /// </summary>
     public TradeSimulator Simulator { get; }
@@ -114,26 +127,46 @@ public sealed class ModelAccount
     public string SaveError { get; internal set; }
 
     /// <summary>
+    /// Raised after something was added to the journal and saved, or could not be saved.
+    /// </summary>
+    public event EventHandler Changed;
+
+    /// <summary>
+    /// Raises <see cref="Changed"/>.
+    /// </summary>
+    internal void OnChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
     /// Returns a copy of the state suitable for persisting.
     /// </summary>
     public ModelAccountState Snapshot() => new()
     {
         Model = Model, CreatedUtc = CreatedUtc, Capital = Capital, Journal = _journal.ToList(),
-        Account = Simulator.Snapshot(),
+        Account = Simulator.Snapshot(), Restarts = Restarts,
     };
 
     /// <summary>
-    /// Adds the given record to the journal.
+    /// Returns "true" if the given state is that of the account as it is now: every change is in the journal.
     /// </summary>
-    internal void AddToJournal(ModelAccountEvent record)
+    internal bool IsSameAs(ModelAccountState state) =>
+        Model == state.Model && CreatedUtc == state.CreatedUtc && Restarts == state.Restarts &&
+        Simulator.Trades.Count == state.Account.Trades.Count && _journal.SequenceEqual(state.Journal);
+
+    /// <summary>
+    /// Adds the given record to the journal and returns it as it was added.
+    /// </summary>
+    internal ModelAccountEvent AddToJournal(ModelAccountEvent record)
     {
-        _journal.Add(record with
+        record = record with
         {
             Text = Shorten(record.Text), Reason = Shorten(record.Reason), Question = Shorten(record.Question),
-        });
+        };
+        _journal.Add(record);
 
         if (_journal.Count > MaxJournalLength)
             _journal.RemoveRange(0, _journal.Count - MaxJournalLength);
+
+        return record;
 
         static string Shorten(string text)
         {

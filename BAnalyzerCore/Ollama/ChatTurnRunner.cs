@@ -54,7 +54,10 @@ public interface IChatTurnObserver
     /// <summary>
     /// Called once a request of the model for the data has been served.
     /// </summary>
-    void OnToolCallCompleted(string summary, bool success);
+    /// <param name="tool">The name of the tool as the model wrote it.</param>
+    /// <param name="summary">What was requested, in short.</param>
+    /// <param name="success">"True" if it could be served.</param>
+    void OnToolCallCompleted(string tool, string summary, bool success);
 }
 
 /// <summary>
@@ -508,7 +511,7 @@ public sealed class ChatTurnRunner(IOllamaClient client, IToolExecutor toolExecu
 
             // The data the model has chosen for itself is only trustworthy if
             // the choice is visible, hence it is always reported.
-            observer.OnToolCallCompleted(result.Summary, result.Success);
+            observer.OnToolCallCompleted(call.Name, result.Summary, result.Success);
         }
     }
 

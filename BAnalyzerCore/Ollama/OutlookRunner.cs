@@ -386,6 +386,6 @@ public sealed class OutlookRunner(IOllamaClient ollama, Func<AiAgent> createAgen
         public void OnToolCallStarted() { }
 
         /// <inheritdoc/>
-        public void OnToolCallCompleted(string summary, bool success) { }
+        public void OnToolCallCompleted(string tool, string summary, bool success) { }
     }
 }
